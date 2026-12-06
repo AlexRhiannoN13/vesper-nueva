@@ -305,7 +305,7 @@ struct ChatScreen: View {
                     .padding(.trailing, 6)
                 Text(m.text)
                     .foregroundStyle(VK.text)
-                    .textSelection(choosing ? .disabled : .enabled)
+                    .chatTextSelection(enabled: !choosing)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -329,7 +329,7 @@ struct ChatScreen: View {
                     .foregroundStyle(VK.venusText)
                 Text(text)
                     .foregroundStyle(VK.text)
-                    .textSelection(choosing ? .disabled : .enabled)
+                    .chatTextSelection(enabled: !choosing)
                     .fixedSize(horizontal: false, vertical: true)
                 if !streaming && !choosing {
                     HStack(spacing: VK.Space.m) {
@@ -748,5 +748,12 @@ private struct TailScrollProbe: UIViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+/// `.textSelection` no acepta un ternario: `.enabled` y `.disabled` son tipos distintos y Xcode no compila.
+private extension View {
+    @ViewBuilder func chatTextSelection(enabled: Bool) -> some View {
+        if enabled { self.textSelection(.enabled) } else { self }
     }
 }
