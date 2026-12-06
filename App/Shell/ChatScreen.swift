@@ -32,23 +32,29 @@ struct ChatScreen: View {
             ScrollViewReader { proxy in
                 ZStack(alignment: .bottomTrailing) {
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: VK.Space.m) {
-                            if messages.isEmpty { emptyState }
-                            ForEach(messages) { selectable($0) }
-                            Color.clear.frame(height: 1).id("fin")
-                        }
-                        .padding(.horizontal, VK.Space.m)
-                        .padding(.vertical, VK.Space.s)
-                        .coordinateSpace(name: "chatList")
-                        .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
-                        .background(alignment: .top) {
-                            TailScrollProbe { distance, userMoving in
-                                let near = ScrollFollow.isNearTail(distanceFromTail: distance)
-                                if userMoving { stickToTail = near } else if near { stickToTail = true }
+                        if messages.isEmpty {
+                            emptyState
+                                .padding(.horizontal, VK.Space.m)
+                                .padding(.vertical, VK.Space.s)
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: VK.Space.m) {
+                                ForEach(messages) { selectable($0) }
+                                Color.clear.frame(height: 1).id("fin")
                             }
-                            .frame(width: 0, height: 0)
+                            .padding(.horizontal, VK.Space.m)
+                            .padding(.vertical, VK.Space.s)
+                            .coordinateSpace(name: "chatList")
+                            .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
+                            .background(alignment: .top) {
+                                TailScrollProbe { distance, userMoving in
+                                    let near = ScrollFollow.isNearTail(distanceFromTail: distance)
+                                    if userMoving { stickToTail = near } else if near { stickToTail = true }
+                                }
+                                .frame(width: 0, height: 0)
+                            }
                         }
                     }
+                    .id(app.archive.activeID ?? "sin-charla")
                     .scrollIndicators(.hidden)
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: app.streamingText) { _, _ in follow(proxy) }
@@ -57,10 +63,12 @@ struct ChatScreen: View {
                         choosing = false
                         picked = BubbleSelection()
                         stickToTail = true
-                        proxy.scrollTo("fin", anchor: .bottom)
+                        guard !messages.isEmpty else { return }
+                        DispatchQueue.main.async { proxy.scrollTo("fin", anchor: .bottom) }
                     }
                     .onAppear {
                         stickToTail = true
+                        guard !messages.isEmpty else { return }
                         proxy.scrollTo("fin", anchor: .bottom)
                     }
                     if !stickToTail && !messages.isEmpty {
@@ -283,7 +291,10 @@ struct ChatScreen: View {
         case .notice: noticeRow(m)
         case .assistant:
             if m.id == app.streamingID {
-                if app.streamingText.isEmpty { TypingBubble(label: liveLabel) } else { assistantBubble(m, text: app.streamingText, streaming: true) }
+                if app.streamingText.isEmpty {
+                    if app.liveInThought { ThinkingHold(tokens: app.liveThinkingTokens, started: app.liveStarted) }
+                    else { TypingBubble(label: liveLabel) }
+                } else { assistantBubble(m, text: app.streamingText, streaming: true) }
             } else {
                 VStack(alignment: .leading, spacing: VK.Space.s) {
                     if !m.text.isEmpty { assistantBubble(m, text: m.text, streaming: false) }
@@ -516,7 +527,7 @@ struct ChatScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Más")
-        .accessibilityHint("Abrir el interruptor de pensar antes de responder")
+        .accessibilityHint("Abrir Pensar+")
         .popover(isPresented: $showPlus, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
             plusPanel
                 .presentationCompactAdaptation(.popover)
@@ -526,7 +537,7 @@ struct ChatScreen: View {
     private var plusPanel: some View {
         let status = app.thinkingAvailability()
         return VStack(alignment: .leading, spacing: VK.Space.s) {
-            Toggle("Pensar antes de responder", isOn: $app.settings.thinking)
+            Toggle("Pensar+", isOn: $app.settings.thinking)
                 .font(.subheadline.weight(.semibold))
                 .tint(VK.venus)
                 .disabled(!ThinkingSwitch.isEnabled(busy: app.busy, supported: status.supported))
@@ -611,6 +622,36 @@ struct ChatScreen: View {
     private func follow(_ proxy: ScrollViewProxy) {
         guard ScrollFollow.shouldFollowTail(wasNearTail: stickToTail, choosingMessages: choosing) else { return }
         proxy.scrollTo("fin", anchor: .bottom)
+    }
+}
+
+/// Mientras piensa no hay texto visible: una tarjeta, no una pastilla perdida en el negro.
+struct ThinkingHold: View {
+    var tokens: Int
+    var started: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let secs = started.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
+            VStack(alignment: .leading, spacing: VK.Space.m) {
+                HStack(spacing: VK.Space.s) {
+                    VenusMark(size: 36, working: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pensando").font(.title3.weight(.bold)).foregroundStyle(VK.text)
+                        Text("\(tokens) tok · \(secs) s")
+                            .font(.subheadline.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(VK.venusText)
+                    }
+                }
+                Text("La respuesta se escribe acá cuando termina el pensamiento. Podés detenerla.")
+                    .font(.subheadline)
+                    .foregroundStyle(VK.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(VK.Space.l)
+            .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
+            .vkSurface(accent: VK.venus, radius: 22)
+        }
     }
 }
 

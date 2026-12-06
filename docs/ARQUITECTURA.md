@@ -22,7 +22,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 1. **Paso 1 (0.1.0):** chat GGUF con streaming, Detener, charlas guardadas, importar modelos (E4B y 12B), Configuración, diagnóstico de metadatos.
 2. **Paso 2 (0.2.0, build 2):** pieles, voz (leer en voz alta y dictado local), flechita de la cabecera y arreglo del teclado. Ver «Cambios de la build 2».
 3. **Paso 3 (0.3.0, build 3):** «Pensar antes de responder», «Retomar» y fecha y hora en cada mensaje. Ver «Cambios de la build 3».
-4. **Paso 4 (0.4.0, build 4):** el scroll no persigue si subís a leer, el «+» del compositor abre Pensar, y se eligen burbujas para copiar. Ver «Cambios de la build 4». Sin memoria.
+4. **Paso 4 (0.4.1, build 4):** igual que 0.4.0, y en el «+» el interruptor se llama Pensar+. Ver «Cambios de la build 4». Sin memoria.
 5. Memoria (recuerdos explícitos, editables y borrables), sola.
 6. Adjuntos.
 7. Alarmas (la app ejecuta; el modelo solo redacta el recibo).

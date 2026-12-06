@@ -2,7 +2,7 @@
 
 Qué trae: el scroll deja de perseguirte si subís a leer, el botón «+» del cuadro de escritura abre «Pensar antes de responder», y se pueden elegir burbujas para copiar una charla larga. Sin memoria, sin adjuntos, sin alarmas. La temperatura, el prompt y los parámetros del modelo no cambiaron.
 
-Antes de empezar: Configuración → Acerca de dice «0.4.0 · paso 4». Si dice 0.3.0 o 0.2.0, no es esta build.
+Antes de empezar: Configuración → Acerca de dice «0.4.1 · paso 4». En el «+» el interruptor dice «Pensar+». Si dice 0.4.0, 0.3.0 o 0.2.0, no es esta build.
 
 ## 1. Scroll
 
