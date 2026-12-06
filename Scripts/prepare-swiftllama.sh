@@ -32,6 +32,14 @@ for name, value in (("llamaVersion",sys.argv[2]),("llamaChecksum",sys.argv[3])):
     s = re.sub(pat,lambda m:m.group(1)+value+m.group(2),s)
 path.write_text(s)
 print("SwiftLlama wrapper preserved; native llama.cpp backend",sys.argv[2])
+model = pathlib.Path(sys.argv[1]).parent / "Sources/SwiftLlama/LlamaModel.swift"
+context = pathlib.Path(sys.argv[1]).parent / "Sources/SwiftLlama/LlamaContext.swift"
+for header in (model, context):
+    text = header.read_text()
+    updated = text.replace("\n    let modelPointer:", "\n    public let modelPointer:").replace("\n    let contextPointer:", "\n    public let contextPointer:")
+    if updated != text:
+        header.write_text(updated)
+        print("Punteros públicos para visión:", header.name)
 PY
 
 # Las versiones recientes cambiaron la estructura del ZIP distribuido.

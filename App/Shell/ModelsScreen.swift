@@ -6,6 +6,8 @@ struct ModelsScreen: View {
     @EnvironmentObject private var app: AppModel
     @State private var picking = false
     @State private var confirmDelete: ModelEntry?
+    @State private var visionFor: String?
+    @State private var pickingVision = false
 
     var body: some View {
         VKScreen(title: "Modelos", purpose: Feature.models.subtitle, symbol: Feature.models.symbol,
@@ -22,7 +24,7 @@ struct ModelsScreen: View {
                     Button { picking = true } label: { Label("Elegir archivo", systemImage: "folder") }
                         .buttonStyle(VKButtonStyle(primary: true))
                 }
-                Text("De fábrica se usa Gemma 4 E4B (por ejemplo gemma-4-E4B-it-Q4_K_M.gguf). También funciona el 12B (gemma-4-12B-it-IQ3_XXS.gguf de bartowski, 5,15 GB) con contexto 4096: importá los dos y elegí cuál usar acá abajo.")
+                Text("De fábrica se usa Gemma 4 E4B. El texto no ve fotos solo: en el modelo que uses, agregá su mmproj.")
                     .font(.caption).foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -37,6 +39,13 @@ struct ModelsScreen: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls): if let url = urls.first { app.importModel(from: url) }
+            case .failure(let error): app.notice = "No se pudo abrir Archivos: \(error.localizedDescription)"
+            }
+        }
+        .fileImporter(isPresented: $pickingVision, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            let modelID = visionFor
+            switch result {
+            case .success(let urls): if let url = urls.first, let modelID { app.importProjector(from: url, modelID: modelID) }
             case .failure(let error): app.notice = "No se pudo abrir Archivos: \(error.localizedDescription)"
             }
         }
@@ -83,6 +92,12 @@ struct ModelsScreen: View {
                     .disabled(app.busy)
                     .accessibilityLabel("Borrar \(entry.name)")
             }
+            if app.projectorPath(of: entry) != nil {
+                Label("Visión lista", systemImage: "eye").font(.footnote).foregroundStyle(VK.ok)
+            }
+            Button { visionFor = entry.id; pickingVision = true } label: { Label(app.projectorPath(of: entry) == nil ? "Agregar visión (mmproj)" : "Cambiar mmproj", systemImage: "eye") }
+                .buttonStyle(VKButtonStyle())
+                .disabled(app.busy || app.importing != nil)
         }
     }
 

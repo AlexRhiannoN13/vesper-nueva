@@ -71,6 +71,10 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var modelName: String? = nil
     /// Build 3: respuesta cortada que se puede «Retomar». `text` es lo ya confirmado.
     var interruption: Interruption? = nil
+    /// Foto o archivo que viaja con el texto. El texto escrito no se reemplaza por el adjunto.
+    var attachment: ChatAttachment? = nil
+    /// Texto leído del archivo, para el modelo. No se muestra en la burbuja.
+    var attachmentBody: String? = nil
 }
 
 struct ChatThread: Codable, Equatable, Identifiable {
@@ -93,7 +97,10 @@ struct ChatThread: Codable, Equatable, Identifiable {
         let upTo = id.flatMap { target in messages.firstIndex { $0.id == target } } ?? messages.count
         return messages[..<upTo].compactMap { m in
             switch m.role {
-            case .user: return PromptMessage(role: .user, content: m.text)
+            case .user:
+                let content = AttachmentCompose.modelText(prompt: m.text, fileName: m.attachment?.kind == "file" ? m.attachment?.name : nil,
+                                                          fileBody: m.attachmentBody, hasImage: m.attachment?.kind == "image")
+                return content.isEmpty ? nil : PromptMessage(role: .user, content: content)
             case .assistant:
                 let clean = ReplySanitizer.parse(Gemma4Template.stripThinking(m.text), streaming: false).visible
                 return clean.isEmpty ? nil : PromptMessage(role: .assistant, content: clean)

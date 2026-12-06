@@ -1,5 +1,8 @@
+import PhotosUI
+import PDFKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Chat de texto con el modelo local. Build 4: el scroll no persigue si subís a leer, el «+» abre Pensar
 /// y se pueden elegir burbujas para copiar. Sin adjuntos, sin herramientas y sin memoria.
@@ -23,6 +26,11 @@ struct ChatScreen: View {
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var showPlus = false
     @State private var copiedSelection = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var pickingFile = false
+    @State private var pendingImage: UIImage?
+    @State private var pendingFileName: String?
+    @State private var pendingFileBody: String?
 
     private var messages: [ChatMessage] { app.activeThread?.messages ?? [] }
 
@@ -100,6 +108,26 @@ struct ChatScreen: View {
         }
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    pendingImage = image
+                    pendingFileName = nil
+                    pendingFileBody = nil
+                    showPlus = false
+                } else {
+                    app.notice = "No pude leer esa imagen."
+                }
+                photoItem = nil
+            }
+        }
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls): if let url = urls.first { attachFile(url) }
+            case .failure(let error): app.notice = "No se pudo abrir Archivos: \(error.localizedDescription)"
+            }
+        }
         .sheet(item: $cover) { item in
             switch item {
             case .threads:
@@ -312,17 +340,22 @@ struct ChatScreen: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(VK.sendText)
                     .padding(.trailing, 6)
-                Text(m.text)
-                    .foregroundStyle(VK.text)
-                    .chatTextSelection(enabled: !choosing)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(LinearGradient(colors: [VK.venus.opacity(0.42), VK.send.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(VK.edgeHigh, lineWidth: 1))
+                VStack(alignment: .trailing, spacing: 8) {
+                    if let attachment = m.attachment { attachmentChip(attachment) }
+                    if !m.text.isEmpty {
+                        Text(m.text)
+                            .foregroundStyle(VK.text)
+                            .chatTextSelection(enabled: !choosing)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(LinearGradient(colors: [VK.venus.opacity(0.42), VK.send.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                )
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(VK.edgeHigh, lineWidth: 1))
                 Text(hour(m.at)).font(.caption2).foregroundStyle(VK.muted)
             }
         }
@@ -435,10 +468,16 @@ struct ChatScreen: View {
 
     // MARK: Compositor
 
-    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && app.activeModel != nil }
+    private var canSend: Bool {
+        let typed = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let attached = pendingImage != nil || pendingFileName != nil
+        return (typed || attached) && app.activeModel != nil
+    }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: VK.Space.xs) {
+        VStack(alignment: .leading, spacing: VK.Space.xs) {
+            if pendingImage != nil || pendingFileName != nil { pendingChip }
+            HStack(alignment: .bottom, spacing: VK.Space.xs) {
             plusButton
             TextField(app.activeModel == nil ? "Primero importá un modelo" : "Escribile a VESPER…", text: $draft, axis: .vertical)
                 .focused($focused)
@@ -450,6 +489,7 @@ struct ChatScreen: View {
             if focused { VKDismissKeyboardButton(size: 38).padding(.bottom, 2).transition(.scale.combined(with: .opacity)) }
             micButton
             primaryButton
+            }
         }
         .padding(VK.Space.s)
         .background(
@@ -495,8 +535,18 @@ struct ChatScreen: View {
             if stop { app.stop() } else if canSend {
                 dictation.cancel()
                 stickToTail = true
-                app.send(draft)
+                let image = pendingImage
+                let fileName = pendingFileName
+                let fileBody = pendingFileBody
+                let typed = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let sees = app.activeModel.map { app.projectorPath(of: $0) != nil } ?? false
+                if image != nil && !sees && !typed && fileName == nil {
+                    app.send(draft, image: image)
+                    return
+                }
+                app.send(draft, image: image, fileName: fileName, fileBody: fileBody)
                 draft = ""
+                clearPending()
             }
         } label: {
             Image(systemName: stop ? "stop.fill" : "arrow.up")
@@ -513,7 +563,7 @@ struct ChatScreen: View {
         .accessibilityLabel(stop ? "Detener la respuesta" : "Enviar")
     }
 
-    /// «+»: Pensar+ al lado del interruptor, sin texto extra. Imágenes y Archivos entran acá cuando se puedan adjuntar.
+    /// «+»: Pensar+ al lado del interruptor, y adjuntar una imagen o un archivo. Sin texto de ayuda.
     private var plusButton: some View {
         let status = app.thinkingAvailability()
         let thinkingLit = app.settings.thinking && status.supported != false
@@ -536,15 +586,90 @@ struct ChatScreen: View {
 
     private var plusPanel: some View {
         let status = app.thinkingAvailability()
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: VK.Space.s) {
             Toggle("Pensar+", isOn: $app.settings.thinking)
                 .font(.subheadline.weight(.semibold))
                 .tint(VK.venus)
                 .disabled(!ThinkingSwitch.isEnabled(busy: app.busy, supported: status.supported))
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Label("Imágenes", systemImage: "photo")
+            }
+            .buttonStyle(VKButtonStyle())
+            Button {
+                showPlus = false
+                pickingFile = true
+            } label: { Label("Archivos", systemImage: "doc") }
+                .buttonStyle(VKButtonStyle())
         }
         .padding(VK.Space.m)
-        .frame(width: 220, alignment: .leading)
+        .frame(width: 230, alignment: .leading)
         .background(VK.card)
+    }
+
+    private var pendingChip: some View {
+        HStack(spacing: VK.Space.s) {
+            if let image = pendingImage {
+                Image(uiImage: image).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                Image(systemName: "doc.fill").foregroundStyle(VK.venusText)
+            }
+            Text(pendingFileName ?? "Foto")
+                .font(.footnote)
+                .foregroundStyle(VK.text)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button { clearPending() } label: { Image(systemName: "xmark").foregroundStyle(VK.muted) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Quitar el adjunto")
+        }
+        .padding(.horizontal, VK.Space.s)
+        .padding(.top, VK.Space.xs)
+    }
+
+    private func clearPending() {
+        pendingImage = nil
+        pendingFileName = nil
+        pendingFileBody = nil
+    }
+
+    private func attachmentChip(_ attachment: ChatAttachment) -> some View {
+        HStack(spacing: 6) {
+            if attachment.kind == "image", let file = attachment.file, let url = app.attachmentURL(file), let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image).resizable().scaledToFill().frame(width: 120, height: 90).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                Image(systemName: attachment.kind == "image" ? "photo" : "doc.fill")
+                Text(attachment.name).font(.footnote).lineLimit(1)
+            }
+        }
+        .foregroundStyle(VK.text)
+    }
+
+    private func attachFile(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        let ext = url.pathExtension.lowercased()
+        if ["png", "jpg", "jpeg", "heic", "gif", "webp"].contains(ext),
+           let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+            pendingImage = image
+            pendingFileName = nil
+            pendingFileBody = nil
+            return
+        }
+        let text: String?
+        if ext == "pdf" {
+            text = PDFDocument(url: url)?.string
+        } else {
+            text = try? String(contentsOf: url, encoding: .utf8)
+        }
+        let body = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !body.isEmpty else {
+            app.notice = "Ese archivo no se puede leer como texto ni como imagen."
+            return
+        }
+        pendingImage = nil
+        pendingFileName = name
+        pendingFileBody = body
     }
 
     private var selectionBar: some View {

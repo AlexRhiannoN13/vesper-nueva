@@ -33,8 +33,11 @@ struct LoadedModel: Sendable, Equatable {
     var gpu: Bool
     var requestedGPU: Bool
     var note: String?
-    /// Build 3: si el GGUF admite el pensamiento real de Gemma 4 (plantilla + tokens del vocabulario).
+    /// Si el GGUF admite el pensamiento real de Gemma 4.
     var thinking: ThinkingSupport = .unsupported("Sin comprobar.")
+    /// Ruta del mmproj con el que se cargó, si la visión quedó lista.
+    var projector: String? = nil
+    var vision: Bool = false
 }
 
 /// Lo que se ve mientras genera (todo contado por el motor).
@@ -77,11 +80,14 @@ actor LlamaEngine {
     private var batch: LlamaBatch?
     private var processed: [llama_token] = []
     private var loaded: LoadedModel?
+    private var vision: OpaquePointer?
     private let batchSize = 256
 
     var current: LoadedModel? { loaded }
 
     func unload() {
+        if let vision { mtmd_free(vision) }
+        vision = nil
         batch = nil
         context = nil
         model = nil
@@ -91,8 +97,9 @@ actor LlamaEngine {
 
     /// Carga el GGUF (o no hace nada si ya está cargado con los mismos parámetros).
     @discardableResult
-    func load(path: String, name: String, contextSize: Int, gpu: Bool) throws -> LoadedModel {
-        if let loaded, loaded.path == path, loaded.requestedGPU == gpu, loaded.requestedContext == contextSize, context != nil {
+    func load(path: String, name: String, contextSize: Int, gpu: Bool, projector: String? = nil) throws -> LoadedModel {
+        if let loaded, loaded.path == path, loaded.requestedGPU == gpu, loaded.requestedContext == contextSize,
+           loaded.projector == projector, context != nil {
             return loaded
         }
         unload()
@@ -149,9 +156,23 @@ actor LlamaEngine {
                 context = created
                 batch = LlamaBatch(initialSize: Int32(batchSize))
                 let real = Int(created.contextSize())
-                let note = real != contextSize ? "Pediste \(contextSize) de contexto; entró \(real)." : nil
+                var note = real != contextSize ? "Pediste \(contextSize) de contexto; entró \(real)." : nil
+                var sees = false
+                if let projector, FileManager.default.fileExists(atPath: projector) {
+                    var params = mtmd_context_params_default()
+                    params.use_gpu = useGPU
+                    params.warmup = false
+                    params.print_timings = false
+                    params.n_threads = 2
+                    if let ctx = mtmd_init_from_file(projector, m.modelPointer, params), mtmd_support_vision(ctx) {
+                        vision = ctx
+                        sees = true
+                    } else {
+                        note = [note, "El mmproj no se pudo usar: las fotos no se van a ver."].compactMap { $0 }.joined(separator: " ")
+                    }
+                }
                 let info = LoadedModel(path: path, name: name, family: family, contextSize: real, requestedContext: contextSize,
-                                       gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport)
+                                       gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport, projector: sees ? projector : nil, vision: sees)
                 loaded = info
                 return info
             }
@@ -194,7 +215,7 @@ actor LlamaEngine {
     ///   - clock: turno de sistema con fecha y hora, calculado al enviar.
     ///   - prefill: «Retomar»: texto ya confirmado con el que empieza el turno del modelo.
     func generate(system: String, history: [PromptMessage], params: GenerationParams, thinking: Bool = false,
-                  clock: String? = nil, prefill: String? = nil, cancel: CancelFlag,
+                  clock: String? = nil, prefill: String? = nil, image: VisionBitmap? = nil, cancel: CancelFlag,
                   onProgress: @escaping @Sendable (GenerationProgress) -> Void) throws -> GenerationOutcome {
         guard let model, let context, let batch, let loaded else {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
@@ -202,29 +223,37 @@ actor LlamaEngine {
         let started = Date()
         let think = thinking && loaded.thinking.isSupported
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
-        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: plan.promptBudget) {
+        let budget = image == nil ? plan.promptBudget : max(256, plan.promptBudget - 800)
+        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: budget) {
             self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model).count
         }
-        let tokens = tokenize(render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model)
-        guard !tokens.isEmpty else { throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.") }
-        guard tokens.count < loaded.contextSize - 8 else {
-            throw VesperError("contexto_lleno", "El mensaje no entra en el contexto. Abrí un chat nuevo o subí el contexto en Configuración.")
-        }
 
-        // Reutilizar lo ya procesado (el historial anterior no se vuelve a calcular).
-        var common = 0
-        let shared = min(processed.count, tokens.count)
-        while common < shared && processed[common] == tokens[common] { common += 1 }
-        if common == tokens.count { common -= 1 }   // el último token se decodifica para tener logits
-        if common < processed.count {
-            if common <= 0 || !context.clearKVCacheFromPosition(Int32(common)) {
-                context.clearKVCache()
-                common = 0
+        var promptCount = 0
+        var reused = 0
+        if let image {
+            promptCount = try prefillVision(image, messages: messages, model: model, context: context, loaded: loaded,
+                                            thinking: think, clock: clock, prefill: prefill, cancel: cancel)
+        } else {
+            let tokens = tokenize(render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model)
+            guard !tokens.isEmpty else { throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.") }
+            guard tokens.count < loaded.contextSize - 8 else {
+                throw VesperError("contexto_lleno", "El mensaje no entra en el contexto. Abrí un chat nuevo o subí el contexto en Configuración.")
             }
-            processed = Array(processed.prefix(common))
+            var common = 0
+            let shared = min(processed.count, tokens.count)
+            while common < shared && processed[common] == tokens[common] { common += 1 }
+            if common == tokens.count { common -= 1 }
+            if common < processed.count {
+                if common <= 0 || !context.clearKVCacheFromPosition(Int32(common)) {
+                    context.clearKVCache()
+                    common = 0
+                }
+                processed = Array(processed.prefix(common))
+            }
+            reused = processed.count
+            try feed(Array(tokens[processed.count...]), context: context, batch: batch, cancel: cancel)
+            promptCount = tokens.count
         }
-        let reused = processed.count
-        try feed(Array(tokens[processed.count...]), context: context, batch: batch, cancel: cancel)
         let promptDone = Date()
 
         let sampling = LlamaSamplingConfig(temperature: params.temperature, seed: UInt32.random(in: 1...UInt32.max),
@@ -285,10 +314,64 @@ actor LlamaEngine {
         raw += decoder.finish()
         let genSeconds = Date().timeIntervalSince(promptDone)
         let tps = genSeconds > 0.001 ? Double(generated) / genSeconds : 0
-        return GenerationOutcome(raw: raw, promptTokens: tokens.count, reusedTokens: reused, generatedTokens: generated,
+        return GenerationOutcome(raw: raw, promptTokens: promptCount, reusedTokens: reused, generatedTokens: generated,
                                  tokensPerSecond: tps.isFinite ? (tps * 10).rounded() / 10 : 0, finish: finish,
                                  droppedMessages: dropped, elapsedMs: elapsed(), thinking: think,
                                  thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
+    }
+
+    /// La foto entra una sola vez, junto con el texto ya armado. Después el muestreo es el de siempre.
+    private func prefillVision(_ image: VisionBitmap, messages: [PromptMessage], model: LlamaModel, context: LlamaContext,
+                               loaded: LoadedModel, thinking: Bool, clock: String?, prefill: String?, cancel: CancelFlag) throws -> Int {
+        guard let vision else {
+            throw VesperError("sin_vision", "El modelo de texto no ve fotos solo. Importá el mmproj en Modelos.")
+        }
+        if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
+        guard image.width > 0, image.height > 0, image.rgb.count == image.width * image.height * 3 else {
+            throw VesperError("imagen_invalida", "No pude leer la foto.")
+        }
+        var msgs = messages
+        guard let last = msgs.lastIndex(where: { $0.role == .user }) else {
+            throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.")
+        }
+        msgs[last].content = VisionMark.withImage(msgs[last].content)
+        let rendered = VisionMark.insert(render(msgs, model: model, family: loaded.family, thinking: thinking, clock: clock, prefill: prefill),
+                                         marker: String(cString: mtmd_get_marker(vision)))
+        context.clearKVCache()
+        processed = []
+        guard let chunks = mtmd_input_chunks_init() else {
+            throw VesperError("vision_fallida", "No se pudo preparar la foto para el modelo.")
+        }
+        defer { mtmd_input_chunks_free(chunks) }
+        let tokenized: Int32 = try rendered.withCString { cstr in
+            var input = mtmd_input_text(text: cstr, text_len: strlen(cstr), add_special: model.shouldAddBos(), parse_special: true)
+            return try image.rgb.withUnsafeBytes { raw in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { throw VesperError("imagen_invalida", "No pude leer la foto.") }
+                guard let bitmap = mtmd_bitmap_init(UInt32(image.width), UInt32(image.height), base) else {
+                    throw VesperError("imagen_invalida", "El motor no pudo preparar la foto.")
+                }
+                defer { mtmd_bitmap_free(bitmap) }
+                var bitmaps = [bitmap]
+                return bitmaps.withUnsafeMutableBufferPointer { buf in
+                    mtmd_tokenize(vision, chunks, &input, buf.baseAddress, 1)
+                }
+            }
+        }
+        guard tokenized == 0 else {
+            throw VesperError("vision_fallida", tokenized == 1 ? "La foto no coincidió con el mensaje." : "No se pudo preparar la foto para el modelo.")
+        }
+        var nPast: llama_pos = 0
+        let eval = mtmd_helper_eval_chunks(vision, context.contextPointer, chunks, 0, 0, Int32(batchSize), true, &nPast)
+        guard eval == 0 else {
+            context.clearKVCache()
+            throw VesperError("vision_fallida", "No se pudo ver la foto. Puede faltar memoria o el mmproj no es el de este modelo.")
+        }
+        guard nPast > 0, Int(nPast) < loaded.contextSize - 8 else {
+            context.clearKVCache()
+            throw VesperError("contexto_lleno", "La foto y el texto no entran en el contexto. Probá una foto más chica o subí el contexto.")
+        }
+        processed = Array(repeating: -1, count: Int(nPast))
+        return Int(nPast)
     }
 
     /// Decodifica en lotes. Si Metal corta (segundo plano) o falla, la memoria de la charla se limpia entera.

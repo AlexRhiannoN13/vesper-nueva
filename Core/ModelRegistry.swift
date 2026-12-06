@@ -21,6 +21,8 @@ struct ModelEntry: Codable, Equatable, Identifiable {
     var sizeLabel: String?
     var addedAt: Date = Date()
     var lastError: String?
+    /// mmproj copiado al lado del modelo. Sin este archivo, el chat no manda fotos.
+    var projectorFileName: String? = nil
 
     var family: PromptFamily {
         PromptFamily.detect(architecture: architecture, name: name, sizeLabel: sizeLabel, fileName: fileName)

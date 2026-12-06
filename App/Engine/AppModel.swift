@@ -113,6 +113,17 @@ final class AppModel: ObservableObject {
     // MARK: Modelos
 
     func path(of entry: ModelEntry) -> String { modelsDir.appendingPathComponent(entry.fileName).path }
+    func projectorPath(of entry: ModelEntry) -> String? {
+        guard let name = entry.projectorFileName else { return nil }
+        let path = modelsDir.appendingPathComponent(name).path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
+    var attachmentsDir: URL { root.appendingPathComponent("Adjuntos", isDirectory: true) }
+    func attachmentURL(_ name: String) -> URL? {
+        guard !name.isEmpty, !name.contains(".."), !name.contains("/") else { return nil }
+        let url = attachmentsDir.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
     func fileExists(_ entry: ModelEntry) -> Bool { FileManager.default.fileExists(atPath: path(of: entry)) }
     var activeModel: ModelEntry? { registry.activeEntry(exists: fileExists) }
 
@@ -141,6 +152,9 @@ final class AppModel: ObservableObject {
         Task {
             if loadedInfo?.path == path(of: entry) { await LlamaEngine.shared.unload(); engineState = .off; loadedInfo = nil }
             try? FileManager.default.removeItem(atPath: path(of: entry))
+            if let projector = entry.projectorFileName {
+                try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(projector))
+            }
             registry.remove(id)
             saveRegistry()
         }
@@ -192,6 +206,58 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Copia un mmproj y lo deja fijo en el modelo elegido. Sin ese archivo, la foto no se manda.
+    func importProjector(from url: URL, modelID: String) {
+        guard importing == nil, registry.entries.contains(where: { $0.id == modelID }) else { return }
+        importing = url.lastPathComponent
+        let modelsDir = modelsDir
+        Task.detached(priority: .userInitiated) {
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let info: GGUFInfo
+                do { info = try GGUFReader.read(url) } catch let e as GGUFError { throw e.failure }
+                guard info.isProjector else { throw VesperError("no_es_proyector", "Ese archivo no es un proyector de visión (mmproj).") }
+                let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                try DiskSpace.check(bytes: bytes, free: DiskSpace.available(at: modelsDir))
+                let fileName = "mmproj-" + ModelRegistry.newFileName(for: url.lastPathComponent, id: ModelRegistry.newID())
+                let destination = modelsDir.appendingPathComponent(fileName)
+                do { try FileManager.default.copyItem(at: url, to: destination) } catch {
+                    try? FileManager.default.removeItem(at: destination)
+                    throw VesperError("copia_fallida", "No se pudo copiar el proyector: \(error.localizedDescription)")
+                }
+                await MainActor.run { self.finishProjector(modelID, fileName: fileName) }
+            } catch {
+                await MainActor.run {
+                    self.importing = nil
+                    self.notice = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func finishProjector(_ modelID: String, fileName: String) {
+        importing = nil
+        guard let index = registry.entries.firstIndex(where: { $0.id == modelID }) else { return }
+        if let previous = registry.entries[index].projectorFileName, previous != fileName {
+            try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(previous))
+        }
+        registry.entries[index].projectorFileName = fileName
+        saveRegistry()
+        Task { await LlamaEngine.shared.unload(); engineState = .off; loadedInfo = nil }
+        notice = "Visión lista para «\(registry.entries[index].name)». Las fotos de este modelo ahora se ven."
+    }
+
+    private func storeJPEG(_ image: UIImage) -> String? {
+        guard let data = image.jpegData(compressionQuality: 0.85) else { return nil }
+        let name = UUID().uuidString + ".jpg"
+        do {
+            try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+            try data.write(to: attachmentsDir.appendingPathComponent(name), options: .atomic)
+            return name
+        } catch { return nil }
+    }
+
     private func saveRegistry() {
         do { try registry.save(to: registryURL) } catch { notice = "No se pudo guardar la lista de modelos." }
     }
@@ -235,26 +301,46 @@ final class AppModel: ObservableObject {
     private var confirmedPrefix = ""
     private var lastPartialSave = Date.distantPast
 
-    /// Envía un mensaje: la app carga el modelo, arma el prompt, genera y guarda. El modelo solo escribe texto.
-    func send(_ rawText: String) {
+    /// Envía el texto y, si hay, una foto o un archivo. El texto no se reemplaza por el adjunto.
+    func send(_ rawText: String, image: UIImage? = nil, fileName: String? = nil, fileBody: String? = nil) {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy else { return }
+        let file = fileBody?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasFile = fileName != nil && !(file ?? "").isEmpty
+        let hasImage = image != nil
+        guard (!text.isEmpty || hasFile || hasImage), !busy else { return }
         guard let entry = activeModel else {
             notice = "Primero importá un modelo en Modelos."
             return
         }
-        // Mensaje nuevo: se corta cualquier lectura o dictado en curso.
+        if hasImage && projectorPath(of: entry) == nil {
+            notice = "El modelo de texto no ve fotos solo. Hace falta el mmproj en Modelos: sin ese archivo, la foto no se manda."
+            if text.isEmpty && !hasFile { return }
+        }
         speech.stop()
         dictation.cancel()
-        archive.append(ChatMessage(role: .user, text: text))
+        var attachment: ChatAttachment?
+        var body: String?
+        var bitmap: VisionBitmap?
+        if hasImage, projectorPath(of: entry) != nil, let image {
+            if let pixels = ImagePixels.rgb(from: image) {
+                attachment = ChatAttachment(kind: "image", name: "Foto", file: storeJPEG(image))
+                bitmap = pixels
+            } else {
+                notice = "No pude leer la foto."
+                if text.isEmpty && !hasFile { return }
+            }
+        }
+        if attachment == nil, hasFile, let fileName, let file {
+            attachment = ChatAttachment(kind: "file", name: fileName)
+            body = String(file.prefix(AttachmentCompose.maxFileChars))
+        }
+        archive.append(ChatMessage(role: .user, text: text, attachment: attachment, attachmentBody: body))
         let history = archive.active?.promptHistory ?? []
-        // Si la app se cierra a mitad de camino, al volver queda marcada como interrumpida (y se puede retomar).
         let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name,
                                                  interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
-        // Fecha y hora del iPhone, calculadas AHORA. No se guardan ni se anotan en el diagnóstico.
         let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: replyID, entry: entry, history: history, clock: clock, prefill: nil, confirmed: "")
+        run(replyID: replyID, entry: entry, history: history, clock: clock, prefill: nil, confirmed: "", image: bitmap)
     }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
@@ -281,11 +367,11 @@ final class AppModel: ObservableObject {
         }
         saveChats()
         let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: messageID, entry: entry, history: history, clock: clock, prefill: prefill, confirmed: prefill ?? "")
+        run(replyID: messageID, entry: entry, history: history, clock: clock, prefill: prefill, confirmed: prefill ?? "", image: nil)
     }
 
     private func run(replyID: String, entry: ModelEntry, history: [PromptMessage], clock: String,
-                     prefill: String?, confirmed: String) {
+                     prefill: String?, confirmed: String, image: VisionBitmap?) {
         let flag = CancelFlag()
         cancel = flag
         busy = true
@@ -305,14 +391,14 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 if loadedInfo?.path != path || engineState != .ready { engineState = .loading }
-                let info = try await LlamaEngine.shared.load(path: path, name: entry.name, contextSize: s.contextSize, gpu: s.gpu)
+                let info = try await LlamaEngine.shared.load(path: path, name: entry.name, contextSize: s.contextSize, gpu: s.gpu, projector: projectorPath(of: entry))
                 loadedInfo = info
                 engineState = .ready
                 registry.clearFailure(entry.id)
                 if let note = info.note { notice = note }
                 let params = GenerationParams(maxTokens: s.maxOutputTokens, temperature: Float(s.temperature))
                 let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params,
-                                                                    thinking: s.thinking, clock: clock, prefill: prefill,
+                                                                    thinking: s.thinking, clock: clock, prefill: prefill, image: image,
                                                                     cancel: flag) { progress in
                     Task { @MainActor in self.receive(progress) }
                 }
