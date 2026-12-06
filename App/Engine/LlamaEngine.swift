@@ -321,8 +321,8 @@ actor LlamaEngine {
                                  thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
     }
 
-    /// Cuenta los tokens de cada foto con el mmproj y los del sistema más el texto, sin generar y sin borrar la charla.
-    func countImages(_ images: [VisionBitmap], system: String, text: String, clock: String?, maxOutput: Int, thinking: Bool) throws -> ImageCount {
+    /// Cuenta los tokens de cada foto con el mmproj y los del sistema, la charla y el texto, sin generar y sin borrar la charla.
+    func countImages(_ images: [VisionBitmap], system: String, history: [PromptMessage], text: String, clock: String?, maxOutput: Int, thinking: Bool) throws -> ImageCount {
         guard let vision, let model, let loaded else {
             throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
         }
@@ -359,15 +359,15 @@ actor LlamaEngine {
                 perImage.append(Int(mtmd_input_chunk_get_n_tokens(chunk)))
             }
         }
-        let imageTokens = perImage.reduce(0, +)
         let think = thinking && loaded.thinking.isSupported
         let budget = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget
-        let spoken = [
-            PromptMessage(role: .system, content: system),
-            PromptMessage(role: .user, content: text)
-        ]
-        let textTokens = tokenize(render(spoken, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
-        return ImageCount(perImage: perImage, imageTokens: imageTokens, textTokens: textTokens, budget: budget)
+        var turn = history
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { turn.append(PromptMessage(role: .user, content: trimmed)) }
+        let gate = VisionGate.assess(system: system, history: turn, perImage: perImage, budget: budget) { messages in
+            self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+        }
+        return ImageCount(perImage: perImage, imageTokens: gate.imageTokens, textTokens: gate.textTokens, budget: gate.budget)
     }
 
     /// Deja de cada archivo solo lo que entra, reservando los tokens que ya ocupan las fotos.

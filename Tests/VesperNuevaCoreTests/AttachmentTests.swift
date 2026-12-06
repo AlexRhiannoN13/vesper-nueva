@@ -107,23 +107,19 @@ final class AttachmentTests: XCTestCase {
         }
         let current = "Compará la foto 1 y la foto 2."
         history.append(PromptMessage(role: .user, content: current))
-        let textTokens = count([
-            PromptMessage(role: .system, content: system),
-            PromptMessage(role: .user, content: current)
-        ])
+        let whole = count([PromptMessage(role: .system, content: system)] + history)
+        XCTAssertGreaterThan(whole + photos, budget)
 
         var saved: [String] = []
-        if let notice = AttachmentCompose.visionBlock(perImage: perImage, textTokens: textTokens, budget: budget) {
+        let gate = VisionGate.assess(system: system, history: history, perImage: perImage, budget: budget, count: count)
+        if let notice = gate.notice {
             XCTAssertTrue(notice.contains("no se mandó"))
             XCTAssertTrue(saved.isEmpty)
         } else {
-            let room = VisionRoom.textBudget(promptBudget: budget, imageTokens: photos)
-            let (fitted, dropped) = PromptBuilder.fit(system: system, history: history, budget: room, count: count)
-            let used = count(fitted)
-            XCTAssertGreaterThan(dropped, 0)
-            XCTAssertLessThanOrEqual(used + photos, budget)
-            XCTAssertLessThan(used + photos + maxAnswer, context - 1)
-            let stats = ReplyStats(promptTokens: used + photos, generatedTokens: 1, tokensPerSecond: 1, finish: "stop")
+            XCTAssertGreaterThan(gate.dropped, 0)
+            XCTAssertLessThanOrEqual(gate.textTokens + photos, budget)
+            XCTAssertLessThan(gate.textTokens + photos + maxAnswer, context - 1)
+            let stats = ReplyStats(promptTokens: gate.textTokens + photos, generatedTokens: 1, tokensPerSecond: 1, finish: "stop")
             XCTAssertFalse(stats.line.contains("contexto lleno"))
             let (crowded, _) = PromptBuilder.fit(system: system, history: history, budget: budget, count: count)
             XCTAssertGreaterThan(count(crowded) + photos + maxAnswer, context - 1)
@@ -132,17 +128,16 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(saved, [current])
 
         let essay = String(repeating: "x", count: 2500)
-        let huge = count([
-            PromptMessage(role: .system, content: system),
-            PromptMessage(role: .user, content: essay)
-        ])
+        let hugeHistory = [PromptMessage(role: .user, content: essay)]
         XCTAssertLessThan(photos, budget)
-        XCTAssertGreaterThan(huge + photos, budget)
+        let blocked = VisionGate.assess(system: system, history: hugeHistory, perImage: perImage, budget: budget, count: count)
+        XCTAssertGreaterThan(blocked.textTokens + photos, budget)
         var kept = false
-        if let notice = AttachmentCompose.visionBlock(perImage: perImage, textTokens: huge, budget: budget) {
+        if let notice = blocked.notice {
             XCTAssertTrue(notice.contains("Foto 1: 600 tokens"))
             XCTAssertTrue(notice.contains("Foto 2: 600 tokens"))
             XCTAssertTrue(notice.contains("no se mandó"))
+            XCTAssertTrue(notice.contains("la charla"))
         } else {
             kept = true
         }

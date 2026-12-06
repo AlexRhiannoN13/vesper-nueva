@@ -347,7 +347,8 @@ final class AppModel: ObservableObject {
                 let info = try await LlamaEngine.shared.load(path: self.path(of: entry), name: entry.name, contextSize: settings.contextSize, gpu: settings.gpu, projector: self.projectorPath(of: entry))
                 self.loadedInfo = info
                 self.engineState = .ready
-                let count = try await LlamaEngine.shared.countImages(bitmaps, system: system, text: spoken, clock: clock, maxOutput: settings.maxOutputTokens, thinking: settings.thinking)
+                let earlier = self.archive.active?.promptHistory ?? []
+                let count = try await LlamaEngine.shared.countImages(bitmaps, system: system, history: earlier, text: spoken, clock: clock, maxOutput: settings.maxOutputTokens, thinking: settings.thinking)
                 if count.perImage.isEmpty {
                     self.notice = "No se pudieron contar los tokens de las fotos."
                     self.busy = false

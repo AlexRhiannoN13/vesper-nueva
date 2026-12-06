@@ -104,14 +104,14 @@ enum AttachmentCompose {
         return "\(detail). El contexto deja \(budget) tokens para el mensaje. Entran \(fit) de estas fotos, así que no se mandó."
     }
 
-    /// nil si las fotos más el sistema y el texto entran en el lugar del mensaje.
+    /// nil si las fotos más el sistema, la charla y el texto entran en el lugar del mensaje.
     /// Si no, el aviso: hay que mostrarlo y no guardar el mensaje.
     static func visionBlock(perImage: [Int], textTokens: Int, budget: Int) -> String? {
         let imageTokens = perImage.reduce(0, +)
         guard textTokens + imageTokens > budget else { return nil }
         let detail = perImage.enumerated().map { "Foto \($0.offset + 1): \($0.element) tokens" }.joined(separator: ". ")
         let together = textTokens + imageTokens
-        return "\(detail). El sistema y el texto suman \(textTokens) tokens. Juntos son \(together) y el contexto deja \(budget) para el mensaje, así que no se mandó."
+        return "\(detail). El sistema, la charla y el texto suman \(textTokens) tokens. Juntos son \(together) y el contexto deja \(budget) para el mensaje, así que no se mandó."
     }
 
     static func visionOverflow(imageCount: Int, imageTokens: Int, totalTokens: Int, contextTokens: Int) -> String {
@@ -193,7 +193,7 @@ struct ChatAttachment: Codable, Equatable {
     var file: String? = nil
 }
 
-/// Tokens de foto medidos con el mmproj. `textTokens` es el sistema más el texto de este mensaje.
+/// Tokens de foto medidos con el mmproj. `textTokens` es el sistema, la charla que entra y el texto.
 /// `budget` es el lugar del contexto elegido, antes de restar las fotos.
 struct ImageCount: Sendable, Equatable {
     var perImage: [Int]
@@ -206,5 +206,26 @@ struct ImageCount: Sendable, Equatable {
 enum VisionRoom {
     static func textBudget(promptBudget: Int, imageTokens: Int) -> Int {
         max(64, promptBudget - imageTokens)
+    }
+}
+
+/// Misma cuenta que el motor, sin mmproj: fotos + sistema + historial + texto contra el lugar total.
+/// Si no entra ni achicando la charla, `notice` hay que mostrarlo antes de guardar el mensaje.
+struct VisionAssessment: Equatable, Sendable {
+    var imageTokens: Int
+    var textTokens: Int
+    var budget: Int
+    var dropped: Int
+    var notice: String?
+}
+
+enum VisionGate {
+    static func assess(system: String, history: [PromptMessage], perImage: [Int], budget: Int, count: ([PromptMessage]) -> Int) -> VisionAssessment {
+        let imageTokens = perImage.reduce(0, +)
+        let room = VisionRoom.textBudget(promptBudget: budget, imageTokens: imageTokens)
+        let (fitted, dropped) = PromptBuilder.fit(system: system, history: history, budget: room, count: count)
+        let textTokens = count(fitted)
+        return VisionAssessment(imageTokens: imageTokens, textTokens: textTokens, budget: budget, dropped: dropped,
+                                notice: AttachmentCompose.visionBlock(perImage: perImage, textTokens: textTokens, budget: budget))
     }
 }
