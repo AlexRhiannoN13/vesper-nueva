@@ -2,7 +2,6 @@ import Foundation
 
 /// Lo que el modelo lee cuando hay texto escrito y un archivo: los dos, uno debajo del otro. Ninguno pisa al otro.
 enum AttachmentCompose {
-    static let maxFileChars = 12_000
     static let imageFallback = "¿Qué hay en esta imagen?"
 
     static func modelText(prompt: String, fileName: String?, fileBody: String?, hasImage: Bool) -> String {
@@ -11,12 +10,20 @@ enum AttachmentCompose {
         if !typed.isEmpty { parts.append(typed) }
         if let fileName, let fileBody, !fileBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let name = fileName.replacingOccurrences(of: "\n", with: " ")
-            let clipped = String(fileBody.prefix(maxFileChars))
-            let more = fileBody.count > maxFileChars ? "\n[Se cortó: el archivo es más largo.]" : ""
-            parts.append("Archivo «\(name)»:\n\(clipped)\(more)")
+            parts.append("Archivo «\(name)»:\n\(fileBody)")
         }
         if parts.isEmpty && hasImage { return imageFallback }
         return parts.joined(separator: "\n\n")
+    }
+
+    /// El número sale del archivo y del contexto cargado. No es un tope inventado.
+    static func fileCut(chars: Int, contextTokens: Int) -> String {
+        "Del archivo se cortaron \(chars) caracteres: no entraban en el contexto de \(contextTokens) tokens."
+    }
+
+    /// Los tokens los cuenta el motor al preparar las fotos. No hay un máximo de fotos fijo.
+    static func visionOverflow(imageCount: Int, imageTokens: Int, totalTokens: Int, contextTokens: Int) -> String {
+        "No entra: \(imageCount) foto\(imageCount == 1 ? "" : "s") ocupan \(imageTokens) tokens, el mensaje suma \(totalTokens) y el contexto es \(contextTokens)."
     }
 }
 
@@ -24,7 +31,10 @@ enum AttachmentCompose {
 enum VisionMark {
     static let placeholder = "\u{2060}VESPERIMAGEN\u{2060}"
 
-    static func withImage(_ text: String) -> String { placeholder + "\n" + text }
+    static func withImages(_ text: String, count: Int) -> String {
+        guard count > 0 else { return text }
+        return Array(repeating: placeholder, count: count).joined(separator: "\n") + "\n" + text
+    }
 
     static func insert(_ rendered: String, marker: String) -> String {
         rendered.replacingOccurrences(of: placeholder, with: marker)

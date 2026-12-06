@@ -73,8 +73,10 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var interruption: Interruption? = nil
     /// Foto o archivo que viaja con el texto. El texto escrito no se reemplaza por el adjunto.
     var attachment: ChatAttachment? = nil
-    /// Texto leído del archivo, para el modelo. No se muestra en la burbuja.
+    /// Texto leído del archivo, para el modelo. No se muestra en la burbuja ni se exporta en el diagnóstico.
     var attachmentBody: String? = nil
+    /// Fotos de este mensaje, relativas a la carpeta de adjuntos.
+    var photos: [String]? = nil
 }
 
 struct ChatThread: Codable, Equatable, Identifiable {
@@ -99,7 +101,7 @@ struct ChatThread: Codable, Equatable, Identifiable {
             switch m.role {
             case .user:
                 let content = AttachmentCompose.modelText(prompt: m.text, fileName: m.attachment?.kind == "file" ? m.attachment?.name : nil,
-                                                          fileBody: m.attachmentBody, hasImage: m.attachment?.kind == "image")
+                                                          fileBody: m.attachmentBody, hasImage: m.attachment?.kind == "image" || !(m.photos ?? []).isEmpty)
                 return content.isEmpty ? nil : PromptMessage(role: .user, content: content)
             case .assistant:
                 let clean = ReplySanitizer.parse(Gemma4Template.stripThinking(m.text), streaming: false).visible

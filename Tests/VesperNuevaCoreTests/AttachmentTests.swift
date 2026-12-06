@@ -26,12 +26,20 @@ final class AttachmentTests: XCTestCase {
     func testMarkerSurvivesGemmaCleanup() {
         let rendered = Gemma4Template.render([
             PromptMessage(role: .system, content: "sistema"),
-            PromptMessage(role: .user, content: VisionMark.withImage("¿qué ves?"))
+            PromptMessage(role: .user, content: VisionMark.withImages("¿qué ves?", count: 2))
         ], edge: true)
-        XCTAssertTrue(rendered.contains(VisionMark.placeholder))
+        XCTAssertEqual(rendered.components(separatedBy: VisionMark.placeholder).count - 1, 2)
         let marked = VisionMark.insert(rendered, marker: "<__media__>")
-        XCTAssertTrue(marked.contains("<__media__>"))
+        XCTAssertEqual(marked.components(separatedBy: "<__media__>").count - 1, 2)
         XCTAssertTrue(marked.contains("¿qué ves?"))
         XCTAssertFalse(marked.contains(VisionMark.placeholder))
+    }
+
+    func testCutsUseTheNumbersGiven() {
+        XCTAssertEqual(AttachmentCompose.fileCut(chars: 40, contextTokens: 4096),
+                       "Del archivo se cortaron 40 caracteres: no entraban en el contexto de 4096 tokens.")
+        XCTAssertTrue(AttachmentCompose.visionOverflow(imageCount: 2, imageTokens: 500, totalTokens: 4200, contextTokens: 4096).contains("500"))
+        XCTAssertTrue(AttachmentCompose.visionOverflow(imageCount: 2, imageTokens: 500, totalTokens: 4200, contextTokens: 4096).contains("4096"))
+        XCTAssertFalse(Persona.system.contains("estás viendo"))
     }
 }

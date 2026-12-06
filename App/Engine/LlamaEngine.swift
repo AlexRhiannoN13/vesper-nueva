@@ -215,7 +215,7 @@ actor LlamaEngine {
     ///   - clock: turno de sistema con fecha y hora, calculado al enviar.
     ///   - prefill: «Retomar»: texto ya confirmado con el que empieza el turno del modelo.
     func generate(system: String, history: [PromptMessage], params: GenerationParams, thinking: Bool = false,
-                  clock: String? = nil, prefill: String? = nil, image: VisionBitmap? = nil, cancel: CancelFlag,
+                  clock: String? = nil, prefill: String? = nil, images: [VisionBitmap] = [], cancel: CancelFlag,
                   onProgress: @escaping @Sendable (GenerationProgress) -> Void) throws -> GenerationOutcome {
         guard let model, let context, let batch, let loaded else {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
@@ -223,15 +223,14 @@ actor LlamaEngine {
         let started = Date()
         let think = thinking && loaded.thinking.isSupported
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
-        let budget = image == nil ? plan.promptBudget : max(256, plan.promptBudget - 800)
-        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: budget) {
+        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: plan.promptBudget) {
             self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model).count
         }
 
         var promptCount = 0
         var reused = 0
-        if let image {
-            promptCount = try prefillVision(image, messages: messages, model: model, context: context, loaded: loaded,
+        if !images.isEmpty {
+            promptCount = try prefillVision(images, messages: messages, model: model, context: context, loaded: loaded,
                                             thinking: think, clock: clock, prefill: prefill, cancel: cancel)
         } else {
             let tokens = tokenize(render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model)
@@ -320,21 +319,48 @@ actor LlamaEngine {
                                  thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
     }
 
-    /// La foto entra una sola vez, junto con el texto ya armado. Después el muestreo es el de siempre.
-    private func prefillVision(_ image: VisionBitmap, messages: [PromptMessage], model: LlamaModel, context: LlamaContext,
+    /// Deja del archivo solo lo que entra en el contexto cargado. El corte es en caracteres reales.
+    func clipFile(body: String, name: String, prompt: String, earlier: [PromptMessage], system: String,
+                  thinking: Bool, clock: String?, maxOutput: Int) -> (body: String, cut: Int) {
+        guard let model, let loaded else { return (body, 0) }
+        let think = thinking && loaded.thinking.isSupported
+        let budget = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget
+        func count(_ file: String) -> Int {
+            let content = AttachmentCompose.modelText(prompt: prompt, fileName: file.isEmpty ? nil : name, fileBody: file.isEmpty ? nil : file, hasImage: false)
+            var history = earlier
+            if !content.isEmpty { history.append(PromptMessage(role: .user, content: content)) }
+            let (messages, _) = PromptBuilder.fit(system: system, history: history, budget: budget) {
+                self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+            }
+            return self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+        }
+        if count(body) <= budget { return (body, 0) }
+        var low = 0
+        var high = body.count
+        var best = 0
+        while low <= high {
+            let mid = (low + high) / 2
+            if count(String(body.prefix(mid))) <= budget { best = mid; low = mid + 1 } else { high = mid - 1 }
+        }
+        return (String(body.prefix(best)), body.count - best)
+    }
+
+    /// Las fotos entran una sola vez, junto con el texto ya armado. Después el muestreo es el de siempre.
+    private func prefillVision(_ images: [VisionBitmap], messages: [PromptMessage], model: LlamaModel, context: LlamaContext,
                                loaded: LoadedModel, thinking: Bool, clock: String?, prefill: String?, cancel: CancelFlag) throws -> Int {
         guard let vision else {
-            throw VesperError("sin_vision", "El modelo de texto no ve fotos solo. Importá el mmproj en Modelos.")
+            throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
         }
         if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
-        guard image.width > 0, image.height > 0, image.rgb.count == image.width * image.height * 3 else {
+        guard !images.isEmpty else { throw VesperError("imagen_invalida", "No pude leer la foto.") }
+        for image in images where image.width < 1 || image.height < 1 || image.rgb.count != image.width * image.height * 3 {
             throw VesperError("imagen_invalida", "No pude leer la foto.")
         }
         var msgs = messages
         guard let last = msgs.lastIndex(where: { $0.role == .user }) else {
             throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.")
         }
-        msgs[last].content = VisionMark.withImage(msgs[last].content)
+        msgs[last].content = VisionMark.withImages(msgs[last].content, count: images.count)
         let rendered = VisionMark.insert(render(msgs, model: model, family: loaded.family, thinking: thinking, clock: clock, prefill: prefill),
                                          marker: String(cString: mtmd_get_marker(vision)))
         context.clearKVCache()
@@ -345,20 +371,34 @@ actor LlamaEngine {
         defer { mtmd_input_chunks_free(chunks) }
         let tokenized: Int32 = try rendered.withCString { cstr in
             var input = mtmd_input_text(text: cstr, text_len: strlen(cstr), add_special: model.shouldAddBos(), parse_special: true)
-            return try image.rgb.withUnsafeBytes { raw in
-                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { throw VesperError("imagen_invalida", "No pude leer la foto.") }
-                guard let bitmap = mtmd_bitmap_init(UInt32(image.width), UInt32(image.height), base) else {
-                    throw VesperError("imagen_invalida", "El motor no pudo preparar la foto.")
+            var bitmaps: [OpaquePointer?] = []
+            for image in images {
+                let bitmap: OpaquePointer? = image.rgb.withUnsafeBytes { raw in
+                    guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+                    return mtmd_bitmap_init(UInt32(image.width), UInt32(image.height), base)
                 }
-                defer { mtmd_bitmap_free(bitmap) }
-                var bitmaps: [OpaquePointer?] = [bitmap]
-                return bitmaps.withUnsafeBufferPointer { buf in
-                    mtmd_tokenize(vision, chunks, &input, buf.baseAddress, 1)
-                }
+                guard let bitmap else { throw VesperError("imagen_invalida", "El motor no pudo preparar la foto.") }
+                bitmaps.append(bitmap)
+            }
+            defer { bitmaps.forEach { if let b = $0 { mtmd_bitmap_free(b) } } }
+            return bitmaps.withUnsafeBufferPointer { buf in
+                mtmd_tokenize(vision, chunks, &input, buf.baseAddress, bitmaps.count)
             }
         }
         guard tokenized == 0 else {
-            throw VesperError("vision_fallida", tokenized == 1 ? "La foto no coincidió con el mensaje." : "No se pudo preparar la foto para el modelo.")
+            throw VesperError("vision_fallida", tokenized == 1 ? "La cantidad de fotos no coincidió con el mensaje." : "No se pudo preparar la foto para el modelo.")
+        }
+        var imageTokens = 0
+        var total = 0
+        let count = mtmd_input_chunks_size(chunks)
+        for index in 0..<count {
+            guard let chunk = mtmd_input_chunks_get(chunks, index) else { continue }
+            let n = Int(mtmd_input_chunk_get_n_tokens(chunk))
+            total += n
+            if mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_IMAGE { imageTokens += n }
+        }
+        guard total > 0, total < loaded.contextSize - 8 else {
+            throw VesperError("contexto_lleno", AttachmentCompose.visionOverflow(imageCount: images.count, imageTokens: imageTokens, totalTokens: total, contextTokens: loaded.contextSize))
         }
         var nPast: llama_pos = 0
         let eval = mtmd_helper_eval_chunks(vision, context.contextPointer, chunks, 0, 0, Int32(batchSize), true, &nPast)
@@ -368,7 +408,7 @@ actor LlamaEngine {
         }
         guard nPast > 0, Int(nPast) < loaded.contextSize - 8 else {
             context.clearKVCache()
-            throw VesperError("contexto_lleno", "La foto y el texto no entran en el contexto. Probá una foto más chica o subí el contexto.")
+            throw VesperError("contexto_lleno", AttachmentCompose.visionOverflow(imageCount: images.count, imageTokens: imageTokens, totalTokens: Int(nPast), contextTokens: loaded.contextSize))
         }
         processed = Array(repeating: -1, count: Int(nPast))
         return Int(nPast)

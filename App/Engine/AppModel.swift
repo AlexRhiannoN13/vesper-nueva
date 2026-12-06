@@ -302,45 +302,48 @@ final class AppModel: ObservableObject {
     private var lastPartialSave = Date.distantPast
 
     /// Envía el texto y, si hay, una foto o un archivo. El texto no se reemplaza por el adjunto.
-    func send(_ rawText: String, image: UIImage? = nil, fileName: String? = nil, fileBody: String? = nil) {
+    func send(_ rawText: String, images: [UIImage] = [], fileName: String? = nil, fileBody: String? = nil) {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let file = fileBody?.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasFile = fileName != nil && !(file ?? "").isEmpty
-        let hasImage = image != nil
-        guard (!text.isEmpty || hasFile || hasImage), !busy else { return }
+        let hasImages = !images.isEmpty
+        guard (!text.isEmpty || hasFile || hasImages), !busy else { return }
         guard let entry = activeModel else {
             notice = "Primero importá un modelo en Modelos."
             return
         }
-        if hasImage && projectorPath(of: entry) == nil {
-            notice = "El modelo de texto no ve fotos solo. Hace falta el mmproj en Modelos: sin ese archivo, la foto no se manda."
-            if text.isEmpty && !hasFile { return }
+        if hasImages && projectorPath(of: entry) == nil {
+            notice = "Este modelo no tiene mmproj. No se pueden adjuntar fotos."
+            return
         }
         speech.stop()
         dictation.cancel()
-        var attachment: ChatAttachment?
-        var body: String?
-        var bitmap: VisionBitmap?
-        if hasImage, projectorPath(of: entry) != nil, let image {
-            if let pixels = ImagePixels.rgb(from: image) {
-                attachment = ChatAttachment(kind: "image", name: "Foto", file: storeJPEG(image))
-                bitmap = pixels
-            } else {
-                notice = "No pude leer la foto."
+        var photos: [String] = []
+        var bitmaps: [VisionBitmap] = []
+        if hasImages, projectorPath(of: entry) != nil {
+            for image in images {
+                guard let pixels = ImagePixels.rgb(from: image), let stored = storeJPEG(image) else { continue }
+                photos.append(stored)
+                bitmaps.append(pixels)
+            }
+            if bitmaps.isEmpty {
+                notice = "No pude leer las fotos."
                 if text.isEmpty && !hasFile { return }
             }
         }
-        if attachment == nil, hasFile, let fileName, let file {
+        var attachment: ChatAttachment?
+        var body: String?
+        if hasFile, let fileName, let file {
             attachment = ChatAttachment(kind: "file", name: fileName)
-            body = String(file.prefix(AttachmentCompose.maxFileChars))
+            body = file
         }
-        archive.append(ChatMessage(role: .user, text: text, attachment: attachment, attachmentBody: body))
-        let history = archive.active?.promptHistory ?? []
+        let userID = archive.append(ChatMessage(role: .user, text: text, attachment: attachment, attachmentBody: body,
+                                                photos: photos.isEmpty ? nil : photos))
         let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name,
                                                  interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
         let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: replyID, entry: entry, history: history, clock: clock, prefill: nil, confirmed: "", image: bitmap)
+        run(replyID: replyID, userID: userID, entry: entry, clock: clock, prefill: nil, confirmed: "", images: bitmaps)
     }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
@@ -355,7 +358,6 @@ final class AppModel: ObservableObject {
         }
         speech.stop()
         dictation.cancel()
-        let history = thread.promptHistory(before: messageID)
         let prefill: String?
         switch ResumePlan.plan(for: message) {
         case .continueAnswer(let prefix): prefill = prefix
@@ -367,11 +369,11 @@ final class AppModel: ObservableObject {
         }
         saveChats()
         let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: messageID, entry: entry, history: history, clock: clock, prefill: prefill, confirmed: prefill ?? "", image: nil)
+        run(replyID: messageID, userID: nil, entry: entry, clock: clock, prefill: prefill, confirmed: prefill ?? "", images: [])
     }
 
-    private func run(replyID: String, entry: ModelEntry, history: [PromptMessage], clock: String,
-                     prefill: String?, confirmed: String, image: VisionBitmap?) {
+    private func run(replyID: String, userID: String?, entry: ModelEntry, clock: String,
+                     prefill: String?, confirmed: String, images: [VisionBitmap]) {
         let flag = CancelFlag()
         cancel = flag
         busy = true
@@ -396,9 +398,21 @@ final class AppModel: ObservableObject {
                 engineState = .ready
                 registry.clearFailure(entry.id)
                 if let note = info.note { notice = note }
+                if let userID, let message = archive.active?.messages.first(where: { $0.id == userID }),
+                   message.attachment?.kind == "file", let name = message.attachment?.name, let body = message.attachmentBody {
+                    let earlier = archive.active?.promptHistory(before: userID) ?? []
+                    let fit = await LlamaEngine.shared.clipFile(body: body, name: name, prompt: message.text, earlier: earlier,
+                                                                system: system, thinking: s.thinking, clock: clock, maxOutput: s.maxOutputTokens)
+                    if fit.cut > 0 {
+                        archive.update(userID) { $0.attachmentBody = fit.body }
+                        saveChats()
+                        notice = AttachmentCompose.fileCut(chars: fit.cut, contextTokens: info.contextSize)
+                    }
+                }
+                let history = archive.active?.promptHistory ?? []
                 let params = GenerationParams(maxTokens: s.maxOutputTokens, temperature: Float(s.temperature))
                 let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params,
-                                                                    thinking: s.thinking, clock: clock, prefill: prefill, image: image,
+                                                                    thinking: s.thinking, clock: clock, prefill: prefill, images: images,
                                                                     cancel: flag) { progress in
                     Task { @MainActor in self.receive(progress) }
                 }

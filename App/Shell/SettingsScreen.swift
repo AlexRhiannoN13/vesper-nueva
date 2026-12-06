@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.7.0. El chat sigue en el iPhone. En el + se adjunta una foto (con el mmproj) o un archivo, y el texto queda debajo. Imágenes del inicio: FLUX o Image Playground.")
+                Text("VESPER Nueva 0.7.0. En el + se adjuntan varias fotos si el modelo tiene mmproj, o un PDF o TXT. El texto escrito queda. Sin mmproj no se pueden adjuntar fotos.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
