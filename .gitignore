@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+Vendor/
+*.xcodeproj/
+DerivedData/
+*.ipa
+*.gguf
+.DS_Store
+.privado/

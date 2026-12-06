@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Wrapper Swift fijado + backend llama.cpp nuevo fijado por SHA-256.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DST="$ROOT/Vendor/SwiftLlama"
+WRAPPER_COMMIT="d2750c52f5310596fede783ad1122c66cbd30855"
+LLAMA_RELEASE="b11985"
+LLAMA_CHECKSUM="5d3fc1105ec973aaa91b1f07e411eeb998a9228a592dc2d7dbb1c2ee42327264"
+if [[ ! -f "$DST/Package.swift" ]]; then
+  mkdir -p "$ROOT/Vendor"
+  git init -q "$DST"
+  git -C "$DST" remote add origin https://github.com/pgorzelany/swift-llama-cpp.git
+  git -C "$DST" fetch --quiet --depth 1 origin "$WRAPPER_COMMIT"
+  git -C "$DST" checkout --quiet --detach FETCH_HEAD
+fi
+python3 - "$DST/Package.swift" "$LLAMA_RELEASE" "$LLAMA_CHECKSUM" <<'PY'
+import pathlib, re, sys
+path = pathlib.Path(sys.argv[1])
+s = path.read_text()
+for name, value in (("llamaVersion",sys.argv[2]),("llamaChecksum",sys.argv[3])):
+    pat = r'(let ' + name + r' = ")[^"]+(")'
+    assert len(re.findall(pat,s)) == 1, f"Missing or ambiguous {name}"
+    s = re.sub(pat,lambda m:m.group(1)+value+m.group(2),s)
+path.write_text(s)
+print("SwiftLlama wrapper preserved; native llama.cpp backend",sys.argv[2])
+PY
+
+# Las versiones recientes cambiaron la estructura del ZIP distribuido.
+# Materializamos el XCFramework de forma local para evitar la resolución incorrecta de binaryTarget remoto.
+FRAMEWORK="$DST/Artifacts/llama-$LLAMA_RELEASE.xcframework"
+if [[ ! -f "$FRAMEWORK/Info.plist" ]]; then
+  TEMP="$(mktemp -d)"
+  trap 'rm -rf "$TEMP"' EXIT
+  curl --fail --location --retry 2 --connect-timeout 30 --output "$TEMP/llama.zip" "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_RELEASE/llama-$LLAMA_RELEASE-xcframework.zip"
+  echo "$LLAMA_CHECKSUM  $TEMP/llama.zip" | shasum -a 256 -c -
+  mkdir -p "$TEMP/unpacked" "$DST/Artifacts"
+  unzip -q "$TEMP/llama.zip" -d "$TEMP/unpacked"
+  SRC="$(find "$TEMP/unpacked" -type d -name '*.xcframework' -print -quit)"
+  if [[ -z "$SRC" || ! -f "$SRC/Info.plist" ]]; then
+    echo "ERROR: descarga sin XCFramework válido"; exit 1
+  fi
+  ditto "$SRC" "$FRAMEWORK"
+fi
+test -f "$FRAMEWORK/Info.plist"
+echo "Validado XCFramework local: $FRAMEWORK"

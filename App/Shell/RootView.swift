@@ -1,0 +1,48 @@
+import SwiftUI
+
+/// Contenedor principal: el inicio (grilla de VESPER Estudio) y cada sección real como destino.
+/// Sumar una sección en un paso futuro = un caso en `Feature` + una línea en `screen(for:)`.
+struct RootView: View {
+    @EnvironmentObject private var app: AppModel
+    @State private var path: [Feature] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            HomeView { path.append($0) }
+                .navigationDestination(for: Feature.self) { screen(for: $0) }
+        }
+        .overlay(alignment: .bottom) { NoticeToast() }
+    }
+
+    @ViewBuilder private func screen(for feature: Feature) -> some View {
+        switch feature {
+        case .chat: ChatScreen { path.append(.models) }
+        case .models: ModelsScreen()
+        case .settings: SettingsScreen { path.append(.models) }
+        }
+    }
+}
+
+/// Aviso corto de la app (no del modelo): importaciones, errores, contexto. Se cierra solo o tocándolo.
+struct NoticeToast: View {
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        if let text = app.notice {
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(VK.text)
+                .padding(.horizontal, VK.Space.m)
+                .padding(.vertical, VK.Space.s)
+                .vkSurface(accent: VK.venus, radius: 18)
+                .padding(.horizontal, VK.Space.m)
+                .padding(.bottom, 90)
+                .onTapGesture { app.notice = nil }
+                .task(id: text) {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    if app.notice == text { app.notice = nil }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+}

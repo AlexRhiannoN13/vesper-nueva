@@ -1,0 +1,80 @@
+name: VESPER Nueva - IPA sin firmar
+# Solo corre con push a main o a mano. Nunca con pull requests de terceros.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vesper-nueva-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      # actions/checkout v4.2.2 fijado por SHA
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Versiones
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Pruebas de lógica (sin modelos, sin red, sin APIs pagas)
+        run: |
+          set -euo pipefail
+          swift test
+      - name: Preparar llama.cpp b11985 verificado por SHA-256
+        run: bash Scripts/prepare-swiftllama.sh
+      - name: Generar proyecto
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen generate
+      - name: Compilar iOS
+        run: |
+          set -o pipefail
+          xcodebuild -project VesperNueva.xcodeproj \
+            -scheme VesperNueva -configuration Release \
+            -skipMacroValidation -skipPackagePluginValidation \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/vnbuild" \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Validar y empaquetar IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/vnbuild/Build/Products/Release-iphoneos/VesperNueva.app"
+          test -d "$app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          test -f "$app/$exe"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "com.redskystudios.vespernueva"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "0.1.0"
+          test -f "$app/AppIcon60x60@2x.png"
+          if find "$app" -name '*.gguf' | grep -q .; then echo "ERROR: hay un modelo dentro de la app"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/VESPER_NUEVA_0_1_0_SIN_FIRMAR.ipa" Payload
+          /usr/bin/unzip -t "$GITHUB_WORKSPACE/VESPER_NUEVA_0_1_0_SIN_FIRMAR.ipa" > /dev/null
+          ls -l "$GITHUB_WORKSPACE/VESPER_NUEVA_0_1_0_SIN_FIRMAR.ipa"
+      # actions/upload-artifact v4.6.2 fijado por SHA
+      - name: Publicar IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: VESPER-NUEVA-0.1.0-IPA
+          path: VESPER_NUEVA_0_1_0_SIN_FIRMAR.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - name: Guardar log si falla
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LOG-COMPILACION
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 7

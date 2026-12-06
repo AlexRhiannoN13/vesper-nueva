@@ -1,0 +1,34 @@
+name: VesperNueva
+options:
+  bundleIdPrefix: com.redskystudios
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "26.0"
+packages:
+  SwiftLlama:
+    # Wrapper Swift exacto + binario llama.cpp b11985, ambos fijados por hash.
+    # Scripts/prepare-swiftllama.sh prepara Vendor/SwiftLlama antes de xcodegen.
+    path: Vendor/SwiftLlama
+targets:
+  VesperNueva:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+      - path: Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.redskystudios.vespernueva
+        PRODUCT_NAME: VesperNueva
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        INFOPLIST_FILE: App/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_STRICT_CONCURRENCY: minimal
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - package: SwiftLlama
+        product: SwiftLlama
