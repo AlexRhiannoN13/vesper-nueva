@@ -11,7 +11,7 @@ struct ChatScreen: View {
     var openModels: () -> Void
 
     @State private var draft = ""
-    @State private var showThreads = false
+    @State private var cover: ChatCover?
     @State private var copiedID: String?
     /// Texto que ya había en el campo cuando se empezó a dictar: el dictado se agrega después.
     @State private var draftBeforeDictation = ""
@@ -22,7 +22,6 @@ struct ChatScreen: View {
     @State private var picked = BubbleSelection()
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var showPlus = false
-    @State private var textPick: TextPick?
     @State private var copiedSelection = false
 
     private var messages: [ChatMessage] { app.activeThread?.messages ?? [] }
@@ -93,20 +92,19 @@ struct ChatScreen: View {
         }
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showThreads) { ThreadsSheet().environmentObject(app) }
-        .sheet(item: $textPick) { line in
-            NavigationStack {
-                ScrollView {
-                    Text(line.text)
-                        .foregroundStyle(VK.text)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
+        .sheet(item: $cover) { item in
+            switch item {
+            case .threads:
+                ThreadsSheet().environmentObject(app)
+            case .partial(let line):
+                NavigationStack {
+                    PartialTextView(text: line.text)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(VK.bg.ignoresSafeArea())
+                        .navigationTitle("Seleccionar texto")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { cover = nil } } }
                 }
-                .background(VK.bg.ignoresSafeArea())
-                .navigationTitle("Seleccionar texto")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { textPick = nil } } }
             }
         }
         .onAppear { app.chatAppeared() }
@@ -134,7 +132,7 @@ struct ChatScreen: View {
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 2)
-                smallButton("clock.arrow.circlepath", "Charlas") { showThreads = true }
+                smallButton("clock.arrow.circlepath", "Charlas") { cover = .threads }
                     .disabled(app.busy)
                 smallButton("square.and.pencil", "Chat nuevo") { app.newChat() }
                     .disabled(app.busy)
@@ -547,6 +545,8 @@ struct ChatScreen: View {
         let chosen = picked.ordered(lines)
         let payload = ChatCopy.text(chosen)
         let ids = messages.map(\.id)
+        let one = picked.count == 1 ? chosen.first : nil
+        let canMark = one.map { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
         return VStack(spacing: VK.Space.s) {
             Text(picked.isEmpty ? "Tocá las burbujas o arrastrá sobre los círculos para elegir varias" : (picked.count == 1 ? "1 elegida" : "\(picked.count) elegidas"))
                 .font(.caption.weight(.semibold))
@@ -570,13 +570,15 @@ struct ChatScreen: View {
                         ShareLink(item: payload) { Label("Compartir", systemImage: "square.and.arrow.up") }
                             .buttonStyle(VKButtonStyle())
                     }
-                    if picked.count == 1, let only = chosen.first, !only.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button { textPick = TextPick(id: only.id, text: only.text) } label: {
-                            Image(systemName: "text.cursor")
-                        }
-                        .buttonStyle(VKButtonStyle())
-                        .accessibilityLabel("Seleccionar parte del texto")
+                    Button {
+                        if let one { cover = .partial(TextPick(id: one.id, text: one.text)) }
+                    } label: {
+                        Label("Texto", systemImage: "text.cursor")
                     }
+                    .buttonStyle(VKButtonStyle())
+                    .disabled(!canMark)
+                    .accessibilityLabel("Seleccionar parte del texto")
+                    .accessibilityHint(canMark ? "Abre esa burbuja para marcar un tramo y copiarlo" : "Elegí una sola burbuja")
                     Button(picked.coversAll(ids) ? "Ninguna" : "Todas") {
                         picked.toggleAll(ids)
                     }
@@ -683,10 +685,54 @@ struct ThreadsSheet: View {
     }
 }
 
+/// Una sola hoja a la vez. Dos `.sheet` en la misma vista: en el iPhone una no llega a abrirse.
+private enum ChatCover: Identifiable {
+    case threads
+    case partial(TextPick)
+    var id: String {
+        switch self {
+        case .threads: return "threads"
+        case .partial(let line): return "partial-\(line.id)"
+        }
+    }
+}
+
 /// Una burbuja abierta para copiar solo un tramo, con el selector de texto del sistema.
 private struct TextPick: Identifiable {
     let id: String
     let text: String
+}
+
+/// `Text.textSelection` dentro de una hoja no marca el tramo. `UITextView` sí: se mantiene apretado y se arrastra.
+private struct PartialTextView: UIViewRepresentable {
+    var text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
+        view.textContainer.lineFragmentPadding = 0
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.alwaysBounceVertical = true
+        view.dataDetectorTypes = []
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { view.text = text }
+        view.textColor = UIColor(vkHex: VK.tokens.hex("text"))
+        view.tintColor = UIColor(vkHex: VK.tokens.hex("venus"))
+    }
+}
+
+private extension UIColor {
+    convenience init(vkHex: UInt32) {
+        self.init(red: CGFloat((vkHex >> 16) & 0xFF) / 255, green: CGFloat((vkHex >> 8) & 0xFF) / 255, blue: CGFloat(vkHex & 0xFF) / 255, alpha: 1)
+    }
 }
 
 private struct RowFrameKey: PreferenceKey {
