@@ -399,6 +399,11 @@ final class AppModel: ObservableObject {
             archive.update(id) { $0.stats = stats }
         } else if !visible.isEmpty {
             archive.update(id) { $0.text = visible; $0.stats = stats; $0.interruption = nil }
+            if outcome.thinking, confirmedPrefix.isEmpty, outcome.finish != "cancelled" {
+                if let note = PensarAudit.notice(thought: parsed.thought, visible: visible, thinkingCapped: outcome.thinkingCapped) {
+                    archive.append(ChatMessage(role: .notice, text: note))
+                }
+            }
             // Leer sola: solo el texto visible ya limpio, solo con el chat en pantalla y la app activa.
             if voice.autoRead, chatVisible, appActive, outcome.finish != "cancelled" {
                 if speech.speak(id: id, visibleText: visible, voiceID: voice.readVoiceID, rate: voice.rate) {

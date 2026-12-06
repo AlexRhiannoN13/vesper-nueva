@@ -202,7 +202,8 @@ actor LlamaEngine {
         let started = Date()
         let think = thinking && loaded.thinking.isSupported
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
-        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: plan.promptBudget) {
+        let systemForRun = think ? PensarBrief.append(system) : system
+        let (messages, dropped) = PromptBuilder.fit(system: systemForRun, history: history, budget: plan.promptBudget) {
             self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model).count
         }
         let tokens = tokenize(render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model)
