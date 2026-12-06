@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.5.1 · paso 5. Pensar+ comprueba antes de responder. Si el pensamiento no llega a la respuesta, se detiene. Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
+                Text("VESPER Nueva 0.5.2 · estable. Pensar+ como en la 0.4, con el corte si el pensamiento no llega a la respuesta. Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

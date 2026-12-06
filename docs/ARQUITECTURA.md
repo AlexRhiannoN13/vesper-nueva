@@ -23,11 +23,8 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 2. **Paso 2 (0.2.0, build 2):** pieles, voz (leer en voz alta y dictado local), flechita de la cabecera y arreglo del teclado. Ver «Cambios de la build 2».
 3. **Paso 3 (0.3.0, build 3):** «Pensar antes de responder», «Retomar» y fecha y hora en cada mensaje. Ver «Cambios de la build 3».
 4. **Paso 4 (0.4.1, build 4):** igual que 0.4.0, y en el «+» el interruptor se llama Pensar+. Ver «Cambios de la build 4». Sin memoria.
-5. **Paso 5 (0.5.0, build 5):** Pensar+ comprueba antes de responder. No suma funciones. Sin memoria.
-6. Memoria (recuerdos explícitos, editables y borrables), sola.
-7. Adjuntos.
-8. Alarmas (la app ejecuta; el modelo solo redacta el recibo).
-9. Conversación por voz con interrupción.
+5. **0.5.2, estable.** Pensar+ vuelve al comportamiento de la 0.4. Se conserva solo el corte de la 0.5.1: si el pensamiento no llega a la respuesta, se detiene. La verificación exhaustiva quedó cerrada y no sigue. No cambia el modo normal, la temperatura ni el tope de pensamiento.
+6. Pendiente, una por build: Fotos, Archivos, conversación por voz, alarmas, memoria.
 
 ## Motor
 
