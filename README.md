@@ -2,10 +2,10 @@
 
 Asistente para iPhone que corre **todo en el dispositivo**: un modelo GGUF (por ejemplo Gemma 4 E4B) vía llama.cpp, sin internet, sin cuentas y sin APIs pagas.
 
-Versión 0.3.0 (paso 3): «Pensar antes de responder» con el modo real de Gemma 4, «Retomar» respuestas interrumpidas y fecha y hora del iPhone en cada mensaje. Paso 2 (0.2.0): pieles, voz del iPhone (leer en voz alta y dictado sin internet), flechita de la cabecera y arreglo del teclado. Paso 1 (0.1.0): chat de texto con streaming, botón Detener, varias charlas guardadas en el iPhone, importación de modelos desde Archivos y Configuración. Sin herramientas ni memoria todavía; VESPER lo dice con honestidad.
+Versión 0.4.0 (paso 4): el scroll no baja solo si estás leyendo más arriba, el botón «+» del chat abre «Pensar antes de responder», y se pueden elegir burbujas para copiar o compartir. Paso 3 (0.3.0): «Pensar antes de responder» con el modo real de Gemma 4, «Retomar» respuestas interrumpidas y fecha y hora del iPhone en cada mensaje. Paso 2 (0.2.0): pieles, voz del iPhone (leer en voz alta y dictado sin internet), flechita de la cabecera y arreglo del teclado. Paso 1 (0.1.0): chat de texto con streaming, botón Detener, varias charlas guardadas en el iPhone, importación de modelos desde Archivos y Configuración. Sin memoria, sin adjuntos y sin herramientas todavía; VESPER lo dice con honestidad.
 
 - Arquitectura y privacidad: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md)
-- Pruebas de aceptación en el iPhone: [paso 1](docs/PRUEBAS_PASO1.md) · [paso 2](docs/PRUEBAS_PASO2.md)
+- Pruebas de aceptación en el iPhone: [paso 1](docs/PRUEBAS_PASO1.md) · [paso 2](docs/PRUEBAS_PASO2.md) · [paso 3](docs/PRUEBAS_PASO3.md) · [paso 4](docs/PRUEBAS_PASO4.md)
 - Licencias de terceros: [LICENCIAS.md](LICENCIAS.md)
 
 ## Compilar

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Chat de texto con el modelo local. Diseño del VESPER anterior (cabecera, burbujas, compositor), sin herramientas,
-/// voz, adjuntos ni memoria: eso llega en sus propios pasos.
+/// Chat de texto con el modelo local. Build 4: el scroll no persigue si subís a leer, el «+» abre Pensar
+/// y se pueden elegir burbujas para copiar. Sin adjuntos, sin herramientas y sin memoria.
 struct ChatScreen: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var speech: SpeechReader
@@ -16,6 +16,14 @@ struct ChatScreen: View {
     /// Texto que ya había en el campo cuando se empezó a dictar: el dictado se agrega después.
     @State private var draftBeforeDictation = ""
     @FocusState private var focused: Bool
+    /// El usuario está abajo: los tokens nuevos siguen el final. Si sube a leer, queda en false.
+    @State private var stickToTail = true
+    @State private var choosing = false
+    @State private var picked = BubbleSelection()
+    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var showPlus = false
+    @State private var textPick: TextPick?
+    @State private var copiedSelection = false
 
     private var messages: [ChatMessage] { app.activeThread?.messages ?? [] }
 
@@ -23,28 +31,84 @@ struct ChatScreen: View {
         VStack(spacing: 0) {
             header
             ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: VK.Space.m) {
-                        if messages.isEmpty { emptyState }
-                        ForEach(messages) { row($0) }
-                        Color.clear.frame(height: 1).id("fin")
+                ZStack(alignment: .bottomTrailing) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: VK.Space.m) {
+                            if messages.isEmpty { emptyState }
+                            ForEach(messages) { selectable($0) }
+                            Color.clear.frame(height: 1).id("fin")
+                        }
+                        .padding(.horizontal, VK.Space.m)
+                        .padding(.vertical, VK.Space.s)
+                        .coordinateSpace(name: "chatList")
+                        .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
+                        .background(alignment: .top) {
+                            TailScrollProbe { distance, userMoving in
+                                let near = ScrollFollow.isNearTail(distanceFromTail: distance)
+                                if userMoving { stickToTail = near } else if near { stickToTail = true }
+                            }
+                            .frame(width: 0, height: 0)
+                        }
                     }
-                    .padding(.horizontal, VK.Space.m)
-                    .padding(.vertical, VK.Space.s)
+                    .scrollIndicators(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: app.streamingText) { _, _ in follow(proxy) }
+                    .onChange(of: messages.count) { _, _ in follow(proxy) }
+                    .onChange(of: app.archive.activeID) { _, _ in
+                        choosing = false
+                        picked = BubbleSelection()
+                        stickToTail = true
+                        proxy.scrollTo("fin", anchor: .bottom)
+                    }
+                    .onAppear {
+                        stickToTail = true
+                        proxy.scrollTo("fin", anchor: .bottom)
+                    }
+                    if !stickToTail && !messages.isEmpty {
+                        Button {
+                            stickToTail = true
+                            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("fin", anchor: .bottom) }
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(VK.text)
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(VK.card.opacity(0.94)))
+                                .overlay(Circle().stroke(VK.line, lineWidth: 1))
+                                .shadow(color: VK.shadow, radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, VK.Space.m)
+                        .padding(.bottom, VK.Space.s)
+                        .accessibilityLabel("Ir a la última línea")
+                        .transition(.opacity)
+                    }
                 }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: app.streamingText) { _, _ in proxy.scrollTo("fin", anchor: .bottom) }
-                .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("fin", anchor: .bottom) } }
-                .onAppear { proxy.scrollTo("fin", anchor: .bottom) }
             }
-            composer
-                .padding(.horizontal, VK.Space.s)
-                .padding(.bottom, VK.Space.s)
+            if choosing { selectionBar } else {
+                composer
+                    .padding(.horizontal, VK.Space.s)
+                    .padding(.bottom, VK.Space.s)
+            }
         }
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showThreads) { ThreadsSheet().environmentObject(app) }
+        .sheet(item: $textPick) { line in
+            NavigationStack {
+                ScrollView {
+                    Text(line.text)
+                        .foregroundStyle(VK.text)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .background(VK.bg.ignoresSafeArea())
+                .navigationTitle("Seleccionar texto")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { textPick = nil } } }
+            }
+        }
         .onAppear { app.chatAppeared() }
         .onDisappear { app.chatDisappeared() }
         .alert("Dictado", isPresented: Binding(get: { dictation.message != nil }, set: { if !$0 { dictation.message = nil } })) {
@@ -149,7 +213,7 @@ struct ChatScreen: View {
                 Button { openModels() } label: { Label("Ir a Modelos", systemImage: "cpu") }
                     .buttonStyle(VKButtonStyle(primary: true))
             } else {
-                Text("Todo corre en este iPhone. En este paso VESPER solo conversa: no tiene herramientas, no sabe la fecha ni guarda recuerdos.")
+                Text("Todo corre en este iPhone, sin internet. La fecha y la hora se las da la app en cada mensaje. Todavía no guarda recuerdos ni tiene herramientas.")
                     .font(.subheadline).foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -161,6 +225,59 @@ struct ChatScreen: View {
     }
 
     // MARK: Mensajes
+
+    private func selectable(_ m: ChatMessage) -> some View {
+        let on = picked.contains(m.id)
+        return HStack(alignment: .top, spacing: 6) {
+            if choosing {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(on ? VK.venusText : VK.muted)
+                    .padding(.top, 8)
+                    .frame(width: 34)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .named("chatList"))
+                            .onChanged { drag in
+                                guard let hit = rowFrames.first(where: { $0.value.minY <= drag.location.y && drag.location.y <= $0.value.maxY })?.key else { return }
+                                guard !picked.contains(hit) else { return }
+                                picked.insert(hit)
+                                UISelectionFeedbackGenerator().selectionChanged()
+                            }
+                    )
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            row(m)
+        }
+        .background(
+            GeometryReader { g in
+                Color.clear.preference(key: RowFrameKey.self, value: [m.id: g.frame(in: .named("chatList"))])
+            }
+        )
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? VK.venus.opacity(0.12) : Color.clear))
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { if choosing { picked.toggle(m.id) } }, including: choosing ? .all : .subviews)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45, maximumDistance: 8).onEnded { _ in
+                guard !choosing else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                speech.stop()
+                VKKeyboard.hide()
+                focused = false
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    choosing = true
+                    picked = BubbleSelection()
+                    picked.insert(m.id)
+                }
+            },
+            including: choosing ? .subviews : .all
+        )
+        .accessibilityAction(named: "Elegir varias") {
+            choosing = true
+            picked.toggle(m.id)
+        }
+    }
 
     @ViewBuilder private func row(_ m: ChatMessage) -> some View {
         switch m.role {
@@ -188,7 +305,7 @@ struct ChatScreen: View {
                     .padding(.trailing, 6)
                 Text(m.text)
                     .foregroundStyle(VK.text)
-                    .textSelection(.enabled)
+                    .textSelection(choosing ? .disabled : .enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -212,9 +329,9 @@ struct ChatScreen: View {
                     .foregroundStyle(VK.venusText)
                 Text(text)
                     .foregroundStyle(VK.text)
-                    .textSelection(.enabled)
+                    .textSelection(choosing ? .disabled : .enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if !streaming {
+                if !streaming && !choosing {
                     HStack(spacing: VK.Space.m) {
                         if let stats = m.stats {
                             Text(stats.line).font(.caption2.monospacedDigit()).foregroundStyle(VK.muted).lineLimit(2)
@@ -313,6 +430,7 @@ struct ChatScreen: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: VK.Space.xs) {
+            plusButton
             TextField(app.activeModel == nil ? "Primero importá un modelo" : "Escribile a VESPER…", text: $draft, axis: .vertical)
                 .focused($focused)
                 .lineLimit(1...6)
@@ -365,7 +483,12 @@ struct ChatScreen: View {
         let stop = app.busy
         let enabled = stop || canSend
         return Button {
-            if stop { app.stop() } else if canSend { dictation.cancel(); app.send(draft); draft = "" }
+            if stop { app.stop() } else if canSend {
+                dictation.cancel()
+                stickToTail = true
+                app.send(draft)
+                draft = ""
+            }
         } label: {
             Image(systemName: stop ? "stop.fill" : "arrow.up")
                 .font(.headline.weight(.bold))
@@ -379,6 +502,113 @@ struct ChatScreen: View {
         .disabled(!enabled)
         .animation(.spring(response: 0.32, dampingFraction: 0.8), value: stop)
         .accessibilityLabel(stop ? "Detener la respuesta" : "Enviar")
+    }
+
+    /// «+»: solo el interruptor de Pensar. Adjuntar no existe todavía y no se muestra.
+    private var plusButton: some View {
+        let status = app.thinkingAvailability()
+        let thinkingLit = app.settings.thinking && status.supported != false
+        return Button { showPlus = true } label: {
+            Image(systemName: "plus")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(thinkingLit ? VK.venusText : VK.text)
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(thinkingLit ? VK.venus.opacity(0.18) : VK.mine.opacity(0.8)))
+                .overlay(Circle().stroke(thinkingLit ? VK.venus.opacity(0.7) : VK.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Más")
+        .accessibilityHint("Abrir el interruptor de pensar antes de responder")
+        .popover(isPresented: $showPlus, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+            plusPanel
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var plusPanel: some View {
+        let status = app.thinkingAvailability()
+        return VStack(alignment: .leading, spacing: VK.Space.s) {
+            Toggle("Pensar antes de responder", isOn: $app.settings.thinking)
+                .font(.subheadline.weight(.semibold))
+                .tint(VK.venus)
+                .disabled(!ThinkingSwitch.isEnabled(busy: app.busy, supported: status.supported))
+            Text(status.text)
+                .font(.footnote)
+                .foregroundStyle(status.supported == false ? VK.warn : VK.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(VK.Space.m)
+        .frame(width: 300, alignment: .leading)
+        .background(VK.card)
+    }
+
+    private var selectionBar: some View {
+        let lines = copyLines
+        let chosen = picked.ordered(lines)
+        let payload = ChatCopy.text(chosen)
+        let ids = messages.map(\.id)
+        return VStack(spacing: VK.Space.s) {
+            Text(picked.isEmpty ? "Tocá las burbujas o arrastrá sobre los círculos para elegir varias" : (picked.count == 1 ? "1 elegida" : "\(picked.count) elegidas"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(VK.muted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: VK.Space.s) {
+                    Button {
+                        UIPasteboard.general.string = payload
+                        copiedSelection = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedSelection = false }
+                    } label: {
+                        Label(copiedSelection ? "Copiado" : "Copiar", systemImage: copiedSelection ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(VKButtonStyle(primary: true))
+                    .disabled(payload.isEmpty)
+                    if payload.isEmpty {
+                        Button {} label: { Label("Compartir", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(VKButtonStyle())
+                            .disabled(true)
+                    } else {
+                        ShareLink(item: payload) { Label("Compartir", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(VKButtonStyle())
+                    }
+                    if picked.count == 1, let only = chosen.first, !only.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button { textPick = TextPick(id: only.id, text: only.text) } label: {
+                            Image(systemName: "text.cursor")
+                        }
+                        .buttonStyle(VKButtonStyle())
+                        .accessibilityLabel("Seleccionar parte del texto")
+                    }
+                    Button(picked.coversAll(ids) ? "Ninguna" : "Todas") {
+                        picked.toggleAll(ids)
+                    }
+                    .buttonStyle(VKButtonStyle())
+                    Button("Listo") {
+                        withAnimation { choosing = false; picked = BubbleSelection(); copiedSelection = false }
+                    }
+                    .buttonStyle(VKButtonStyle())
+                }
+                .padding(.horizontal, 2)
+            }
+        }
+        .padding(.horizontal, VK.Space.s)
+        .padding(.vertical, VK.Space.s)
+    }
+
+    private var copyLines: [ChatCopyLine] {
+        messages.map { m in
+            let author: ChatCopyAuthor = switch m.role {
+            case .user: .user
+            case .assistant: .assistant
+            case .notice: .notice
+            }
+            let text = m.id == app.streamingID ? app.streamingText : m.text
+            return ChatCopyLine(id: m.id, author: author, text: text)
+        }
+    }
+
+    /// Baja al final solo si el usuario ya estaba ahí y no está eligiendo burbujas.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard ScrollFollow.shouldFollowTail(wasNearTail: stickToTail, choosingMessages: choosing) else { return }
+        proxy.scrollTo("fin", anchor: .bottom)
     }
 }
 
@@ -449,6 +679,74 @@ struct ThreadsSheet: View {
             .navigationTitle("Charlas")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { dismiss() } } }
+        }
+    }
+}
+
+/// Una burbuja abierta para copiar solo un tramo, con el selector de texto del sistema.
+private struct TextPick: Identifiable {
+    let id: String
+    let text: String
+}
+
+private struct RowFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// Lee el scroll real (iOS 17) para saber si el dedo dejó el final. No usa el crecimiento del texto como si fuera un gesto.
+private struct TailScrollProbe: UIViewRepresentable {
+    var onUpdate: (Double, Bool) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ uiView: Probe, context: Context) {
+        uiView.onUpdate = onUpdate
+        uiView.arm()
+    }
+
+    final class Probe: UIView {
+        var onUpdate: ((Double, Bool) -> Void)?
+        private var obs: NSKeyValueObservation?
+        private var tries = 0
+        /// El dedo estuvo abajo: la inercia que sigue también es del usuario, no de un `scrollTo` de la app.
+        private var finger = false
+
+        deinit { obs?.invalidate() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            arm()
+        }
+
+        func arm() {
+            guard obs == nil, tries < 12 else { return }
+            guard let scroll = nearestScroll() else {
+                tries += 1
+                DispatchQueue.main.async { [weak self] in self?.arm() }
+                return
+            }
+            obs = scroll.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
+                guard let self else { return }
+                if scroll.isTracking { self.finger = true }
+                let userMoving = scroll.isTracking || (self.finger && (scroll.isDragging || scroll.isDecelerating))
+                if !scroll.isTracking && !scroll.isDecelerating { self.finger = false }
+                let maxOffsetY = max(CGFloat(0), scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                let distance = Double(maxOffsetY - scroll.contentOffset.y)
+                let moving = userMoving
+                DispatchQueue.main.async { [weak self] in self?.onUpdate?(distance, moving) }
+            }
+        }
+
+        private func nearestScroll() -> UIScrollView? {
+            var view: UIView? = superview
+            while let current = view {
+                if let scroll = current as? UIScrollView { return scroll }
+                view = current.superview
+            }
+            return nil
         }
     }
 }

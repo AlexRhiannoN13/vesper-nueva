@@ -22,9 +22,11 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 1. **Paso 1 (0.1.0):** chat GGUF con streaming, Detener, charlas guardadas, importar modelos (E4B y 12B), Configuración, diagnóstico de metadatos.
 2. **Paso 2 (0.2.0, build 2):** pieles, voz (leer en voz alta y dictado local), flechita de la cabecera y arreglo del teclado. Ver «Cambios de la build 2».
 3. **Paso 3 (0.3.0, build 3):** «Pensar antes de responder», «Retomar» y fecha y hora en cada mensaje. Ver «Cambios de la build 3».
-4. Memoria (recuerdos explícitos, editables y borrables).
-5. Herramientas reales (alarmas…), cada una con su prueba.
-6. Conversación por voz con interrupción (paso 6).
+4. **Paso 4 (0.4.0, build 4):** el scroll no persigue si subís a leer, el «+» del compositor abre Pensar, y se eligen burbujas para copiar. Ver «Cambios de la build 4». Sin memoria.
+5. Memoria (recuerdos explícitos, editables y borrables), sola.
+6. Adjuntos.
+7. Alarmas (la app ejecuta; el modelo solo redacta el recibo).
+8. Conversación por voz con interrupción.
 
 ## Motor
 
@@ -128,3 +130,29 @@ Si de verdad no hubo respuesta, la app lo dice con un aviso propio (no lo invent
 
 ### Versión
 0.3.0 (build 3). Protocolo de pruebas en `docs/PRUEBAS_PASO3.md`.
+
+## Cambios de la build 4 (0.4.0)
+
+Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del modelo. No hay memoria: eso va en su propia build.
+
+### Scroll
+- Causa raíz: cada cambio de `streamingText` y de la cantidad de mensajes hacía `scrollTo("fin")` sin mirar dónde estaba el usuario, así que no se podía leer para arriba mientras VESPER escribía.
+- `ScrollFollow`: se sigue el final solo si ya se estaba abajo (a 64 puntos o menos) y no se están eligiendo burbujas. El dedo y la inercia de después cuentan como del usuario; el crecimiento del texto, no.
+- Si subís, aparece una flecha «Ir a la última línea». Enviar un mensaje o abrir otra charla vuelve a bajar.
+
+### «+» con Pensar
+- El botón «+» del compositor abre el mismo interruptor `settings.thinking` que Configuración. Gris si hay una respuesta en curso o si el modelo cargado no admite pensar (`ThinkingSwitch`). Si todavía no se cargó, no se pone gris: se comprueba con la plantilla, igual que la tarjeta.
+- No hay botón de adjuntar. Eso es la build de adjuntos.
+
+### Elegir burbujas
+- Mantener apretado entra en selección (también «Elegir varias» en accesibilidad). Toque para sumar o sacar. Arrastrar sobre los círculos suma, no saca. «Todas» / «Ninguna».
+- Copiar y Compartir arman el texto en el orden de la charla (`ChatCopy`): «Vos», «VESPER» o «Aviso». Los avisos no se firman como si los hubiera dicho VESPER. No se copian cifras del motor ni pensamiento: entra el mismo texto visible de la burbuja.
+- Con una sola burbuja, «Seleccionar parte del texto» abre el selector del sistema.
+- No hay papelera: borrar mensajes no existe en esta build y no se simula.
+- Nada de esto se anota en Diagnóstico.
+
+### Pruebas
+- `Build4Tests`: umbral del scroll, no seguir si se está leyendo o eligiendo, cuándo el interruptor queda gris, orden de copiado, «Todas», arrastre que no desmarca, avisos etiquetados como «Aviso».
+
+### Versión
+0.4.0 (build 4). Protocolo en el iPhone: `docs/PRUEBAS_PASO4.md`.
