@@ -4,6 +4,7 @@ import Foundation
 /// Regla: nada decorativo. Si una función no existe todavía, no tiene mosaico ni entrada de menú.
 enum Feature: String, CaseIterable, Codable {
     case chat
+    case images
     case models
     case settings
     // La voz no tiene mosaico propio. Memoria entra en su build, cuando exista de verdad.
@@ -11,6 +12,7 @@ enum Feature: String, CaseIterable, Codable {
     var title: String {
         switch self {
         case .chat: return "VESPER Chat"
+        case .images: return "Imágenes"
         case .models: return "Modelos"
         case .settings: return "Configuración"
         }
@@ -19,6 +21,7 @@ enum Feature: String, CaseIterable, Codable {
     var subtitle: String {
         switch self {
         case .chat: return "Charlá con VESPER, entera en tu iPhone y sin internet."
+        case .images: return "Creá con FLUX o con Image Playground. La configuración queda fija."
         case .models: return "Importá un GGUF desde Archivos y elegí cuál usar."
         case .settings: return "Contexto, largo de respuesta, temperatura y el iPhone."
         }
@@ -27,6 +30,7 @@ enum Feature: String, CaseIterable, Codable {
     var symbol: String {
         switch self {
         case .chat: return "bubble.left.and.bubble.right.fill"
+        case .images: return "photo.on.rectangle.angled"
         case .models: return "cpu"
         case .settings: return "gearshape"
         }
@@ -35,13 +39,13 @@ enum Feature: String, CaseIterable, Codable {
     var accentHex: UInt32 {
         switch self {
         case .chat: return 0x9E8CFF
+        case .images: return 0xF0A35E
         case .models: return 0x22D3EE
         case .settings: return 0xB4B4C3
         }
     }
 
-    /// Tiene mosaico en el inicio.
-    var onHome: Bool { self == .chat }
+    var onHome: Bool { self == .chat || self == .images }
     /// Tiene entrada en el menú ☰ de arriba a la derecha.
     var inMenu: Bool { self == .models || self == .settings }
 

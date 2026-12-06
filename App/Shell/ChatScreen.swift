@@ -22,6 +22,7 @@ struct ChatScreen: View {
     @State private var picked = BubbleSelection()
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var showPlus = false
+    @State private var showStudio = false
     @State private var copiedSelection = false
 
     private var messages: [ChatMessage] { app.activeThread?.messages ?? [] }
@@ -100,6 +101,7 @@ struct ChatScreen: View {
         }
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showStudio) { ImageGenStudio() }
         .sheet(item: $cover) { item in
             switch item {
             case .threads:
@@ -527,7 +529,7 @@ struct ChatScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Más")
-        .accessibilityHint("Abrir Pensar+")
+        .accessibilityHint("Abrir Pensar+ e Imágenes")
         .popover(isPresented: $showPlus, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
             plusPanel
                 .presentationCompactAdaptation(.popover)
@@ -545,6 +547,11 @@ struct ChatScreen: View {
                 .font(.footnote)
                 .foregroundStyle(status.supported == false ? VK.warn : VK.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            Button {
+                showPlus = false
+                showStudio = true
+            } label: { Label("Imágenes", systemImage: "photo.on.rectangle.angled") }
+                .buttonStyle(VKButtonStyle())
         }
         .padding(VK.Space.m)
         .frame(width: 300, alignment: .leading)

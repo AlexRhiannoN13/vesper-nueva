@@ -24,7 +24,8 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 3. **Paso 3 (0.3.0, build 3):** «Pensar antes de responder», «Retomar» y fecha y hora en cada mensaje. Ver «Cambios de la build 3».
 4. **Paso 4 (0.4.1, build 4):** igual que 0.4.0, y en el «+» el interruptor se llama Pensar+. Ver «Cambios de la build 4». Sin memoria.
 5. **0.5.2, estable.** Pensar+ vuelve al comportamiento de la 0.4. Se conserva solo el corte de la 0.5.1: si el pensamiento no llega a la respuesta, se detiene. La verificación exhaustiva quedó cerrada y no sigue. No cambia el modo normal, la temperatura ni el tope de pensamiento.
-6. Pendiente, una por build: Fotos, Archivos, conversación por voz, alarmas, memoria.
+6. **0.6.0.** Solapa Imágenes: FLUX.2 klein 4B con la clave de Cloudflare en el Llavero, o Image Playground. Generador, formato, resolución y estilo quedan guardados. El chat no ve fotos todavía.
+7. Pendiente, una por build: visión en el chat (adjuntar y que el modelo vea), Archivos, conversación por voz, alarmas, memoria.
 
 ## Motor
 

@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.5.2 · estable. Pensar+ como en la 0.4, con el corte si el pensamiento no llega a la respuesta. Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
+                Text("VESPER Nueva 0.6.0. El chat sigue en el iPhone. Imágenes: FLUX.2 klein con tu clave de Cloudflare, o Image Playground. La configuración queda guardada.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

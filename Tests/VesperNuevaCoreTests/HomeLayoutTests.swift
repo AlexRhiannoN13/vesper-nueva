@@ -3,26 +3,27 @@ import XCTest
 
 final class HomeLayoutTests: XCTestCase {
     func testOnlyRealFeaturesAppear() {
-        XCTAssertEqual(HomeLayout.factoryOrder, ["chat"], "Paso 1: el único mosaico es el chat")
-        XCTAssertEqual(Feature.menuFeatures, [.models, .settings], "Paso 1: el menú solo tiene lo que funciona")
+        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images"])
+        XCTAssertEqual(Feature.menuFeatures, [.models, .settings])
         XCTAssertFalse(Feature.allCases.contains { $0.rawValue == "voice" || $0.rawValue == "memory" })
     }
 
     func testChatOnTopHidesItFromGrid() {
         var l = HomeLayout.factory
         XCTAssertTrue(l.heroVisible)
-        XCTAssertTrue(l.gridIsEmpty)
+        XCTAssertEqual(l.visible.map(\.id), ["images"])
         l.chatOnTop = false
         XCTAssertFalse(l.heroVisible)
-        XCTAssertEqual(l.visible.map(\.id), ["chat"])
+        XCTAssertEqual(l.visible.map(\.id), ["chat", "images"])
     }
 
     func testHideShowAndHiddenList() {
         var l = HomeLayout.factory
         l.chatOnTop = false
         l.hide("chat")
+        l.hide("images")
         XCTAssertTrue(l.visible.isEmpty)
-        XCTAssertEqual(l.hiddenTiles.map(\.id), ["chat"])
+        XCTAssertEqual(l.hiddenTiles.map(\.id), ["chat", "images"])
         l.show("chat")
         XCTAssertEqual(l.visible.map(\.id), ["chat"])
     }

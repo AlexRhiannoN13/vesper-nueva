@@ -6,8 +6,8 @@
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>5</string>
-  <key>CFBundleShortVersionString</key><string>0.5.2</string>
+  <key>CFBundleVersion</key><string>6</string>
+  <key>CFBundleShortVersionString</key><string>0.6.0</string>
   <key>CFBundleDevelopmentRegion</key><string>es</string>
   <key>CFBundleIcons</key>
   <dict>
@@ -22,6 +22,6 @@
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string></array>
   <key>NSMicrophoneUsageDescription</key><string>VESPER usa el micrófono solo mientras tocás el botón de dictar, para pasar tu voz a texto en el campo del chat. El audio se procesa en el iPhone.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>VESPER transcribe tu voz a texto cuando dictás. Lo hace solo en el iPhone, sin internet; si el iPhone no tiene el dictado en español descargado, no dicta.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>VESPER guarda en Fotos solo la imagen que vos elegís guardar. No lee el resto del carrete.</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>
