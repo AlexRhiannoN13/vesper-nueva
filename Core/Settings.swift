@@ -8,6 +8,30 @@ struct EngineSettings: Codable, Equatable {
     var gpu: Bool = true
     /// Indicaciones privadas para la persona. Solo en el sandbox del iPhone; nunca en el repo ni en el registro.
     var customNote: String = ""
+    /// Build 3: «Pensar antes de responder» (pensamiento real de Gemma 4). Apagado de fábrica.
+    var thinking: Bool = false
+
+    init(contextSize: Int = 4096, maxOutputTokens: Int = 1024, temperature: Double = 0.8, gpu: Bool = true,
+         customNote: String = "", thinking: Bool = false) {
+        self.contextSize = contextSize
+        self.maxOutputTokens = maxOutputTokens
+        self.temperature = temperature
+        self.gpu = gpu
+        self.customNote = customNote
+        self.thinking = thinking
+    }
+
+    /// Los ajustes guardados por versiones anteriores (sin los campos nuevos) se siguen leyendo.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = EngineSettings()
+        contextSize = try c.decodeIfPresent(Int.self, forKey: .contextSize) ?? d.contextSize
+        maxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .maxOutputTokens) ?? d.maxOutputTokens
+        temperature = try c.decodeIfPresent(Double.self, forKey: .temperature) ?? d.temperature
+        gpu = try c.decodeIfPresent(Bool.self, forKey: .gpu) ?? d.gpu
+        customNote = try c.decodeIfPresent(String.self, forKey: .customNote) ?? d.customNote
+        thinking = try c.decodeIfPresent(Bool.self, forKey: .thinking) ?? d.thinking
+    }
 
     static let contextChoices = [2048, 4096, 8192, 16384]
     static let maxOutputRange = 128...4096

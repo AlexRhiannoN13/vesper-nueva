@@ -8,13 +8,14 @@ struct PromptMessage: Equatable, Sendable {
 }
 
 enum Persona {
-    /// Corto a propósito. Paso 1: VESPER no tiene herramientas, no sabe la fecha y no guarda recuerdos.
+    /// Corto a propósito. VESPER no tiene herramientas ni guarda recuerdos; la fecha y la hora se las da la app.
     static let system = """
     Sos VESPER, una asistente que corre entera en este iPhone, sin internet y sin servicios pagos.
     Hablás en español rioplatense (de vos), con calidez y sin vueltas. Respondés corto salvo que te pidan más.
     Sos honesta:
     - Si no sabés algo, lo decís. No inventás datos, horarios, nombres ni recuerdos.
-    - Todavía no tenés herramientas: no podés poner alarmas ni recordatorios, buscar en internet, guardar recuerdos, ver la fecha o la hora, ni abrir apps. Si te piden algo de eso, decí con claridad que todavía no podés.
+    - Fecha y hora: la app te pasa en cada mensaje la fecha, el día, la hora y la zona horaria del iPhone, en un aviso de sistema que empieza con «Fecha y hora actuales del iPhone». Para cualquier pregunta de fecha, día u hora usá ESE dato tal cual; nunca inventes ni supongas otra fecha u hora. Si el aviso no está, decí que no la sabés.
+    - Todavía no tenés herramientas: no podés poner alarmas ni recordatorios, buscar en internet, guardar recuerdos ni abrir apps. Si te piden algo de eso, decí con claridad que todavía no podés.
     - Nunca digas que hiciste algo que no hiciste (por ejemplo «ya lo guardé» o «ya lo busqué»).
     - Cuando termina la charla no te acordás de nada.
     """
@@ -51,18 +52,96 @@ enum Gemma4Template {
         text.replacingOccurrences(of: "<|", with: "<\u{200B}|").replacingOccurrences(of: "|>", with: "|\u{200B}>")
     }
 
-    /// Plantilla oficial de Gemma 4 con el pensamiento APAGADO (sin `<|think|>` en el sistema).
-    /// En 12B/26B/31B la plantilla oficial agrega `<|channel>thought\n<channel|>` (bloque vacío) para que el modelo
-    /// no abra un pensamiento «fantasma». El BOS lo agrega el tokenizador.
-    static func render(_ messages: [PromptMessage], edge: Bool) -> String {
+    static let thinkToken = "<|think|>"
+    static let emptyThought = "<|channel>thought\n<channel|>"
+
+    /// Plantilla oficial de Gemma 4 (`chat_template.jinja` de google/gemma-4-E4B-it y google/gemma-4-12B-it):
+    /// - Pensamiento ENCENDIDO (`enable_thinking`): `<|think|>\n` al principio del primer turno de sistema, en E4B y 12B.
+    /// - Pensamiento APAGADO: sin `<|think|>`. En el 12B (y 26B/31B) la plantilla agrega además el bloque vacío
+    ///   `<|channel>thought\n<channel|>` después de `<|turn>model\n`; en E2B/E4B no.
+    /// - Respuestas anteriores del modelo: sin pensamiento (`strip_thinking`).
+    /// Extras de VESPER (no son de la plantilla oficial):
+    /// - `clock`: turno de sistema con la fecha y hora, justo antes del último mensaje (así no se recalcula la charla).
+    /// - `prefill`: «Retomar»: el turno del modelo empieza con el texto ya confirmado y el modelo sigue desde ahí.
+    /// El BOS lo agrega el tokenizador.
+    static func render(_ messages: [PromptMessage], edge: Bool, thinking: Bool = false, clock: String? = nil, prefill: String? = nil) -> String {
         var out = ""
-        for m in messages {
+        let lastIndex = messages.indices.last
+        for (i, m) in messages.enumerated() {
+            if let clock, i == lastIndex, m.role == .user, i > 0 {
+                out += "<|turn>system\n\(neutralize(clock))<turn|>\n"
+            }
             let role = m.role == .assistant ? "model" : m.role.rawValue
-            out += "<|turn>\(role)\n\(neutralize(m.content.trimmingCharacters(in: .whitespacesAndNewlines)))<turn|>\n"
+            var content = m.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if m.role == .assistant { content = stripThinking(content) }
+            content = neutralize(content)
+            if i == 0 && m.role == .system && thinking {
+                out += "<|turn>system\n\(thinkToken)\n\(content)<turn|>\n"
+            } else {
+                out += "<|turn>\(role)\n\(content)<turn|>\n"
+            }
         }
         out += "<|turn>model\n"
-        if !edge { out += "<|channel>thought\n<channel|>" }
+        if let prefill {
+            // Retomar una respuesta: se salta el pensamiento (bloque vacío) y se sigue el texto confirmado.
+            // En E4B sin pensamiento la plantilla oficial no lleva bloque, así que tampoco se agrega.
+            if !edge || thinking { out += emptyThought }
+            out += neutralize(prefill)
+        } else if !edge && !thinking {
+            out += emptyThought
+        }
         return out
+    }
+
+    /// Igual que la macro `strip_thinking` de la plantilla oficial: saca todo `<|channel>…<channel|>` del texto.
+    static func stripThinking(_ text: String) -> String {
+        var result = ""
+        for part in text.components(separatedBy: "<channel|>") {
+            if let r = part.range(of: "<|channel>") { result += part[..<r.lowerBound] } else { result += part }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// ¿El modelo cargado admite el pensamiento real de Gemma 4? Se decide con la plantilla que trae el GGUF y con los
+/// tokens especiales del vocabulario (no con el nombre del archivo).
+enum ThinkingSupport: Equatable, Sendable {
+    case supported
+    case unsupported(String)
+
+    var isSupported: Bool { self == .supported }
+
+    static func evaluate(family: PromptFamily, chatTemplate: String?, isSingleToken: (String) -> Bool) -> ThinkingSupport {
+        guard case .gemma4 = family else {
+            return .unsupported("Este modelo no es Gemma 4; VESPER solo usa el pensamiento de Gemma 4.")
+        }
+        for token in [Gemma4Template.thinkToken, "<|channel>", "<channel|>"] where !isSingleToken(token) {
+            return .unsupported("El vocabulario del modelo no tiene el token \(token).")
+        }
+        guard let template = chatTemplate, !template.isEmpty else {
+            return .unsupported("El GGUF no trae su plantilla de chat; no se puede confirmar el modo de pensamiento.")
+        }
+        guard template.contains(Gemma4Template.thinkToken) else {
+            return .unsupported("La plantilla de chat del GGUF no tiene el modo de pensamiento (<|think|>).")
+        }
+        return .supported
+    }
+}
+
+/// Presupuesto de salida. Con pensamiento, la respuesta conserva SIEMPRE su máximo (`maxAnswer`): el pensamiento
+/// tiene su propio tope aparte. Si el pensamiento llega a su tope sin cerrarse, el motor lo cierra (`<channel|>`)
+/// y sigue con la respuesta.
+struct GenerationBudget: Equatable {
+    var answer: Int
+    var thinking: Int
+    var total: Int { answer + thinking }
+    var promptBudget: Int
+
+    static func plan(contextSize: Int, maxAnswer: Int, thinking: Bool) -> GenerationBudget {
+        let answer = max(64, maxAnswer)
+        let think = thinking ? min(4096, max(512, contextSize / 4)) : 0
+        let prompt = PromptBuilder.promptBudget(contextSize: contextSize, maxOutput: answer + think)
+        return GenerationBudget(answer: answer, thinking: think, promptBudget: prompt)
     }
 }
 

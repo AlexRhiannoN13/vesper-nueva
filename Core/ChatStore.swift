@@ -5,19 +5,59 @@ struct ReplyStats: Codable, Equatable {
     var promptTokens: Int
     var generatedTokens: Int
     var tokensPerSecond: Double
-    /// stop | length | cancelled | context | error
+    /// stop | length | cancelled | context | background | error
     var finish: String
+    /// Build 3 (opcionales: las respuestas viejas no los tienen).
+    /// Se pidió pensar y el modelo lo admite.
+    var thinking: Bool? = nil
+    /// Tokens generados dentro del bloque de pensamiento (contados por el motor, token a token).
+    var thinkingTokens: Int? = nil
+    /// Desde que el motor empezó hasta el primer texto visible de la respuesta, y el total.
+    var firstVisibleMs: Int? = nil
+    var totalMs: Int? = nil
+    /// El motor cerró el pensamiento porque llegó a su tope.
+    var thinkingCapped: Bool? = nil
 
-    /// Igual que ASTRA: «704+26 tok · 17.2 tok/s».
+    var answerTokens: Int { max(0, generatedTokens - (thinkingTokens ?? 0)) }
+
+    /// «704+26 tok · 17.2 tok/s», más «· pensó 312 tok · respuesta 140 tok · 1.ª palabra 31,0 s de 45,2 s».
     var line: String {
         var s = "\(promptTokens)+\(generatedTokens) tok · \(String(format: "%.1f", tokensPerSecond)) tok/s"
+        if thinking == true || (thinkingTokens ?? 0) > 0 {
+            s += " · pensó \(thinkingTokens ?? 0) tok · respuesta \(answerTokens) tok"
+            if thinkingCapped == true { s += " (pensamiento cortado en su tope)" }
+        }
+        if let first = firstVisibleMs, let total = totalMs {
+            s += " · 1.ª palabra \(Self.seconds(first)) de \(Self.seconds(total))"
+        } else if let total = totalMs {
+            s += " · \(Self.seconds(total))"
+        }
         switch finish {
         case "length": s += " · cortada por el máximo"
         case "cancelled": s += " · detenida"
         case "context": s += " · contexto lleno"
+        case "background": s += " · interrumpida"
         default: break
         }
         return s
+    }
+
+    /// «31,0 s»
+    static func seconds(_ ms: Int) -> String {
+        String(format: "%.1f s", Double(ms) / 1000).replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+/// Una respuesta que se cortó (segundo plano, pantalla bloqueada, cambio de app o la app se cerró).
+struct Interruption: Codable, Equatable {
+    /// segundo_plano | app_cerrada
+    var reason: String
+    /// Se cortó mientras pensaba (todavía sin texto visible).
+    var duringThought: Bool
+
+    var title: String {
+        reason == "app_cerrada" ? "Respuesta interrumpida: la app se cerró mientras respondía."
+                                : "Respuesta interrumpida: la app pasó a segundo plano (iOS no deja usar la GPU ahí)."
     }
 }
 
@@ -29,6 +69,8 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var at: Date = Date()
     var stats: ReplyStats? = nil
     var modelName: String? = nil
+    /// Build 3: respuesta cortada que se puede «Retomar». `text` es lo ya confirmado.
+    var interruption: Interruption? = nil
 }
 
 struct ChatThread: Codable, Equatable, Identifiable {
@@ -37,15 +79,24 @@ struct ChatThread: Codable, Equatable, Identifiable {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     var messages: [ChatMessage] = []
+    /// Cuántos mensajes viejos ya se avisó que el modelo dejó de ver (para avisar en el chat solo cuando crece).
+    var droppedNoticeAt: Int? = nil
 
     static let untitled = "Charla nueva"
 
     /// Historial que ve el modelo: solo usuario y VESPER (los avisos de la app no entran).
-    var promptHistory: [PromptMessage] {
-        messages.compactMap { m in
+    var promptHistory: [PromptMessage] { promptHistory(before: nil) }
+
+    /// Historial hasta antes del mensaje `id` (para «Retomar»: la respuesta cortada no va como turno, va como prefijo).
+    /// Las respuestas de VESPER entran SIN pensamiento: se guardan limpias y además se vuelven a limpiar acá.
+    func promptHistory(before id: String?) -> [PromptMessage] {
+        let upTo = id.flatMap { target in messages.firstIndex { $0.id == target } } ?? messages.count
+        return messages[..<upTo].compactMap { m in
             switch m.role {
             case .user: return PromptMessage(role: .user, content: m.text)
-            case .assistant: return m.text.isEmpty ? nil : PromptMessage(role: .assistant, content: m.text)
+            case .assistant:
+                let clean = ReplySanitizer.parse(Gemma4Template.stripThinking(m.text), streaming: false).visible
+                return clean.isEmpty ? nil : PromptMessage(role: .assistant, content: clean)
             case .notice: return nil
             }
         }
