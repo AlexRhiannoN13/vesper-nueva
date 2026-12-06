@@ -48,6 +48,14 @@ final class AttachmentTests: XCTestCase {
         XCTAssertFalse(marked.contains(VisionMark.placeholder))
     }
 
+    func testCountingTextUsesTheProjectorMarker() {
+        let text = VisionMark.countingText(count: 2, marker: "<__media__>")
+        XCTAssertEqual(text.components(separatedBy: "<__media__>").count - 1, 2)
+        XCTAssertTrue(text.contains("Foto 1"))
+        XCTAssertTrue(text.contains("Foto 2"))
+        XCTAssertFalse(text.contains(VisionMark.placeholder))
+    }
+
     func testCutReportNamesTheOmittedPart() {
         let report = AttachmentCompose.cutReport([
             AttachmentCompose.FileCut(name: "notas.pdf", pages: 4, totalChars: 9000, keptChars: 1500, omittedStart: "El resto del capítulo")

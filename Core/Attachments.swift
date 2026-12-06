@@ -176,6 +176,11 @@ enum VisionMark {
     static func insert(_ rendered: String, marker: String) -> String {
         rendered.replacingOccurrences(of: placeholder, with: marker)
     }
+
+    /// Texto corto para medir los tokens de cada foto. Tiene que llevar la marca real del proyector.
+    static func countingText(count: Int, marker: String) -> String {
+        insert(withImages(".", count: count), marker: marker)
+    }
 }
 
 /// Píxeles RGB para el proyector. La conversión desde la foto del carrete se hace en la app.

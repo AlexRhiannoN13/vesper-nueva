@@ -327,7 +327,7 @@ actor LlamaEngine {
             throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
         }
         guard !images.isEmpty else { throw VesperError("imagen_invalida", "No pude leer la foto.") }
-        let rendered = VisionMark.withImages(".", count: images.count)
+        let rendered = VisionMark.countingText(count: images.count, marker: String(cString: mtmd_get_marker(vision)))
         guard let chunks = mtmd_input_chunks_init() else {
             throw VesperError("vision_fallida", "No se pudo preparar la foto para el modelo.")
         }
@@ -349,7 +349,7 @@ actor LlamaEngine {
             }
         }
         guard tokenized == 0 else {
-            throw VesperError("vision_fallida", "No se pudo contar los tokens de las fotos.")
+            throw VesperError("vision_fallida", tokenized == 1 ? "La cantidad de fotos no coincidió con el mensaje." : "No se pudo contar los tokens de las fotos.")
         }
         var perImage: [Int] = []
         let count = mtmd_input_chunks_size(chunks)
