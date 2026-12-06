@@ -8,10 +8,19 @@ LLAMA_RELEASE="b11985"
 LLAMA_CHECKSUM="5d3fc1105ec973aaa91b1f07e411eeb998a9228a592dc2d7dbb1c2ee42327264"
 if [[ ! -f "$DST/Package.swift" ]]; then
   mkdir -p "$ROOT/Vendor"
-  git init -q "$DST"
-  git -C "$DST" remote add origin https://github.com/pgorzelany/swift-llama-cpp.git
-  git -C "$DST" fetch --quiet --depth 1 origin "$WRAPPER_COMMIT"
-  git -C "$DST" checkout --quiet --detach FETCH_HEAD
+  # El runner a veces tiene un llavero que pide usuario y corta la descarga pública.
+  git -c credential.helper= init -q "$DST"
+  git -C "$DST" -c credential.helper= remote add origin https://github.com/pgorzelany/swift-llama-cpp.git
+  ok=0
+  for _ in 1 2 3; do
+    if git -C "$DST" -c credential.helper= fetch --quiet --depth 1 origin "$WRAPPER_COMMIT"; then
+      ok=1
+      break
+    fi
+    sleep 3
+  done
+  test "$ok" = 1
+  git -C "$DST" -c credential.helper= checkout --quiet --detach FETCH_HEAD
 fi
 python3 - "$DST/Package.swift" "$LLAMA_RELEASE" "$LLAMA_CHECKSUM" <<'PY'
 import pathlib, re, sys
