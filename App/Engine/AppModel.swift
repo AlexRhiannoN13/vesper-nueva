@@ -36,6 +36,28 @@ final class AppModel: ObservableObject {
     @Published var layout: HomeLayout {
         didSet { layout.save(.standard); VK.glow = layout.glow }
     }
+    /// Piel (solo visual). Se aplica en vivo: `VK.apply` cambia los colores y la raíz se redibuja.
+    @Published var appearance: AppearanceSettings {
+        didSet {
+            let clean = appearance.clamped()
+            if clean != appearance { appearance = clean }
+            clean.save(.standard)
+            skinKey = VK.apply(clean)
+        }
+    }
+    @Published private(set) var skinKey = ""
+    /// Voz: lectura en voz alta (paso 2). Ajustes guardados en este iPhone.
+    @Published var voice: VoiceSettings {
+        didSet {
+            let clean = voice.clamped()
+            if clean != voice { voice = clean }
+            clean.save(.standard)
+        }
+    }
+    /// Flechita de la cabecera del chat (fila del modelo plegada o no).
+    @Published var interface: InterfacePrefs {
+        didSet { interface.save(.standard) }
+    }
     @Published private(set) var busy = false
     /// Id del mensaje de VESPER que se está escribiendo y lo que ya se puede mostrar.
     @Published private(set) var streamingID: String?
@@ -45,6 +67,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var importing: String?
     @Published var notice: String?
     @Published private(set) var diag = DiagLog()
+
+    let speech = SpeechReader()
+    let dictation = Dictation()
+    /// El chat está en pantalla: solo entonces se lee sola una respuesta.
+    private(set) var chatVisible = false
 
     private var cancel: CancelFlag?
     /// Bytes del último texto crudo mostrado: un pedazo viejo que llegue tarde no pisa a uno nuevo.
@@ -72,6 +99,15 @@ final class AppModel: ObservableObject {
         let saved = HomeLayout.load(.standard)
         layout = saved
         VK.glow = saved.glow
+        let look = AppearanceSettings.load(.standard)
+        appearance = look
+        skinKey = VK.apply(look)
+        voice = VoiceSettings.load(.standard)
+        interface = InterfacePrefs.load(.standard)
+        // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.
+        dictation.onEvent = { [weak self] kind, code, ms in
+            Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
+        }
     }
 
     // MARK: Modelos
@@ -154,12 +190,14 @@ final class AppModel: ObservableObject {
 
     func newChat() {
         guard !busy else { return }
+        speech.stop()
         archive.newThread()
         saveChats()
     }
 
     func selectThread(_ id: String) {
         guard !busy else { return }
+        speech.stop()
         archive.select(id)
         saveChats()
     }
@@ -184,6 +222,9 @@ final class AppModel: ObservableObject {
             notice = "Primero importá un modelo en Modelos."
             return
         }
+        // Mensaje nuevo: se corta cualquier lectura o dictado en curso.
+        speech.stop()
+        dictation.cancel()
         archive.append(ChatMessage(role: .user, text: text))
         let history = archive.active?.promptHistory ?? []
         let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name))
@@ -248,6 +289,12 @@ final class AppModel: ObservableObject {
                                tokensPerSecond: outcome.tokensPerSecond, finish: outcome.finish)
         if !visible.isEmpty {
             archive.update(id) { $0.text = visible; $0.stats = stats }
+            // Leer sola: solo el texto visible ya limpio, solo con el chat en pantalla y la app activa.
+            if voice.autoRead, chatVisible, appActive, outcome.finish != "cancelled", outcome.finish != "background" {
+                if speech.speak(id: id, visibleText: visible, voiceID: voice.readVoiceID, rate: voice.rate) {
+                    diag.record(DiagEvent(kind: .speechStarted, code: "lectura_automatica"))
+                }
+            }
         } else {
             let why: String
             switch outcome.finish {
@@ -279,8 +326,41 @@ final class AppModel: ObservableObject {
 
     // MARK: Ciclo de vida
 
+    private(set) var appActive = true
+
     func scenePhaseChanged(active: Bool) {
+        appActive = active
         ComputeGate.shared.set(active)
-        if !active { saveChats() }
+        if !active {
+            // Segundo plano: se calla la voz y se corta el dictado.
+            speech.stop()
+            dictation.cancel()
+            saveChats()
+        }
+    }
+
+    /// El chat avisa cuándo está en pantalla. Al salir se corta la lectura y el dictado.
+    func chatAppeared() { chatVisible = true }
+    func chatDisappeared() {
+        chatVisible = false
+        speech.stop()
+        dictation.cancel()
+    }
+
+    /// Lectura manual con el botón del altavoz de cada respuesta.
+    func toggleReadAloud(_ message: ChatMessage) {
+        dictation.cancel()
+        let wasPlaying = speech.playingID == message.id
+        if speech.toggle(id: message.id, visibleText: message.text, voiceID: voice.readVoiceID, rate: voice.rate) {
+            if !wasPlaying { diag.record(DiagEvent(kind: .speechStarted, code: "lectura_manual")) }
+        } else {
+            diag.record(DiagEvent(kind: .speechFailed, code: "sin_voz_es"))
+            notice = speech.lastError ?? "No hay nada para leer en esa respuesta."
+        }
+    }
+
+    func previewVoice(_ id: String) {
+        dictation.cancel()
+        speech.preview(voiceID: id, rate: voice.rate)
     }
 }

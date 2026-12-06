@@ -20,9 +20,10 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 ## Paso a paso
 
 1. **Paso 1 (0.1.0):** chat GGUF con streaming, Detener, charlas guardadas, importar modelos (E4B y 12B), Configuración, diagnóstico de metadatos.
-2. Memoria (recuerdos explícitos, editables y borrables).
-3. Voz.
+2. **Paso 2 (0.2.0, build 2):** pieles, voz (leer en voz alta y dictado local), flechita de la cabecera y arreglo del teclado. Ver «Cambios de la build 2».
+3. Memoria (recuerdos explícitos, editables y borrables).
 4. Herramientas reales (fecha/hora, alarmas…), cada una con su prueba.
+5. Conversación por voz con interrupción (paso 6).
 
 ## Motor
 
@@ -62,3 +63,30 @@ Si de verdad no hubo respuesta, la app lo dice con un aviso propio (no lo invent
 ## Riesgos conocidos
 
 - Sin el entitlement de memoria ampliada (el IPA sin firmar + iloader quizá no lo transporte). En un iPhone real el 12B arrancó bien igual; si apareciera un cierre por memoria con contexto alto, volver a 4096 o evaluar el método `ldid` de ASTRA R0.11.
+
+## Cambios de la build 2 (0.2.0)
+
+### Pieles (solo visual)
+- `Core/Appearance.swift`: `SkinFamily` (Obsidiana, Rose & Lavender clara, Dark Violet, Color Studio), `AccentCatalog` (6 acentos) y `SkinTokens.resolve`, con los mismos colores del VESPER anterior. Solo Color Studio deja elegir el acento.
+- Contraste: los colores que se usan como **texto** (`muted`, `ok`, `warn`, `danger`, `venusText`, `sendText`) se ajustan solo lo necesario para llegar a 4,5:1 sobre fondo, tarjeta y superficie elevada (`Contrast.ensure`). Los rellenos (`venus`, `send`) no cambian y el texto sobre ellos es negro sólido (`VK.onAccent`). Una prueba recorre **todas las pieles × todos los acentos**.
+- Diferencia con el VESPER anterior: ahí la piel clara tenía grises y rosas de bajo contraste (3:1 y menos) y detalles fijos (sombra, borde, campo de texto, tarjeta del inicio) pensados para fondo negro. Acá esos detalles dependen de la piel (`VK.edgeHigh`, `VK.shadow`, `VK.field`, `VK.heroFill`, `VK.onAvatar`).
+- Aplicación en vivo: `VK` lee la piel activa (`VK.apply`) y la raíz usa `.id(skinKey)`; la pila de navegación vive en `RootView.path` (afuera del `id`), así que cambiar de piel desde Configuración no te saca de Configuración. `preferredColorScheme` sigue a la piel (claro solo en Rose & Lavender).
+- Se guarda en UserDefaults (`vesper.nueva.appearance.v1`).
+
+### Voz (solo iOS local, sin red ni APIs pagas)
+- `App/Engine/SpeechReader.swift`: `AVSpeechSynthesizer`. Sesión de audio `.playback`/`.spokenAudio` con `duckOthers`; se libera con `notifyOthersOnDeactivation`. Se corta al salir del chat, al enviar otro mensaje, al elegir/crear charla, al pasar a segundo plano y antes de dictar.
+- `Core/Voice.swift`: `VoiceSettings` (voz para leer, velocidad 0,30–0,60, leer solo: apagado de fábrica; `conversationVoiceID` reservado para el paso 6, sin pantalla ni uso), `VoiceCatalog` (solo español; es-AR, es-419, es-ES primero; calidad), `SpeechText.prepare`.
+- **Qué se lee:** solo el texto visible y limpio. `SpeechText.prepare` lo vuelve a pasar por `ReplySanitizer` (el mismo limpiador de siempre) y saca símbolos de Markdown. Si no queda nada, no hay botón.
+- La muestra de voz (`preview`) usa un `AVSpeechUtterance` aparte: no toca `VoiceSettings`.
+- `App/Engine/Dictation.swift`: `SFSpeechRecognizer` con `requiresOnDeviceRecognition = true`. Prueba es-AR, es-419, es-MX, es-ES, es-US, es-CL, es-CO y usa el primero con reconocimiento local disponible; si ninguno, avisa y **no dicta** (no hay camino por la red). El texto va al campo; se envía a mano. Permisos de micrófono y reconocimiento con textos en castellano en `Info.plist`.
+- **Privacidad:** `DiagEvent.Kind` suma `speechStarted/speechFailed/dictationStarted/dictationFailed`, solo con un código (`lectura_manual`, `en_el_iphone`, `sin_dictado_local`…) y milisegundos. No existe campo de texto; `Redactor.code` reemplaza cualquier texto que se cuele. Pruebas en `DiagnosticsTests`.
+
+### Flechita de la cabecera
+- `InterfacePrefs.modelRowOpen` (UserDefaults): pliega/muestra la fila «modelo · Local · estado». Mismo ícono (`chevron.down` que gira) y mismo comportamiento que en el VESPER anterior.
+
+### Teclado
+- Causa raíz: `VKKeyboardDismiss` usaba `ToolbarItemGroup(placement: .keyboard)`. En iOS 26 esa barra se dibuja como un botón de vidrio flotante («Listo») que cambia de lugar según el teclado (letras, numérico, barra de sugerencias/pegado) y tapa el compositor.
+- Arreglo: se eliminó la barra de teclado de todo el proyecto. `VKKeyboardDismiss` ahora solo hace `scrollDismissesKeyboard(.interactively)`. El botón para cerrar el teclado es un elemento normal **dentro** del compositor (Chat), dentro de la tarjeta (Indicaciones privadas) o en un `safeAreaInset` al pie de la hoja (editores del inicio): ocupa su propio lugar, no flota y no puede tapar enviar ni el micrófono.
+
+### Versión
+0.2.0 (build 2). El CI verifica versión, build y los dos textos de permisos.

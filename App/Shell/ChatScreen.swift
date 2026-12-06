@@ -5,12 +5,16 @@ import UIKit
 /// voz, adjuntos ni memoria: eso llega en sus propios pasos.
 struct ChatScreen: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var speech: SpeechReader
+    @EnvironmentObject private var dictation: Dictation
     @Environment(\.dismiss) private var dismiss
     var openModels: () -> Void
 
     @State private var draft = ""
     @State private var showThreads = false
     @State private var copiedID: String?
+    /// Texto que ya había en el campo cuando se empezó a dictar: el dictado se agrega después.
+    @State private var draftBeforeDictation = ""
     @FocusState private var focused: Bool
 
     private var messages: [ChatMessage] { app.activeThread?.messages ?? [] }
@@ -29,7 +33,7 @@ struct ChatScreen: View {
                     .padding(.vertical, VK.Space.s)
                 }
                 .scrollIndicators(.hidden)
-                .vkKeyboardDismiss()
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: app.streamingText) { _, _ in proxy.scrollTo("fin", anchor: .bottom) }
                 .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("fin", anchor: .bottom) } }
                 .onAppear { proxy.scrollTo("fin", anchor: .bottom) }
@@ -41,6 +45,11 @@ struct ChatScreen: View {
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showThreads) { ThreadsSheet().environmentObject(app) }
+        .onAppear { app.chatAppeared() }
+        .onDisappear { app.chatDisappeared() }
+        .alert("Dictado", isPresented: Binding(get: { dictation.message != nil }, set: { if !$0 { dictation.message = nil } })) {
+            Button("Entendido", role: .cancel) { dictation.message = nil }
+        } message: { Text(dictation.message ?? "") }
     }
 
     // MARK: Cabecera
@@ -56,7 +65,7 @@ struct ChatScreen: View {
                         .foregroundStyle(VK.text)
                     Text(app.activeThread?.title ?? ChatThread.untitled)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(VK.venus)
+                        .foregroundStyle(VK.venusText)
                         .lineLimit(1)
                 }
                 .layoutPriority(1)
@@ -65,7 +74,21 @@ struct ChatScreen: View {
                     .disabled(app.busy)
                 smallButton("square.and.pencil", "Chat nuevo") { app.newChat() }
                     .disabled(app.busy)
+                // Flechita: pliega o muestra la fila del modelo (se recuerda), como en el VESPER anterior.
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) { app.interface.modelRowOpen.toggle() }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(VK.muted)
+                        .rotationEffect(.degrees(app.interface.modelRowOpen ? 180 : 0))
+                        .frame(width: 26, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.interface.modelRowOpen ? "Plegar la fila del modelo" : "Mostrar la fila del modelo")
             }
+            if app.interface.modelRowOpen {
             HStack(spacing: 6) {
                 Button(action: openModels) {
                     HStack(spacing: 8) {
@@ -88,6 +111,8 @@ struct ChatScreen: View {
                     .foregroundStyle(VK.muted)
                 Spacer(minLength: 0)
                 VKBadge(state: app.busy && app.engineState == .ready ? .thinking : app.engineState.badge)
+            }
+            .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(VK.Space.s)
@@ -156,7 +181,7 @@ struct ChatScreen: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text("Vos")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(VK.send)
+                    .foregroundStyle(VK.sendText)
                     .padding(.trailing, 6)
                 Text(m.text)
                     .foregroundStyle(VK.text)
@@ -168,7 +193,7 @@ struct ChatScreen: View {
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
                             .fill(LinearGradient(colors: [VK.venus.opacity(0.42), VK.send.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing))
                     )
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(VK.edgeHigh, lineWidth: 1))
                 Text(hour(m.at)).font(.caption2).foregroundStyle(VK.muted)
             }
         }
@@ -181,7 +206,7 @@ struct ChatScreen: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("VESPER")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(VK.venus)
+                    .foregroundStyle(VK.venusText)
                 Text(text)
                     .foregroundStyle(VK.text)
                     .textSelection(.enabled)
@@ -193,11 +218,22 @@ struct ChatScreen: View {
                         }
                         Text(hour(m.at)).font(.caption2).foregroundStyle(VK.muted)
                         Spacer(minLength: 0)
+                        if SpeechText.prepare(m.text) != nil {
+                            let reading = speech.playingID == m.id
+                            Button { app.toggleReadAloud(m) } label: {
+                                Image(systemName: reading ? "stop.circle.fill" : "speaker.wave.2")
+                                    .foregroundStyle(reading ? VK.venusText : VK.muted)
+                                    .frame(minWidth: 28, minHeight: 28)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(reading ? "Detener la lectura" : "Leer en voz alta")
+                        }
                         Button {
                             UIPasteboard.general.string = m.text
                             withAnimation { copiedID = m.id }
                         } label: {
                             Image(systemName: copiedID == m.id ? "checkmark" : "doc.on.doc").foregroundStyle(VK.muted)
+                                .frame(minWidth: 28, minHeight: 28)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(copiedID == m.id ? "Copiado" : "Copiar")
@@ -240,13 +276,16 @@ struct ChatScreen: View {
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && app.activeModel != nil }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: VK.Space.s) {
+        HStack(alignment: .bottom, spacing: VK.Space.xs) {
             TextField(app.activeModel == nil ? "Primero importá un modelo" : "Escribile a VESPER…", text: $draft, axis: .vertical)
                 .focused($focused)
                 .lineLimit(1...6)
                 .foregroundStyle(VK.text)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 10)
+            // Cerrar el teclado: va DENTRO del compositor, a la izquierda del micrófono y de enviar; no flota ni los tapa.
+            if focused { VKDismissKeyboardButton(size: 38).padding(.bottom, 2).transition(.scale.combined(with: .opacity)) }
+            micButton
             primaryButton
         }
         .padding(VK.Space.s)
@@ -259,16 +298,42 @@ struct ChatScreen: View {
         .animation(.easeInOut(duration: 0.2), value: focused)
     }
 
+    /// Dictado en el iPhone (sin internet): transcribe al campo de texto; la persona revisa y manda a mano.
+    private var micButton: some View {
+        let listening = dictation.state != .idle
+        return Button {
+            if !listening {
+                speech.stop()
+                draftBeforeDictation = draft
+            }
+            dictation.toggle { text in
+                let base = draftBeforeDictation.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft = base.isEmpty ? text : base + " " + text
+            }
+        } label: {
+            Image(systemName: listening ? "mic.fill" : "mic")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(listening ? VK.danger : VK.text)
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(listening ? VK.danger.opacity(0.16) : VK.mine.opacity(0.8)))
+                .overlay(Circle().stroke(listening ? VK.danger.opacity(0.6) : VK.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(app.busy)
+        .opacity(app.busy ? 0.4 : 1)
+        .accessibilityLabel(listening ? "Terminar el dictado" : "Dictar con el micrófono")
+    }
+
     /// Enviar cuando hay texto; Detener mientras responde (como en el VESPER anterior).
     private var primaryButton: some View {
         let stop = app.busy
         let enabled = stop || canSend
         return Button {
-            if stop { app.stop() } else if canSend { app.send(draft); draft = "" }
+            if stop { app.stop() } else if canSend { dictation.cancel(); app.send(draft); draft = "" }
         } label: {
             Image(systemName: stop ? "stop.fill" : "arrow.up")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.black.opacity(0.85))
+                .foregroundStyle(VK.onAccent)
                 .frame(width: 42, height: 42)
                 .background(Circle().fill(enabled ? AnyShapeStyle(VK.starGradient) : AnyShapeStyle(VK.mine)))
                 .shadow(color: VK.venus.opacity(enabled ? 0.5 : 0), radius: 10)

@@ -9,8 +9,10 @@ struct VesperNuevaApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(app)
-                .tint(VK.venus)
-                .preferredColorScheme(.dark)
+                .environmentObject(app.speech)
+                .environmentObject(app.dictation)
+                .tint(VK.venusText)
+                .preferredColorScheme(app.appearance.family.isLight ? .light : .dark)
         }
         .onChange(of: scenePhase) { _, phase in
             app.scenePhaseChanged(active: phase == .active)

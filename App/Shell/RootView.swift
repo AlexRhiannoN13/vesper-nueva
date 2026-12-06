@@ -11,6 +11,10 @@ struct RootView: View {
             HomeView { path.append($0) }
                 .navigationDestination(for: Feature.self) { screen(for: $0) }
         }
+        // Cambiar de piel redibuja todo en vivo. La pila de navegación vive en `path` (afuera), así que se vuelve a la
+        // misma pantalla (Configuración) sin reiniciar la app.
+        .id(app.skinKey)
+        .background(VK.bg.ignoresSafeArea())
         .overlay(alignment: .bottom) { NoticeToast() }
     }
 

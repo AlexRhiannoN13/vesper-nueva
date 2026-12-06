@@ -3,8 +3,12 @@ import SwiftUI
 /// Configuración: lo que de verdad cambia cómo responde el modelo, y datos reales del iPhone.
 struct SettingsScreen: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var speech: SpeechReader
     var openModels: () -> Void
     @State private var device = DeviceInfo.line
+    @FocusState private var noteFocused: Bool
+    @State private var voicesOpen = false
+    @State private var installed: [VoiceInfo] = []
 
     var body: some View {
         VKScreen(title: "Configuración", purpose: Feature.settings.subtitle, symbol: Feature.settings.symbol,
@@ -15,6 +19,9 @@ struct SettingsScreen: View {
                 Button { openModels() } label: { Label("Abrir Modelos", systemImage: "chevron.right") }
                     .buttonStyle(VKButtonStyle())
             }
+
+            appearanceCard
+            voiceCard
 
             VKCard(title: "Contexto: \(app.settings.contextSize) tokens", symbol: "text.alignleft",
                    caption: "Cuánta charla ve el modelo. Más contexto usa más memoria; con el 12B conviene 4096.") {
@@ -46,10 +53,17 @@ struct SettingsScreen: View {
             VKCard(title: "Indicaciones privadas", symbol: "lock.fill",
                    caption: "Se suman a la persona de VESPER. Se guardan solo en este iPhone: no van al código ni al registro de diagnóstico.") {
                 TextField("Por ejemplo: llamame por mi apodo", text: $app.settings.customNote, axis: .vertical)
+                    .focused($noteFocused)
                     .lineLimit(2...6)
+                    .foregroundStyle(VK.text)
                     .padding(VK.Space.s)
-                    .background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(Color.black.opacity(0.35)))
-                Text("\(app.settings.customNote.count)/\(Persona.maxCustomNote)").font(.caption2).foregroundStyle(VK.muted)
+                    .background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(VK.field))
+                HStack {
+                    Text("\(app.settings.customNote.count)/\(Persona.maxCustomNote)").font(.caption2).foregroundStyle(VK.muted)
+                    Spacer()
+                    // Dentro de la tarjeta, no flotando sobre el teclado.
+                    if noteFocused { VKDismissKeyboardButton() }
+                }
             }
 
             VKCard(title: "Este iPhone", symbol: "iphone", accent: VK.send) {
@@ -70,9 +84,175 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva · paso 1 (chat y configuración). Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
+                Text("VESPER Nueva 0.2.0 · paso 2 (aspecto y voz). Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    // MARK: Aspecto
+
+    private var appearanceCard: some View {
+        VKCard(title: "Aspecto", symbol: "paintpalette.fill", accent: VK.venus,
+               caption: "Solo cambia los colores. Se aplica al instante y se recuerda.") {
+            VStack(spacing: VK.Space.s) {
+                ForEach(SkinFamily.allCases) { family in skinRow(family) }
+            }
+            if app.appearance.family.allowsAccentChoice {
+                Text("Color").font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                    ForEach(AccentCatalog.all) { accent in
+                        let on = app.appearance.accentID == accent.id
+                        Button { app.appearance.accentID = accent.id } label: {
+                            VStack(spacing: 6) {
+                                Circle().fill(Color(hex: accent.primary)).frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(VK.text.opacity(on ? 0.9 : 0), lineWidth: 2))
+                                Text(accent.name).font(.caption2.weight(.semibold)).foregroundStyle(VK.text)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? VK.mine : VK.card))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? VK.venus : VK.line, lineWidth: on ? 1.5 : 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Color \(accent.name)\(on ? ", elegido" : "")")
+                    }
+                }
+            }
+        }
+    }
+
+    private func skinRow(_ family: SkinFamily) -> some View {
+        let t = SkinTokens.resolve(family: family, accentID: family == app.appearance.family ? app.appearance.accentID : AccentCatalog.defaultID)
+        let on = app.appearance.family == family
+        return Button { app.appearance.family = family } label: {
+            HStack(spacing: VK.Space.m) {
+                // Muestra con los colores reales de esa piel.
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: t.hex("bg")))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: t.hex("card"))).frame(width: 26, height: 14).offset(y: 6)
+                    Circle().fill(LinearGradient(colors: [Color(hex: t.hex("venus")), Color(hex: t.hex("send"))], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 12, height: 12).offset(x: -8, y: -8)
+                }
+                .frame(width: 44, height: 44)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(VK.line, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(family.title).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                    Text(family.detail).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(VK.venusText) }
+            }
+            .padding(VK.Space.s)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? VK.mine : VK.card))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(on ? VK.venus : VK.line, lineWidth: on ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(family.title)\(on ? ", elegida" : "")")
+    }
+
+    // MARK: Voz
+
+    private var spanishVoices: [VoiceInfo] { VoiceCatalog.spanish(installed) }
+    private var activeVoice: VoiceInfo? { VoiceCatalog.resolve(selected: app.voice.readVoiceID, in: installed) }
+
+    private var voiceCard: some View {
+        VKCard(title: "Voz", symbol: "speaker.wave.2.fill", accent: VK.venus,
+               caption: "Voces del iPhone: sin internet y sin costo. Por ahora solo lee las respuestas de VESPER en voz alta.") {
+            Toggle(isOn: $app.voice.autoRead) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Leer respuestas automáticamente").foregroundStyle(VK.text)
+                    Text("Apagado de fábrica. Lee cada respuesta al terminar, con el chat abierto.")
+                        .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(VK.venus)
+
+            Text("Voz para leer").font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+            if spanishVoices.isEmpty {
+                Text("Este iPhone no tiene voces en español instaladas. Bajá una en Ajustes › Accesibilidad › Contenido hablado › Voces › Español.")
+                    .font(.footnote).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Button { withAnimation(.easeInOut(duration: 0.2)) { voicesOpen.toggle() } } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(activeVoice?.name ?? "Sin voz").foregroundStyle(VK.text).font(.subheadline.weight(.semibold))
+                            if let v = activeVoice {
+                                Text("\(VoiceCatalog.languageTitle(v.language)) · \(v.quality.title)")
+                                    .font(.caption).foregroundStyle(VK.muted)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(VK.muted)
+                            .rotationEffect(.degrees(voicesOpen ? 180 : 0))
+                    }
+                    .padding(VK.Space.s)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(VK.mine.opacity(0.7)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Voz para leer: \(activeVoice?.name ?? "ninguna"). Tocá para cambiar")
+                if voicesOpen {
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach(spanishVoices) { v in voiceRow(v) }
+                        }
+                    }
+                    .frame(maxHeight: 320)
+                    Text("El altavoz de cada voz la prueba sin cambiar la que tenés elegida. Tocá el nombre para elegirla.")
+                        .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: VK.Space.s) {
+                HStack {
+                    Text("Velocidad").foregroundStyle(VK.text)
+                    Spacer()
+                    Text(VoiceSettings.rateTitle(app.voice.rate)).font(.subheadline.weight(.semibold)).foregroundStyle(VK.muted)
+                }
+                Slider(value: $app.voice.rate, in: VoiceSettings.rateRange, step: 0.01).tint(VK.venus)
+            }
+
+            // Probar la voz actual (no cambia nada).
+            if let v = activeVoice {
+                let playing = speech.playingID == "preview:" + v.id
+                Button { app.previewVoice(v.id) } label: {
+                    Label(playing ? "Detener la muestra" : "Probar la voz actual", systemImage: playing ? "stop.fill" : "play.fill")
+                }
+                .buttonStyle(VKButtonStyle())
+            }
+        }
+        .onAppear { installed = SpeechReader.installedVoices() }
+        .onDisappear { speech.stop() }
+    }
+
+    private func voiceRow(_ v: VoiceInfo) -> some View {
+        let chosen = activeVoice?.id == v.id
+        let playing = speech.playingID == "preview:" + v.id
+        return HStack(spacing: VK.Space.s) {
+            Button { app.voice.readVoiceID = v.id; withAnimation { voicesOpen = false } } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(v.name).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                        Text("\(VoiceCatalog.languageTitle(v.language)) · \(v.quality.title)").font(.caption).foregroundStyle(VK.muted)
+                    }
+                    Spacer(minLength: 0)
+                    if chosen { Image(systemName: "checkmark").foregroundStyle(VK.venusText) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { app.previewVoice(v.id) } label: {
+                Image(systemName: playing ? "stop.circle.fill" : "speaker.wave.2")
+                    .foregroundStyle(VK.venusText)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(VK.mine.opacity(0.7)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playing ? "Detener la muestra de \(v.name)" : "Probar la voz \(v.name)")
+        }
+        .padding(.horizontal, VK.Space.s)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(chosen ? VK.mine : VK.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(chosen ? VK.venus : VK.line, lineWidth: chosen ? 1.5 : 1))
     }
 }

@@ -44,4 +44,42 @@ final class DiagnosticsTests: XCTestCase {
         for _ in 0..<(DiagLog.maxEvents + 25) { log.record(DiagEvent(kind: .reply)) }
         XCTAssertEqual(log.events.count, DiagLog.maxEvents)
     }
+
+    // MARK: Voz (paso 2): nunca texto leído ni dictado
+
+    func testVoiceEventsCarryOnlyMetadata() throws {
+        let spoken = "Texto leído en voz alta que no debe quedar"
+        let dictated = "Esto lo dictó la persona y es privado"
+        var log = DiagLog()
+        // Aunque alguien pasara el texto como «código», se redacta.
+        log.record(DiagEvent(kind: .speechFailed, code: spoken))
+        log.record(DiagEvent(kind: .dictationFailed, code: dictated))
+        log.record(DiagEvent(kind: .speechStarted, code: "lectura_manual"))
+        log.record(DiagEvent(kind: .dictationStarted, code: "en_el_iphone", milliseconds: 1200))
+        let text = log.exportText()
+        let saved = String(decoding: try JSONEncoder().encode(log), as: UTF8.self)
+        for hay in [text, saved] {
+            XCTAssertFalse(hay.contains("leído"), hay)
+            XCTAssertFalse(hay.contains("dictó"), hay)
+            XCTAssertFalse(hay.contains("privado"), hay)
+        }
+        XCTAssertTrue(text.contains("texto_redactado"))
+        XCTAssertTrue(text.contains("lectura_manual"))
+        XCTAssertTrue(text.contains("dictationStarted · en_el_iphone · 1200 ms"))
+    }
+
+    func testNoEventKindHasATextOrTranscriptField() throws {
+        let keys: Set<String> = ["at", "kind", "code", "model", "promptTokens", "generatedTokens", "tokensPerSecond", "milliseconds"]
+        for kind in [DiagEvent.Kind.speechStarted, .speechFailed, .dictationStarted, .dictationFailed] {
+            let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DiagEvent(kind: kind, code: "x", model: "m"))) as? [String: Any]
+            XCTAssertTrue(Set(json?.keys ?? [:].keys).isSubset(of: keys))
+            XCTAssertFalse(json?.keys.contains { $0.lowercased().contains("text") || $0.lowercased().contains("transcri") } ?? true)
+        }
+    }
+
+    func testRedactorForSpokenAndDictatedText() {
+        XCTAssertEqual(Redactor.code("No pude leer: hola, me llamo…"), "texto_redactado")
+        XCTAssertEqual(Redactor.code("sin_voz_es"), "sin_voz_es")
+        XCTAssertEqual(Redactor.describe("dictado privado"), "[15 caracteres redactados]")
+    }
 }

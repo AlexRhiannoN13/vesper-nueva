@@ -1,23 +1,49 @@
 import SwiftUI
 import UIKit
 
-/// Sistema visual de VESPER (copiado del VESPER anterior, piel «Obsidiana»): negro absoluto, violeta de la estrella
-/// y celeste de envío. Solo diseño: sin paquetes de contenido ni pieles (no son parte del paso 1).
+/// Sistema visual de VESPER (copiado del VESPER anterior): por defecto la piel «Obsidiana» (negro absoluto, violeta de la
+/// estrella y celeste de envío); desde el paso 2 también Rose & Lavender (clara), Dark Violet y Color Studio.
 enum VK {
-    static let bg = Color(hex: 0x000000)
-    static let card = Color(hex: 0x0B0B0E)
-    static let raised = Color(hex: 0x141419)
-    static let mine = Color(hex: 0x23232B)
-    static let text = Color(hex: 0xF5F5F7)
-    static let muted = Color(hex: 0x9E9EAD)
-    static let send = Color(hex: 0x8FD1F5)
-    static let venus = Color(hex: 0x9E8CFF)
-    static let ok = Color(hex: 0x66D99E)
-    static let warn = Color(hex: 0xFAC05C)
-    static let danger = Color(hex: 0xFA737F)
-    static let line = Color.white.opacity(0.07)
+    /// Piel activa (Core/Appearance.swift). La app la cambia con `apply`; la raíz se redibuja con `.id(skinKey)`.
+    static var tokens = AppearanceSettings().tokens
+    static var light: Bool { tokens.isLight }
+
+    static var bg: Color { Color(hex: tokens.hex("bg")) }
+    static var card: Color { Color(hex: tokens.hex("card")) }
+    static var raised: Color { Color(hex: tokens.hex("raised")) }
+    static var mine: Color { Color(hex: tokens.hex("mine")) }
+    static var text: Color { Color(hex: tokens.hex("text")) }
+    /// Texto secundario, ok, warn y danger ya vienen con contraste 4,5:1 (ver `SkinTokens.resolve`).
+    static var muted: Color { Color(hex: tokens.hex("muted")) }
+    static var ok: Color { Color(hex: tokens.hex("ok")) }
+    static var warn: Color { Color(hex: tokens.hex("warn")) }
+    static var danger: Color { Color(hex: tokens.hex("danger")) }
+    /// Rellenos (estrella, botones, degradés).
+    static var send: Color { Color(hex: tokens.hex("send")) }
+    static var venus: Color { Color(hex: tokens.hex("venus")) }
+    /// Los mismos colores cuando se usan COMO TEXTO (leyendas, títulos de acento).
+    static var venusText: Color { Color(hex: tokens.hex("venusText")) }
+    static var sendText: Color { Color(hex: tokens.hex("sendText")) }
+    /// Texto o ícono sobre un relleno de acento.
+    static let onAccent = Color.black
+    /// Detalles que cambian con la piel clara: bordes, sombras, campos de texto, tarjeta destacada del inicio.
+    static var line: Color { light ? Color.black.opacity(0.08) : Color.white.opacity(0.07) }
+    static var edgeHigh: Color { light ? Color.black.opacity(0.10) : Color.white.opacity(0.12) }
+    static var edgeLow: Color { light ? Color.black.opacity(0.03) : Color.white.opacity(0.03) }
+    static var shadow: Color { light ? Color.black.opacity(0.12) : Color.black.opacity(0.45) }
+    static var field: Color { light ? Color.black.opacity(0.05) : Color.black.opacity(0.35) }
+    static var heroFill: Color { light ? card : Color.black }
+    /// Ícono sobre el avatar de color de cada módulo.
+    static var onAvatar: Color { light ? text : Color.white }
     /// Brillo de color de los mosaicos (lo cambia el editor del inicio).
     static var glow: Double = 1
+
+    /// Aplica la piel a todo el diseño. Devuelve una clave que cambia con la piel (para redibujar en vivo).
+    @discardableResult
+    static func apply(_ settings: AppearanceSettings) -> String {
+        tokens = settings.tokens
+        return settings.family.rawValue + "-" + (settings.family.allowsAccentChoice ? settings.accentID : "")
+    }
 
     enum Radius {
         static let small: CGFloat = 14
@@ -114,7 +140,7 @@ struct ModuleAvatar: View {
                 .overlay(
                     Image(systemName: symbol)
                         .font(.system(size: size * 0.38, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(VK.onAvatar)
                         .symbolRenderingMode(.hierarchical)
                 )
             VenusMark(size: size * 0.3)
@@ -228,11 +254,11 @@ extension View {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .fill(LinearGradient(colors: [accent.opacity(0.10), .clear], startPoint: .topLeading, endPoint: .center))
                 )
-                .shadow(color: Color.black.opacity(0.45), radius: 18, y: 10)
+                .shadow(color: VK.shadow, radius: 18, y: 10)
         )
         .overlay(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(LinearGradient(colors: [Color.white.opacity(0.12), Color.white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .stroke(LinearGradient(colors: [VK.edgeHigh, VK.edgeLow], startPoint: .top, endPoint: .bottom), lineWidth: 1)
         )
     }
 }
@@ -258,7 +284,7 @@ struct VKButtonStyle: ButtonStyle {
                 .padding(.vertical, 12)
                 .frame(minHeight: 44)
                 .background(Capsule().fill(primary ? AnyShapeStyle(VK.starGradient) : AnyShapeStyle(VK.mine)))
-                .foregroundStyle(primary ? Color.black.opacity(0.85) : VK.text)
+                .foregroundStyle(primary ? VK.onAccent : VK.text)
                 .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
@@ -341,16 +367,29 @@ enum VKKeyboard {
     static func hide() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 }
 
+/// Cierra el teclado al arrastrar el contenido. A propósito NO hay barra «Listo» sobre el teclado
+/// (`ToolbarItemGroup(placement: .keyboard)`): en iOS 26 se dibuja como un botón de vidrio flotante que tapa el botón de
+/// enviar y se corre de lugar con la barra de sugerencias/pegado. Donde hace falta, el botón para cerrar el teclado va
+/// DENTRO de la pantalla (ver `VKDismissKeyboardButton`).
 struct VKKeyboardDismiss: ViewModifier {
     func body(content: Content) -> some View {
-        content
-            .scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Listo") { VKKeyboard.hide() }.fontWeight(.semibold)
-                }
-            }
+        content.scrollDismissesKeyboard(.interactively)
+    }
+}
+
+/// Botón chico para cerrar el teclado, pensado para ir dentro de una tarjeta o del compositor (nunca flotante).
+struct VKDismissKeyboardButton: View {
+    var size: CGFloat = 34
+    var body: some View {
+        Button { VKKeyboard.hide() } label: {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(VK.muted)
+                .frame(width: size, height: size)
+                .background(Circle().fill(VK.mine.opacity(0.7)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Cerrar el teclado")
     }
 }
 

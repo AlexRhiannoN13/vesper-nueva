@@ -4,7 +4,11 @@ import Foundation
 /// Un evento SOLO tiene metadatos (tipo, código de error, modelo, tokens, tok/s, duración). No hay ningún campo
 /// de texto libre, así que el texto de una charla, un prompt o un recuerdo no puede llegar al registro.
 struct DiagEvent: Codable, Equatable {
-    enum Kind: String, Codable { case modelLoaded, modelLoadFailed, reply, replyFailed, modelImported, importFailed }
+    enum Kind: String, Codable {
+        case modelLoaded, modelLoadFailed, reply, replyFailed, modelImported, importFailed
+        /// Voz (paso 2): solo el hecho y un código. Nunca el texto leído ni el dictado.
+        case speechStarted, speechFailed, dictationStarted, dictationFailed
+    }
     var at: Date = Date()
     var kind: Kind
     /// Código estable, por ejemplo `sin_espacio` o `contexto_lleno`. Se acota con `Redactor.code`.

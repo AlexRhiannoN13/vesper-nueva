@@ -246,7 +246,7 @@ struct VesperChatHero: View {
             HStack(spacing: VK.Space.m) {
                 VenusMark(size: 46, working: busy)
                     .frame(width: 64, height: 64)
-                    .background(Circle().fill(Color.black))
+                    .background(Circle().fill(VK.heroFill))
                     .overlay(Circle().stroke(VK.starGradient, lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
@@ -260,7 +260,7 @@ struct VesperChatHero: View {
                 Spacer(minLength: 4)
                 Image(systemName: "arrow.up.right")
                     .font(.headline.weight(.bold))
-                    .foregroundStyle(Color.black.opacity(0.85))
+                    .foregroundStyle(VK.onAccent)
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(VK.starGradient))
             }
@@ -268,14 +268,14 @@ struct VesperChatHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: VK.Radius.window, style: .continuous)
-                    .fill(Color.black)
+                    .fill(VK.heroFill)
                     .overlay(
                         RoundedRectangle(cornerRadius: VK.Radius.window, style: .continuous)
                             .fill(RadialGradient(colors: [VK.venus.opacity(0.35), .clear], center: .topLeading, startRadius: 4, endRadius: 320))
                     )
                     .shadow(color: VK.venus.opacity(0.25), radius: 20, y: 8)
             )
-            .overlay(RoundedRectangle(cornerRadius: VK.Radius.window, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: VK.Radius.window, style: .continuous).stroke(VK.edgeHigh, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Abrir \(title)")
@@ -328,6 +328,7 @@ struct TileEditSheet: View {
     @State private var title = ""
     @State private var subtitle = ""
     @State private var wide = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         let feature = Feature(rawValue: tile.id)
@@ -335,7 +336,9 @@ struct TileEditSheet: View {
             Form {
                 Section("Texto") {
                     TextField("Nombre", text: $title)
+                        .focused($typing)
                     TextField("Descripción", text: $subtitle, axis: .vertical)
+                        .focused($typing)
                     Toggle("Ancho doble", isOn: $wide)
                 }
                 Section {
@@ -346,6 +349,7 @@ struct TileEditSheet: View {
                 }
             }
             .vkKeyboardDismiss()
+            .safeAreaInset(edge: .bottom) { keyboardBar(typing) }
             .navigationTitle(app.layout.title(tile))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -380,17 +384,22 @@ struct HomeTextsSheet: View {
     @State private var studioTitle = ""
     @State private var slogan = ""
     @State private var glow: Double = 1
+    @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Tarjeta del chat") {
                     TextField("Título", text: $heroTitle)
+                        .focused($typing)
                     TextField("Descripción", text: $heroSubtitle, axis: .vertical)
+                        .focused($typing)
                 }
                 Section("Estudio") {
                     TextField("Título", text: $studioTitle)
+                        .focused($typing)
                     TextField("Eslogan", text: $slogan, axis: .vertical)
+                        .focused($typing)
                 }
                 Section {
                     Slider(value: $glow, in: HomeLayout.glowRange)
@@ -408,6 +417,7 @@ struct HomeTextsSheet: View {
                 }
             }
             .vkKeyboardDismiss()
+            .safeAreaInset(edge: .bottom) { keyboardBar(typing) }
             .navigationTitle("Textos del inicio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -430,5 +440,14 @@ struct HomeTextsSheet: View {
         l.slogan = HomeLayout.custom(slogan, factory: HomeLayout.defaultSlogan, max: 90)
         l.glow = glow
         app.layout = l
+    }
+}
+
+/// Botón para cerrar el teclado dentro de la hoja (reduce el área del formulario; no flota sobre nada).
+@ViewBuilder func keyboardBar(_ typing: Bool) -> some View {
+    if typing {
+        HStack { Spacer(); VKDismissKeyboardButton() }
+            .padding(.horizontal, VK.Space.m)
+            .padding(.vertical, 6)
     }
 }
