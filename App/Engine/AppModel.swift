@@ -116,6 +116,18 @@ final class AppModel: ObservableObject {
     func fileExists(_ entry: ModelEntry) -> Bool { FileManager.default.fileExists(atPath: path(of: entry)) }
     var activeModel: ModelEntry? { registry.activeEntry(exists: fileExists) }
 
+    /// El mismo dato que la tarjeta «Pensar» de Configuración. `supported == nil` todavía no se comprobó.
+    func thinkingAvailability() -> (text: String, supported: Bool?) {
+        guard let entry = activeModel else { return ("Sin modelo activo.", nil) }
+        guard let info = loadedInfo, info.path == path(of: entry) else {
+            return ("Se comprueba al cargar el modelo (lee su plantilla de chat).", nil)
+        }
+        switch info.thinking {
+        case .supported: return ("\(info.name) lo admite (plantilla con <|think|>).", true)
+        case .unsupported(let why): return ("\(info.name) no lo admite: \(why)", false)
+        }
+    }
+
     func setActive(_ id: String) {
         do {
             try registry.setActive(id)

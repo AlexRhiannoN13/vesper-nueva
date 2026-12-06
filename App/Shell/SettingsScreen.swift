@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.3.0 · paso 3 (pensar antes de responder, retomar, fecha y hora). Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
+                Text("VESPER Nueva 0.4.0 · paso 4 (scroll, Pensar en el chat y copiar burbujas). Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -99,25 +99,13 @@ struct SettingsScreen: View {
 
     // MARK: Aspecto
 
-    /// Estado real del modo de pensamiento para el modelo activo: se lee de su plantilla al cargarlo.
-    private var thinkingStatus: (text: String, supported: Bool?) {
-        guard let entry = app.activeModel else { return ("Sin modelo activo.", nil) }
-        guard let info = app.loadedInfo, info.path == app.path(of: entry) else {
-            return ("Se comprueba al cargar el modelo (lee su plantilla de chat).", nil)
-        }
-        switch info.thinking {
-        case .supported: return ("\(info.name) lo admite (plantilla con <|think|>).", true)
-        case .unsupported(let why): return ("\(info.name) no lo admite: \(why)", false)
-        }
-    }
-
     private var thinkingCard: some View {
-        let status = thinkingStatus
+        let status = app.thinkingAvailability()
         return VKCard(title: "Pensar antes de responder", symbol: "brain",
                       caption: "Usa el modo de pensamiento propio de Gemma 4. El pensamiento nunca se muestra, no se guarda ni se lee en voz alta. Tarda más; abajo de cada respuesta se ven los tokens pensados y los tiempos reales.") {
             Toggle("Pensar antes de responder", isOn: $app.settings.thinking)
                 .tint(VK.venus)
-                .disabled(app.busy || status.supported == false)
+                .disabled(!ThinkingSwitch.isEnabled(busy: app.busy, supported: status.supported))
             Text(status.text)
                 .font(.footnote)
                 .foregroundStyle(status.supported == false ? VK.warn : VK.muted)

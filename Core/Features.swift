@@ -6,7 +6,7 @@ enum Feature: String, CaseIterable, Codable {
     case chat
     case models
     case settings
-    // Paso 2: case voice · Paso 4: case memory · cuando tengan contenido real: controlCenter, notifications.
+    // La voz no tiene mosaico propio. Memoria entra en su build, cuando exista de verdad.
 
     var title: String {
         switch self {
