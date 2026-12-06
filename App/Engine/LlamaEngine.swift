@@ -215,7 +215,7 @@ actor LlamaEngine {
     ///   - clock: turno de sistema con fecha y hora, calculado al enviar.
     ///   - prefill: «Retomar»: texto ya confirmado con el que empieza el turno del modelo.
     func generate(system: String, history: [PromptMessage], params: GenerationParams, thinking: Bool = false,
-                  clock: String? = nil, prefill: String? = nil, images: [VisionBitmap] = [], cancel: CancelFlag,
+                  clock: String? = nil, prefill: String? = nil, images: [VisionBitmap] = [], reserveTokens: Int = 0, cancel: CancelFlag,
                   onProgress: @escaping @Sendable (GenerationProgress) -> Void) throws -> GenerationOutcome {
         guard let model, let context, let batch, let loaded else {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
@@ -223,7 +223,9 @@ actor LlamaEngine {
         let started = Date()
         let think = thinking && loaded.thinking.isSupported
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
-        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: plan.promptBudget) {
+        // Las fotos se suman después del fit. Si la charla usa el lugar entero, el mensaje se pasa y termina en «contexto lleno».
+        let room = images.isEmpty ? plan.promptBudget : VisionRoom.textBudget(promptBudget: plan.promptBudget, imageTokens: reserveTokens)
+        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: room) {
             self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model).count
         }
 
@@ -319,9 +321,9 @@ actor LlamaEngine {
                                  thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
     }
 
-    /// Cuenta los tokens de cada foto con el mmproj, sin generar y sin borrar la charla.
-    func countImages(_ images: [VisionBitmap], maxOutput: Int, thinking: Bool) throws -> ImageCount {
-        guard let vision, let loaded else {
+    /// Cuenta los tokens de cada foto con el mmproj y los del sistema más el texto, sin generar y sin borrar la charla.
+    func countImages(_ images: [VisionBitmap], system: String, text: String, clock: String?, maxOutput: Int, thinking: Bool) throws -> ImageCount {
+        guard let vision, let model, let loaded else {
             throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
         }
         guard !images.isEmpty else { throw VesperError("imagen_invalida", "No pude leer la foto.") }
@@ -360,7 +362,12 @@ actor LlamaEngine {
         let imageTokens = perImage.reduce(0, +)
         let think = thinking && loaded.thinking.isSupported
         let budget = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget
-        return ImageCount(perImage: perImage, imageTokens: imageTokens, budget: budget)
+        let spoken = [
+            PromptMessage(role: .system, content: system),
+            PromptMessage(role: .user, content: text)
+        ]
+        let textTokens = tokenize(render(spoken, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+        return ImageCount(perImage: perImage, imageTokens: imageTokens, textTokens: textTokens, budget: budget)
     }
 
     /// Deja de cada archivo solo lo que entra, reservando los tokens que ya ocupan las fotos.
@@ -368,7 +375,7 @@ actor LlamaEngine {
                    thinking: Bool, clock: String?, maxOutput: Int, reserveTokens: Int) -> (files: [OutgoingFile], report: String?) {
         guard let model, let loaded else { return (files, nil) }
         let think = thinking && loaded.thinking.isSupported
-        let budget = max(64, GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget - reserveTokens)
+        let budget = VisionRoom.textBudget(promptBudget: GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget, imageTokens: reserveTokens)
         func count(_ current: [OutgoingFile]) -> Int {
             let content = AttachmentCompose.modelText(prompt: prompt, files: current, photoCount: 0, formatLine: formatLine)
             var history = earlier

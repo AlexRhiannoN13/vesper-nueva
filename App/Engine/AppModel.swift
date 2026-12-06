@@ -338,25 +338,28 @@ final class AppModel: ObservableObject {
         dictation.cancel()
         busy = true
         let settings = self.settings
+        let system = Persona.systemPrompt(customNote: settings.customNote)
+        let clock = ClockLine.block(now: Date(), timeZone: .current)
+        let spoken = AttachmentCompose.modelText(prompt: text, files: [], photoCount: bitmaps.count, formatLine: nil)
         Task {
             do {
                 if self.loadedInfo?.path != self.path(of: entry) || self.engineState != .ready { self.engineState = .loading }
                 let info = try await LlamaEngine.shared.load(path: self.path(of: entry), name: entry.name, contextSize: settings.contextSize, gpu: settings.gpu, projector: self.projectorPath(of: entry))
                 self.loadedInfo = info
                 self.engineState = .ready
-                let count = try await LlamaEngine.shared.countImages(bitmaps, maxOutput: settings.maxOutputTokens, thinking: settings.thinking)
+                let count = try await LlamaEngine.shared.countImages(bitmaps, system: system, text: spoken, clock: clock, maxOutput: settings.maxOutputTokens, thinking: settings.thinking)
                 if count.perImage.isEmpty {
                     self.notice = "No se pudieron contar los tokens de las fotos."
                     self.busy = false
                     return
                 }
-                if count.imageTokens >= count.budget {
-                    self.notice = AttachmentCompose.visionReport(perImage: count.perImage, budget: count.budget)
+                if let block = AttachmentCompose.visionBlock(perImage: count.perImage, textTokens: count.textTokens, budget: count.budget) {
+                    self.notice = block
                     self.busy = false
                     return
                 }
                 self.busy = false
-                self.commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: count.imageTokens)
+                self.commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: count.imageTokens, clock: clock)
                 accepted()
             } catch {
                 self.notice = (error as? VesperError)?.message ?? error.localizedDescription
@@ -365,7 +368,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func commit(text: String, entry: ModelEntry, photos: [String], bitmaps: [VisionBitmap], files: [OutgoingFile], summaryShape: String?, summaryWords: Int?, reserveTokens: Int) {
+    private func commit(text: String, entry: ModelEntry, photos: [String], bitmaps: [VisionBitmap], files: [OutgoingFile], summaryShape: String?, summaryWords: Int?, reserveTokens: Int, clock: String? = nil) {
         speech.stop()
         dictation.cancel()
         let stored = files.map { ChatFile(name: $0.name, pages: $0.pages, text: $0.body, keptChars: $0.body.count, totalChars: $0.body.count) }
@@ -373,8 +376,8 @@ final class AppModel: ObservableObject {
         let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name,
                                                  interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
-        let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: replyID, userID: userID, entry: entry, clock: clock, prefill: nil, confirmed: "", images: bitmaps, reserveTokens: reserveTokens)
+        let stamp = clock ?? ClockLine.block(now: Date(), timeZone: .current)
+        run(replyID: replyID, userID: userID, entry: entry, clock: stamp, prefill: nil, confirmed: "", images: bitmaps, reserveTokens: reserveTokens)
     }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
@@ -450,7 +453,7 @@ final class AppModel: ObservableObject {
                 let params = GenerationParams(maxTokens: s.maxOutputTokens, temperature: Float(s.temperature))
                 let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params,
                                                                     thinking: s.thinking, clock: clock, prefill: prefill, images: images,
-                                                                    cancel: flag) { progress in
+                                                                    reserveTokens: reserveTokens, cancel: flag) { progress in
                     Task { @MainActor in self.receive(progress) }
                 }
                 finishReply(replyID, outcome: outcome, model: entry.name, contextSize: info.contextSize)

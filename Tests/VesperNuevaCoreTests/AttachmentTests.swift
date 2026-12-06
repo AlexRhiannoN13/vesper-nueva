@@ -87,4 +87,65 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(four, 3040)
         XCTAssertEqual(eight, 7136)
     }
+
+    /// Charla larga ficticia y 2 fotos a 4K. O entra sin «contexto lleno», o el aviso sale antes de guardar.
+    func testLongChatPlusTwoPhotosAt4k() {
+        let context = 4096
+        let maxAnswer = 1024
+        let budget = GenerationBudget.plan(contextSize: context, maxAnswer: maxAnswer, thinking: false).promptBudget
+        XCTAssertEqual(budget, 3040)
+        let perImage = [600, 600]
+        let photos = perImage.reduce(0, +)
+        let system = String(repeating: "s", count: 200)
+        func count(_ messages: [PromptMessage]) -> Int {
+            messages.reduce(0) { $0 + $1.content.count }
+        }
+        var history: [PromptMessage] = []
+        for i in 0..<40 {
+            history.append(PromptMessage(role: .user, content: String(repeating: "u", count: 300) + "\(i)"))
+            history.append(PromptMessage(role: .assistant, content: String(repeating: "a", count: 300) + "\(i)"))
+        }
+        let current = "Compará la foto 1 y la foto 2."
+        history.append(PromptMessage(role: .user, content: current))
+        let textTokens = count([
+            PromptMessage(role: .system, content: system),
+            PromptMessage(role: .user, content: current)
+        ])
+
+        var saved: [String] = []
+        if let notice = AttachmentCompose.visionBlock(perImage: perImage, textTokens: textTokens, budget: budget) {
+            XCTAssertTrue(notice.contains("no se mandó"))
+            XCTAssertTrue(saved.isEmpty)
+        } else {
+            let room = VisionRoom.textBudget(promptBudget: budget, imageTokens: photos)
+            let (fitted, dropped) = PromptBuilder.fit(system: system, history: history, budget: room, count: count)
+            let used = count(fitted)
+            XCTAssertGreaterThan(dropped, 0)
+            XCTAssertLessThanOrEqual(used + photos, budget)
+            XCTAssertLessThan(used + photos + maxAnswer, context - 1)
+            let stats = ReplyStats(promptTokens: used + photos, generatedTokens: 1, tokensPerSecond: 1, finish: "stop")
+            XCTAssertFalse(stats.line.contains("contexto lleno"))
+            let (crowded, _) = PromptBuilder.fit(system: system, history: history, budget: budget, count: count)
+            XCTAssertGreaterThan(count(crowded) + photos + maxAnswer, context - 1)
+            saved.append(current)
+        }
+        XCTAssertEqual(saved, [current])
+
+        let essay = String(repeating: "x", count: 2500)
+        let huge = count([
+            PromptMessage(role: .system, content: system),
+            PromptMessage(role: .user, content: essay)
+        ])
+        XCTAssertLessThan(photos, budget)
+        XCTAssertGreaterThan(huge + photos, budget)
+        var kept = false
+        if let notice = AttachmentCompose.visionBlock(perImage: perImage, textTokens: huge, budget: budget) {
+            XCTAssertTrue(notice.contains("Foto 1: 600 tokens"))
+            XCTAssertTrue(notice.contains("Foto 2: 600 tokens"))
+            XCTAssertTrue(notice.contains("no se mandó"))
+        } else {
+            kept = true
+        }
+        XCTAssertFalse(kept)
+    }
 }

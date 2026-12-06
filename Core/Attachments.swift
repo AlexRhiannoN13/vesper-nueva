@@ -102,6 +102,16 @@ enum AttachmentCompose {
         return "\(detail). El contexto deja \(budget) tokens para el mensaje. Entran \(fit) de estas fotos, así que no se mandó."
     }
 
+    /// nil si las fotos más el sistema y el texto entran en el lugar del mensaje.
+    /// Si no, el aviso: hay que mostrarlo y no guardar el mensaje.
+    static func visionBlock(perImage: [Int], textTokens: Int, budget: Int) -> String? {
+        let imageTokens = perImage.reduce(0, +)
+        guard textTokens + imageTokens > budget else { return nil }
+        let detail = perImage.enumerated().map { "Foto \($0.offset + 1): \($0.element) tokens" }.joined(separator: ". ")
+        let together = textTokens + imageTokens
+        return "\(detail). El sistema y el texto suman \(textTokens) tokens. Juntos son \(together) y el contexto deja \(budget) para el mensaje, así que no se mandó."
+    }
+
     static func visionOverflow(imageCount: Int, imageTokens: Int, totalTokens: Int, contextTokens: Int) -> String {
         "No entra: \(imageCount) foto\(imageCount == 1 ? "" : "s") ocupan \(imageTokens) tokens, el mensaje suma \(totalTokens) y el contexto es \(contextTokens)."
     }
@@ -181,9 +191,18 @@ struct ChatAttachment: Codable, Equatable {
     var file: String? = nil
 }
 
-/// Tokens de foto medidos con el mmproj. `budget` es el lugar del contexto elegido.
+/// Tokens de foto medidos con el mmproj. `textTokens` es el sistema más el texto de este mensaje.
+/// `budget` es el lugar del contexto elegido, antes de restar las fotos.
 struct ImageCount: Sendable, Equatable {
     var perImage: [Int]
     var imageTokens: Int
+    var textTokens: Int
     var budget: Int
+}
+
+/// Lugar que le queda a la charla cuando las fotos ya ocuparon lo suyo.
+enum VisionRoom {
+    static func textBudget(promptBudget: Int, imageTokens: Int) -> Int {
+        max(64, promptBudget - imageTokens)
+    }
 }
