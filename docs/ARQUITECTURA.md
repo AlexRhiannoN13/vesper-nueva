@@ -25,8 +25,9 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 4. **Paso 4 (0.4.1, build 4):** igual que 0.4.0, y en el «+» el interruptor se llama Pensar+. Ver «Cambios de la build 4». Sin memoria.
 5. **0.5.2, estable.** Pensar+ vuelve al comportamiento de la 0.4. Se conserva solo el corte de la 0.5.1: si el pensamiento no llega a la respuesta, se detiene. La verificación exhaustiva quedó cerrada y no sigue. No cambia el modo normal, la temperatura ni el tope de pensamiento.
 6. **0.6.0.** Solapa Imágenes: FLUX.2 klein con la clave de Cloudflare en el Llavero, o Image Playground. La configuración queda guardada.
-7. **0.7.0.** En el chat, el + adjunta una imagen o un archivo. La foto se ve si el modelo tiene su mmproj. El archivo se lee. El texto escrito no se pisa.
-8. Pendiente, una por build: conversación por voz, alarmas, memoria.
+7. **0.7.1.** Varias fotos en el mismo mensaje, si el modelo tiene mmproj, y un PDF o TXT.
+8. **0.8.0, paso 8.** El límite de fotos se cuenta con el mmproj antes de mandar, junto con el sistema y el texto. Si no entran, no se guarda el mensaje. La charla se acomoda al lugar que queda después de las fotos. Varios PDF y TXT, con el corte exacto. Formato de resumen medido por la app. Al copiar, [Foto 1] y [Archivo: nombre].
+9. Pendiente, una por build: conversación por voz, alarmas, memoria.
 
 ## Motor
 

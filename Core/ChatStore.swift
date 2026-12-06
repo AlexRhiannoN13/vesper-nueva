@@ -77,6 +77,11 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var attachmentBody: String? = nil
     /// Fotos de este mensaje, relativas a la carpeta de adjuntos.
     var photos: [String]? = nil
+    /// Archivos de este mensaje. El texto escrito queda en `text`.
+    var files: [ChatFile]? = nil
+    /// Formato pedido para el resumen, si había un archivo. Nil si no se pidió.
+    var summaryShape: String? = nil
+    var summaryWords: Int? = nil
 }
 
 struct ChatThread: Codable, Equatable, Identifiable {
@@ -100,9 +105,14 @@ struct ChatThread: Codable, Equatable, Identifiable {
         return messages[..<upTo].compactMap { m in
             switch m.role {
             case .user:
-                let content = AttachmentCompose.modelText(prompt: m.text, fileName: m.attachment?.kind == "file" ? m.attachment?.name : nil,
-                                                          fileBody: m.attachmentBody, hasImage: m.attachment?.kind == "image" || !(m.photos ?? []).isEmpty)
-                return content.isEmpty ? nil : PromptMessage(role: .user, content: content)
+                var outgoing: [OutgoingFile] = (m.files ?? []).map { OutgoingFile(name: $0.name, pages: $0.pages, body: $0.text) }
+                if outgoing.isEmpty, m.attachment?.kind == "file", let name = m.attachment?.name, let body = m.attachmentBody {
+                    outgoing = [OutgoingFile(name: name, pages: nil, body: body)]
+                }
+                let format = m.summaryShape.flatMap(SummaryShape.init(rawValue:))?.instruction(maxWords: m.summaryWords ?? 0)
+                let content = AttachmentCompose.modelText(prompt: m.text, files: outgoing, photoCount: (m.photos ?? []).count, formatLine: format)
+                if content.isEmpty && (m.photos ?? []).isEmpty { return nil }
+                return PromptMessage(role: .user, content: content)
             case .assistant:
                 let clean = ReplySanitizer.parse(Gemma4Template.stripThinking(m.text), streaming: false).visible
                 return clean.isEmpty ? nil : PromptMessage(role: .assistant, content: clean)
