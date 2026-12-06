@@ -415,9 +415,13 @@ final class AppModel: ObservableObject {
             switch outcome.finish {
             case "cancelled": why = "Detuviste la respuesta antes de que VESPER escribiera algo."
             default:
-                why = parsed.thoughtOpen || !parsed.thought.isEmpty
-                    ? "VESPER se quedó pensando y no llegó a escribir la respuesta (\(outcome.generatedTokens) tokens). Probá subir «Máximo de respuesta» en Configuración."
-                    : "El modelo no devolvió texto."
+                if parsed.thoughtOpen || !parsed.thought.isEmpty {
+                    why = outcome.thinking
+                        ? "El pensamiento usó su tope y no llegó a escribir la respuesta (\(outcome.generatedTokens) tokens). Subir «Máximo de respuesta» no lo alarga."
+                        : "VESPER se quedó pensando y no llegó a escribir la respuesta (\(outcome.generatedTokens) tokens). Probá subir «Máximo de respuesta» en Configuración."
+                } else {
+                    why = "El modelo no devolvió texto."
+                }
             }
             archive.update(id) { $0.role = .notice; $0.text = why; $0.stats = stats; $0.interruption = nil }
         }

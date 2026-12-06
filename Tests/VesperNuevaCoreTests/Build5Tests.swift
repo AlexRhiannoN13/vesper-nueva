@@ -45,6 +45,14 @@ final class PensarCheckTests: XCTestCase {
         XCTAssertNil(PensarAudit.notice(thought: fullUnique, visible: visible, thinkingCapped: true))
     }
 
+    func testThoughtDoesNotRunOnAfterTheCap() {
+        XCTAssertFalse(ThoughtBudget.shouldStop(alreadyCapped: false, backInThought: true, answerTokens: 500, visibleEmpty: true))
+        XCTAssertTrue(ThoughtBudget.shouldStop(alreadyCapped: true, backInThought: true, answerTokens: 0, visibleEmpty: true))
+        XCTAssertFalse(ThoughtBudget.shouldStop(alreadyCapped: true, backInThought: false, answerTokens: 10, visibleEmpty: true))
+        XCTAssertTrue(ThoughtBudget.shouldStop(alreadyCapped: true, backInThought: false, answerTokens: 64, visibleEmpty: true))
+        XCTAssertFalse(ThoughtBudget.shouldStop(alreadyCapped: true, backInThought: false, answerTokens: 200, visibleEmpty: false))
+    }
+
     func testAdmittedGapDoesNotGetASecondNotice() {
         let visible = "La verificación está incompleta. No es exhaustiva."
         XCTAssertNil(PensarAudit.notice(thought: "", visible: visible, thinkingCapped: false))

@@ -1,5 +1,17 @@
 import Foundation
 
+/// Después de cerrar el pensamiento por su tope, no se lo vuelve a seguir.
+/// Si en unos pocos tokens no aparece texto visible, se para: no se gasta el resto del contexto.
+enum ThoughtBudget {
+    static let visibleGrace = 64
+
+    static func shouldStop(alreadyCapped: Bool, backInThought: Bool, answerTokens: Int, visibleEmpty: Bool) -> Bool {
+        guard alreadyCapped else { return false }
+        if backInThought { return true }
+        return visibleEmpty && answerTokens >= visibleGrace
+    }
+}
+
 /// Reglas de Pensar+ (build 5). No cambian la persona ni el modo normal: solo se suman al sistema
 /// cuando el pensamiento de Gemma 4 está realmente encendido.
 enum PensarBrief {

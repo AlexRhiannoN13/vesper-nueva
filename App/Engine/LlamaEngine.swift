@@ -245,6 +245,13 @@ actor LlamaEngine {
                 // y el pensamiento tiene su propio tope (GenerationBudget).
                 if think {
                     if meter.answerTokens >= plan.answer || generated >= plan.total { break }
+                    if capped {
+                        let visibleEmpty = ReplySanitizer.parse(raw, streaming: true).visible.isEmpty
+                        if ThoughtBudget.shouldStop(alreadyCapped: true, backInThought: meter.inThought,
+                                                     answerTokens: meter.answerTokens, visibleEmpty: visibleEmpty) {
+                            break
+                        }
+                    }
                 } else if generated >= params.maxTokens { break }
                 if cancel.isCancelled { finish = "cancelled"; break }
                 if !ComputeGate.shared.gpuAllowed { finish = "background"; break }
