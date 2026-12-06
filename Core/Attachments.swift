@@ -1,3 +1,5 @@
+import Foundation
+
 /// Un archivo que todavía no se guardó en la charla.
 struct OutgoingFile: Equatable, Sendable {
     var name: String
