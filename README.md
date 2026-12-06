@@ -2,7 +2,7 @@
 
 Asistente para iPhone que corre **todo en el dispositivo**: un modelo GGUF (por ejemplo Gemma 4 E4B) vía llama.cpp, sin internet, sin cuentas y sin APIs pagas.
 
-Versión 0.2.0 (paso 2): pieles, voz del iPhone (leer en voz alta y dictado sin internet), flechita de la cabecera y arreglo del teclado. Paso 1 (0.1.0): chat de texto con streaming, botón Detener, varias charlas guardadas en el iPhone, importación de modelos desde Archivos y Configuración. Sin herramientas ni memoria todavía; VESPER lo dice con honestidad.
+Versión 0.3.0 (paso 3): «Pensar antes de responder» con el modo real de Gemma 4, «Retomar» respuestas interrumpidas y fecha y hora del iPhone en cada mensaje. Paso 2 (0.2.0): pieles, voz del iPhone (leer en voz alta y dictado sin internet), flechita de la cabecera y arreglo del teclado. Paso 1 (0.1.0): chat de texto con streaming, botón Detener, varias charlas guardadas en el iPhone, importación de modelos desde Archivos y Configuración. Sin herramientas ni memoria todavía; VESPER lo dice con honestidad.
 
 - Arquitectura y privacidad: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md)
 - Pruebas de aceptación en el iPhone: [paso 1](docs/PRUEBAS_PASO1.md) · [paso 2](docs/PRUEBAS_PASO2.md)

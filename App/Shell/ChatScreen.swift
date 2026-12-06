@@ -168,9 +168,12 @@ struct ChatScreen: View {
         case .notice: noticeRow(m)
         case .assistant:
             if m.id == app.streamingID {
-                if app.streamingText.isEmpty { TypingBubble() } else { assistantBubble(m, text: app.streamingText, streaming: true) }
+                if app.streamingText.isEmpty { TypingBubble(label: liveLabel) } else { assistantBubble(m, text: app.streamingText, streaming: true) }
             } else {
-                assistantBubble(m, text: m.text, streaming: false)
+                VStack(alignment: .leading, spacing: VK.Space.s) {
+                    if !m.text.isEmpty { assistantBubble(m, text: m.text, streaming: false) }
+                    if let cut = m.interruption { interruptionRow(m, cut) }
+                }
             }
         }
     }
@@ -247,6 +250,39 @@ struct ChatScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .vkSurface(accent: VK.venus, radius: 22)
         }
+    }
+
+    /// Estado real mientras no hay texto visible: cifras del motor, sin barras de progreso inventadas.
+    private func liveLabel(_ now: Date) -> String {
+        if app.engineState == .loading { return "Cargando el modelo…" }
+        if app.liveInThought {
+            let secs = app.liveStarted.map { max(0, now.timeIntervalSince($0)) } ?? 0
+            return "Pensando… \(app.liveThinkingTokens) tok · \(Int(secs)) s"
+        }
+        return app.liveGenerated == 0 ? "Procesando el mensaje…" : "Escribiendo…"
+    }
+
+    /// Respuesta cortada: lo escrito quedó guardado y se puede seguir desde ahí.
+    private func interruptionRow(_ m: ChatMessage, _ cut: Interruption) -> some View {
+        HStack(alignment: .center, spacing: VK.Space.s) {
+            Image(systemName: "pause.circle").foregroundStyle(VK.warn)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cut.title).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                Text(m.text.isEmpty ? "VESPER todavía no había escrito nada visible; al retomar empieza la respuesta de nuevo."
+                                    : "Lo escrito quedó guardado. «Retomar» sigue desde ahí sin repetirlo (puede salir distinto).")
+                    .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if app.canResume(m) {
+                Button("Retomar") { app.resume(m.id) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(VK.venus)
+                    .foregroundStyle(VK.onAccent)
+                    .accessibilityHint("Sigue la respuesta interrumpida")
+            }
+        }
+        .padding(VK.Space.m)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(VK.warn.opacity(0.08)))
     }
 
     /// Avisos de la app (no los dice VESPER): errores de carga, respuestas vacías, detenidas.
@@ -346,8 +382,9 @@ struct ChatScreen: View {
     }
 }
 
-/// «VESPER está pensando», del VESPER anterior.
+/// Indicador de espera del VESPER anterior; el texto es el estado real (procesando / pensando / escribiendo).
 struct TypingBubble: View {
+    var label: (Date) -> String
     var body: some View {
         HStack(alignment: .center, spacing: VK.Space.s) {
             VenusMark(size: 22, working: true)
@@ -361,7 +398,7 @@ struct TypingBubble: View {
                             .opacity(i == step ? 1 : 0.3)
                             .scaleEffect(i == step ? 1.2 : 1)
                     }
-                    Text("VESPER está pensando")
+                    Text(label(context.date))
                         .font(.caption)
                         .foregroundStyle(VK.muted)
                         .padding(.leading, 4)

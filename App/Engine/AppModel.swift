@@ -214,6 +214,15 @@ final class AppModel: ObservableObject {
 
     func stop() { cancel?.cancel() }
 
+    // Estado en vivo de la respuesta (todo viene del motor; nada se inventa).
+    @Published private(set) var liveStarted: Date?
+    @Published private(set) var liveGenerated = 0
+    @Published private(set) var liveThinkingTokens = 0
+    @Published private(set) var liveInThought = false
+    /// Texto ya confirmado de una respuesta que se está retomando (vacío en una respuesta nueva).
+    private var confirmedPrefix = ""
+    private var lastPartialSave = Date.distantPast
+
     /// Envía un mensaje: la app carga el modelo, arma el prompt, genera y guarda. El modelo solo escribe texto.
     func send(_ rawText: String) {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -227,14 +236,56 @@ final class AppModel: ObservableObject {
         dictation.cancel()
         archive.append(ChatMessage(role: .user, text: text))
         let history = archive.active?.promptHistory ?? []
-        let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name))
+        // Si la app se cierra a mitad de camino, al volver queda marcada como interrumpida (y se puede retomar).
+        let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name,
+                                                 interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
+        // Fecha y hora del iPhone, calculadas AHORA. No se guardan ni se anotan en el diagnóstico.
+        let clock = ClockLine.block(now: Date(), timeZone: .current)
+        run(replyID: replyID, entry: entry, history: history, clock: clock, prefill: nil, confirmed: "")
+    }
+
+    /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
+    /// No es el estado guardado del motor: la continuación puede salir distinta de lo que habría escrito.
+    func resume(_ messageID: String) {
+        guard !busy, let thread = archive.active,
+              let message = thread.messages.first(where: { $0.id == messageID }),
+              ResumePlan.canResume(message, in: thread) else { return }
+        guard let entry = activeModel else {
+            notice = "Primero importá un modelo en Modelos."
+            return
+        }
+        speech.stop()
+        dictation.cancel()
+        let history = thread.promptHistory(before: messageID)
+        let prefill: String?
+        switch ResumePlan.plan(for: message) {
+        case .continueAnswer(let prefix): prefill = prefix
+        case .restart: prefill = nil
+        }
+        archive.update(messageID) {
+            $0.interruption = Interruption(reason: "app_cerrada", duringThought: prefill == nil)
+            $0.modelName = entry.name
+        }
+        saveChats()
+        let clock = ClockLine.block(now: Date(), timeZone: .current)
+        run(replyID: messageID, entry: entry, history: history, clock: clock, prefill: prefill, confirmed: prefill ?? "")
+    }
+
+    private func run(replyID: String, entry: ModelEntry, history: [PromptMessage], clock: String,
+                     prefill: String?, confirmed: String) {
         let flag = CancelFlag()
         cancel = flag
         busy = true
         streamingID = replyID
-        streamingText = ""
+        confirmedPrefix = confirmed
+        streamingText = confirmed
         streamedBytes = 0
+        liveStarted = Date()
+        liveGenerated = 0
+        liveThinkingTokens = 0
+        liveInThought = false
+        lastPartialSave = Date()
         let s = settings
         let path = path(of: entry)
         let system = Persona.systemPrompt(customNote: s.customNote)
@@ -248,15 +299,25 @@ final class AppModel: ObservableObject {
                 registry.clearFailure(entry.id)
                 if let note = info.note { notice = note }
                 let params = GenerationParams(maxTokens: s.maxOutputTokens, temperature: Float(s.temperature))
-                let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params, cancel: flag) { raw in
-                    Task { @MainActor in self.receive(raw) }
+                let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params,
+                                                                    thinking: s.thinking, clock: clock, prefill: prefill,
+                                                                    cancel: flag) { progress in
+                    Task { @MainActor in self.receive(progress) }
                 }
-                finishReply(replyID, outcome: outcome, model: entry.name)
+                finishReply(replyID, outcome: outcome, model: entry.name, contextSize: info.contextSize)
             } catch {
                 let e = error as? VesperError ?? VesperError("error", error.localizedDescription)
                 let loadFailed = engineState == .loading
-                if e.code == "cancelado" {
-                    archive.update(replyID) { $0.role = .notice; $0.text = "Detuviste la respuesta antes de que VESPER escribiera algo." }
+                let partial = streamingText
+                if e.code == "segundo_plano" {
+                    // Se cortó por pasar a segundo plano: lo escrito queda confirmado y se puede retomar.
+                    markInterrupted(replyID, text: partial, reason: "segundo_plano")
+                } else if e.code == "cancelado" {
+                    if partial.isEmpty {
+                        archive.update(replyID) { $0.role = .notice; $0.text = "Detuviste la respuesta antes de que VESPER escribiera algo."; $0.interruption = nil }
+                    } else {
+                        archive.update(replyID) { $0.text = partial; $0.interruption = nil }
+                    }
                 } else {
                     if loadFailed {
                         engineState = .failed(e.message)
@@ -264,7 +325,13 @@ final class AppModel: ObservableObject {
                         registry.reportFailure(entry.id, code: e.code)
                         saveRegistry()
                     }
-                    archive.update(replyID) { $0.role = .notice; $0.text = e.message }
+                    if partial.isEmpty {
+                        archive.update(replyID) { $0.role = .notice; $0.text = e.message; $0.interruption = nil }
+                    } else {
+                        // Lo ya escrito no se pierde; el error va aparte.
+                        archive.update(replyID) { $0.text = partial; $0.interruption = nil }
+                        archive.append(ChatMessage(role: .notice, text: e.message))
+                    }
                 }
                 diag.record(DiagEvent(kind: loadFailed ? .modelLoadFailed : .replyFailed, code: e.code, model: entry.name))
                 endReply()
@@ -272,25 +339,56 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Llega el texto crudo acumulado; se muestra solo lo limpio (sin pensamiento ni marcadores, tampoco a medias).
-    private func receive(_ raw: String) {
-        let bytes = raw.utf8.count
-        guard streamingID != nil, bytes > streamedBytes else { return }
+    /// Llega el crudo acumulado; se muestra solo lo limpio (sin pensamiento ni marcadores, tampoco a medias).
+    private func receive(_ p: GenerationProgress) {
+        let bytes = p.raw.utf8.count
+        guard let id = streamingID, bytes > streamedBytes else { return }
         streamedBytes = bytes
-        let visible = ReplySanitizer.parse(raw, streaming: true).visible
+        liveGenerated = p.generated
+        liveThinkingTokens = p.thinkingTokens
+        liveInThought = p.inThought
+        let visible = confirmedPrefix.isEmpty
+            ? ReplySanitizer.parse(p.raw, streaming: true).visible
+            : ResumeMerge.combine(confirmed: confirmedPrefix, continuationRaw: p.raw, streaming: true)
         if !visible.isEmpty { streamingText = visible }
+        // Guardado parcial: si iOS cierra la app, lo ya mostrado queda confirmado para «Retomar».
+        if Date().timeIntervalSince(lastPartialSave) > 1.5 {
+            lastPartialSave = Date()
+            let text = streamingText
+            archive.update(id) {
+                $0.text = text
+                $0.interruption = Interruption(reason: "app_cerrada", duringThought: text.isEmpty)
+            }
+            saveChats()
+        }
     }
 
-    private func finishReply(_ id: String, outcome: GenerationOutcome, model: String) {
+    private func markInterrupted(_ id: String, text: String, reason: String) {
+        archive.update(id) {
+            $0.role = .assistant
+            $0.text = text
+            $0.interruption = Interruption(reason: reason, duringThought: text.isEmpty)
+        }
+    }
+
+    private func finishReply(_ id: String, outcome: GenerationOutcome, model: String, contextSize: Int) {
         // El texto final sale del crudo COMPLETO del motor; si quedara vacío, se conserva lo que ya se mostró.
         let parsed = ReplySanitizer.parse(outcome.raw, streaming: false)
-        let visible = ReplySanitizer.finalVisible(raw: outcome.raw, lastStreamed: streamingText)
+        let visible = confirmedPrefix.isEmpty
+            ? ReplySanitizer.finalVisible(raw: outcome.raw, lastStreamed: streamingText)
+            : ResumeMerge.combine(confirmed: confirmedPrefix, continuationRaw: outcome.raw, streaming: false)
         let stats = ReplyStats(promptTokens: outcome.promptTokens, generatedTokens: outcome.generatedTokens,
-                               tokensPerSecond: outcome.tokensPerSecond, finish: outcome.finish)
-        if !visible.isEmpty {
-            archive.update(id) { $0.text = visible; $0.stats = stats }
+                               tokensPerSecond: outcome.tokensPerSecond, finish: outcome.finish,
+                               thinking: outcome.thinking, thinkingTokens: outcome.thinkingTokens,
+                               firstVisibleMs: outcome.firstVisibleMs, totalMs: outcome.elapsedMs,
+                               thinkingCapped: outcome.thinkingCapped)
+        if outcome.finish == "background" {
+            markInterrupted(id, text: visible, reason: "segundo_plano")
+            archive.update(id) { $0.stats = stats }
+        } else if !visible.isEmpty {
+            archive.update(id) { $0.text = visible; $0.stats = stats; $0.interruption = nil }
             // Leer sola: solo el texto visible ya limpio, solo con el chat en pantalla y la app activa.
-            if voice.autoRead, chatVisible, appActive, outcome.finish != "cancelled", outcome.finish != "background" {
+            if voice.autoRead, chatVisible, appActive, outcome.finish != "cancelled" {
                 if speech.speak(id: id, visibleText: visible, voiceID: voice.readVoiceID, rate: voice.rate) {
                     diag.record(DiagEvent(kind: .speechStarted, code: "lectura_automatica"))
                 }
@@ -299,17 +397,15 @@ final class AppModel: ObservableObject {
             let why: String
             switch outcome.finish {
             case "cancelled": why = "Detuviste la respuesta antes de que VESPER escribiera algo."
-            case "background": why = "La respuesta se cortó porque la app pasó a segundo plano."
             default:
                 why = parsed.thoughtOpen || !parsed.thought.isEmpty
                     ? "VESPER se quedó pensando y no llegó a escribir la respuesta (\(outcome.generatedTokens) tokens). Probá subir «Máximo de respuesta» en Configuración."
                     : "El modelo no devolvió texto."
             }
-            archive.update(id) { $0.role = .notice; $0.text = why; $0.stats = stats }
+            archive.update(id) { $0.role = .notice; $0.text = why; $0.stats = stats; $0.interruption = nil }
         }
-        if outcome.droppedMessages > 0 {
-            notice = "La charla ya no entra entera en el contexto: VESPER no ve los \(outcome.droppedMessages) mensajes más viejos."
-        }
+        // Mensajes viejos que el modelo ya no ve: aviso dentro del chat (no un cartel que se va).
+        archive.noteDropped(outcome.droppedMessages, contextSize: contextSize)
         diag.record(DiagEvent(kind: .reply, code: outcome.finish, model: model, promptTokens: outcome.promptTokens,
                               generatedTokens: outcome.generatedTokens, tokensPerSecond: outcome.tokensPerSecond,
                               milliseconds: outcome.elapsedMs))
@@ -320,8 +416,17 @@ final class AppModel: ObservableObject {
         busy = false
         streamingID = nil
         streamingText = ""
+        confirmedPrefix = ""
+        liveStarted = nil
+        liveInThought = false
         cancel = nil
         saveChats()
+    }
+
+    /// El último mensaje de la charla abierta se puede retomar.
+    func canResume(_ message: ChatMessage) -> Bool {
+        guard !busy, let t = archive.active else { return false }
+        return ResumePlan.canResume(message, in: t)
     }
 
     // MARK: Ciclo de vida
@@ -332,9 +437,13 @@ final class AppModel: ObservableObject {
         appActive = active
         ComputeGate.shared.set(active)
         if !active {
-            // Segundo plano: se calla la voz y se corta el dictado.
+            // Segundo plano: se calla la voz y se corta el dictado. Lo que ya se escribió queda guardado
+            // como respuesta interrumpida (si iOS cierra la app, al volver se puede retomar).
             speech.stop()
             dictation.cancel()
+            if let id = streamingID {
+                markInterrupted(id, text: streamingText, reason: "segundo_plano")
+            }
             saveChats()
         }
     }

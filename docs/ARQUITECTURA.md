@@ -21,9 +21,10 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 
 1. **Paso 1 (0.1.0):** chat GGUF con streaming, Detener, charlas guardadas, importar modelos (E4B y 12B), Configuración, diagnóstico de metadatos.
 2. **Paso 2 (0.2.0, build 2):** pieles, voz (leer en voz alta y dictado local), flechita de la cabecera y arreglo del teclado. Ver «Cambios de la build 2».
-3. Memoria (recuerdos explícitos, editables y borrables).
-4. Herramientas reales (fecha/hora, alarmas…), cada una con su prueba.
-5. Conversación por voz con interrupción (paso 6).
+3. **Paso 3 (0.3.0, build 3):** «Pensar antes de responder», «Retomar» y fecha y hora en cada mensaje. Ver «Cambios de la build 3».
+4. Memoria (recuerdos explícitos, editables y borrables).
+5. Herramientas reales (alarmas…), cada una con su prueba.
+6. Conversación por voz con interrupción (paso 6).
 
 ## Motor
 
@@ -90,3 +91,40 @@ Si de verdad no hubo respuesta, la app lo dice con un aviso propio (no lo invent
 
 ### Versión
 0.2.0 (build 2). El CI verifica versión, build y los dos textos de permisos.
+
+## Cambios de la build 3 (0.3.0)
+
+### Pensar antes de responder (modo real de Gemma 4)
+- **Evidencia de las plantillas oficiales** (`chat_template.jinja` de google/gemma-4-E4B-it y google/gemma-4-12B-it):
+  - Las dos: `{%- if enable_thinking is defined and enable_thinking -%} {{- '<|think|>\n' -}}` justo después de abrir el primer `<|turn>system\n`.
+  - Las dos: la macro `strip_thinking` saca `<|channel>…<channel|>` de los turnos del modelo en el historial.
+  - Solo la del 12B: en el comienzo del turno del modelo agrega `<|channel>thought\n<channel|>` (bloque de pensamiento vacío) **solo si `not enable_thinking`**. La del E4B nunca lo agrega. Es la única diferencia entre los dos archivos.
+- `Gemma4Template.render(..., thinking:)` reproduce eso: con pensamiento, el primer turno de sistema empieza con `<|think|>\n` y **no** se pone el bloque vacío. No es una instrucción en el prompt. Una prueba compara contra la plantilla oficial (paridad) con y sin pensamiento.
+- Al cargar el modelo, `ThinkingSupport.evaluate` lee la plantilla que trae el GGUF (`tokenizer.chat_template`) y exige que tenga `<|think|>` y que `<|think|>`, `<|channel>` y `<channel|>` sean tokens únicos del vocabulario. Si no, Configuración dice por qué y el interruptor queda deshabilitado. El interruptor (`EngineSettings.thinking`) arranca apagado y se guarda; las configuraciones viejas se leen igual.
+- **El pensamiento no se muestra nunca:** el streaming, el texto guardado, lo copiado y lo leído en voz alta pasan por el mismo `ReplySanitizer`; `ChatThread.promptHistory` limpia los turnos viejos con `stripThinking` + `ReplySanitizer`, así el historial no lleva pensamiento.
+- **Métricas reales:** `ThinkingMeter` cuenta token a token cuántos van dentro del pensamiento y cuántos son respuesta, y el tiempo hasta el primer texto visible (desde que empieza la generación, con el proceso del prompt incluido). Debajo de cada respuesta: «pensó N tok · respuesta M tok · 1.ª palabra X s de Y s».
+- **Presupuesto (`GenerationBudget`):** la respuesta conserva siempre su «Máximo de respuesta». Con pensamiento se suma un tope aparte: `min(4096, max(512, contexto/4))` (1024 con 4096, 2048 con 8192). Al prompt le queda `contexto − (respuesta + pensamiento) − 32`. Si el pensamiento llega a su tope sin cerrarse, el motor mete el token real `<channel|>` y sigue con la respuesta (se marca «pensamiento cortado en su tope»). Así la respuesta nunca se queda sin lugar por pensar.
+- Estado en pantalla: «Cargando el modelo…», «Procesando el mensaje…», «Pensando… N tok · X s» (cifras del motor) y «Escribiendo…». Sin barras de progreso inventadas.
+
+### Retomar
+- Cada respuesta nueva se guarda marcada como interrumpida («app_cerrada») desde el principio y el texto visible se guarda cada ~1,5 s. Al pasar a segundo plano se guarda en el acto («segundo_plano»). Si termina bien, la marca se borra. Así, al volver (también después de que iOS o el usuario cierren la app) queda «Respuesta interrumpida» con el botón **Retomar**.
+- Solo se puede retomar la **última** respuesta de la charla (`ResumePlan.canResume`).
+- **Cómo sigue:** el historial hasta antes de esa respuesta + el texto ya confirmado como **comienzo del turno del modelo** (prefill: `<|turn>model\n` + texto; sin turno nuevo). El modelo sigue desde ahí y `ResumeMerge.combine` agrega solo lo nuevo: si el modelo repite el final ya escrito (solapamiento de 12 a 400 caracteres) o reescribe todo desde el principio, se descarta lo repetido. El texto confirmado nunca se borra.
+- **Con pensamiento:** si ya había texto visible, el prefill lleva antes el bloque de pensamiento vacío (`<|channel>thought\n<channel|>`) y el modelo sigue la respuesta sin volver a pensar. Si se cortó mientras pensaba (nada visible), se genera de nuevo desde cero (y vuelve a pensar si está encendido): el pensamiento a medias nunca se guarda.
+- **Importante:** retomar **rearma el contexto**; no es el estado guardado del motor (la caché KV no se guarda en disco). La continuación puede no ser idéntica a lo que habría escrito sin la interrupción.
+- El botón Detener sigue como antes: se corta con aviso (o queda lo escrito), sin Retomar.
+
+### Fecha y hora en cada mensaje
+- La app (no el modelo, no es una herramienta) arma en el momento de enviar: «Fecha y hora actuales del iPhone (las pone la app en este mensaje): sábado 5 de diciembre de 2026, 22:20, hora de Buenos Aires (UTC-3).» (`ClockLine`, formato es-AR con la zona del iPhone).
+- **Dónde va:** como turno de sistema propio justo antes del último mensaje del usuario, no dentro del primer sistema. Motivo: el motor reutiliza lo ya procesado (caché KV) mientras el comienzo del prompt sea igual; si la hora cambiara el primer turno, cada mensaje recalcularía toda la charla. No se guarda en la charla ni pasa al historial: cada mensaje lleva solo la hora de ese momento.
+- La persona dice que use ese dato para fecha, día u hora y que nunca invente otra.
+- El diagnóstico no la registra (solo metadatos).
+
+### Contexto
+- Configuración tiene «Usar 8192» a un toque. Cuando el `PromptBuilder` deja afuera mensajes viejos, aparece un **aviso dentro del chat** (no un cartel que se va) cada vez que el número crece, con la sugerencia de 8192.
+
+### Pruebas
+- `Build3Tests`: plantilla con pensamiento (paridad, sin bloque vacío, sin pensamiento en el historial, limpiador), `ThinkingMeter`, `ResumePlan`/`ResumeMerge` (prefill, sin duplicar, reescritura completa), `ClockLine` con relojes y zonas fijas, aviso de mensajes viejos.
+
+### Versión
+0.3.0 (build 3). Protocolo de pruebas en `docs/PRUEBAS_PASO3.md`.

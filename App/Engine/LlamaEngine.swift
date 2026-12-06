@@ -33,6 +33,16 @@ struct LoadedModel: Sendable, Equatable {
     var gpu: Bool
     var requestedGPU: Bool
     var note: String?
+    /// Build 3: si el GGUF admite el pensamiento real de Gemma 4 (plantilla + tokens del vocabulario).
+    var thinking: ThinkingSupport = .unsupported("Sin comprobar.")
+}
+
+/// Lo que se ve mientras genera (todo contado por el motor).
+struct GenerationProgress: Sendable {
+    var raw: String
+    var generated: Int
+    var thinkingTokens: Int
+    var inThought: Bool
 }
 
 struct GenerationParams: Sendable {
@@ -52,6 +62,11 @@ struct GenerationOutcome: Sendable {
     var finish: String
     var droppedMessages: Int
     var elapsedMs: Int
+    /// Build 3
+    var thinking: Bool = false
+    var thinkingTokens: Int = 0
+    var firstVisibleMs: Int? = nil
+    var thinkingCapped: Bool = false
 }
 
 actor LlamaEngine {
@@ -98,6 +113,10 @@ actor LlamaEngine {
                                          name: m.metaValue(forKey: "general.name") ?? name,
                                          sizeLabel: m.metaValue(forKey: "general.size_label"),
                                          fileName: (path as NSString).lastPathComponent)
+        // ¿Admite pensar? Se mira la plantilla de chat que trae el GGUF y que los tokens existan en el vocabulario.
+        let thinkingSupport = ThinkingSupport.evaluate(family: family, chatTemplate: m.metaValue(forKey: "tokenizer.chat_template")) {
+            m.tokenize(text: $0, addBos: false, special: true).count == 1
+        }
         let trained = Int(m.trainedContextSize())
         let first = trained > 0 ? min(contextSize, trained) : contextSize
         var sizes = [first]
@@ -132,7 +151,7 @@ actor LlamaEngine {
                 let real = Int(created.contextSize())
                 let note = real != contextSize ? "Pediste \(contextSize) de contexto; entró \(real)." : nil
                 let info = LoadedModel(path: path, name: name, family: family, contextSize: real, requestedContext: contextSize,
-                                       gpu: useGPU, requestedGPU: gpu, note: note)
+                                       gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport)
                 loaded = info
                 return info
             }
@@ -142,16 +161,23 @@ actor LlamaEngine {
 
     // MARK: Prompt
 
-    private func render(_ messages: [PromptMessage], model: LlamaModel, family: PromptFamily) -> String {
+    private func render(_ messages: [PromptMessage], model: LlamaModel, family: PromptFamily,
+                        thinking: Bool, clock: String?, prefill: String?) -> String {
         switch family {
         case .gemma4(let edge):
-            return Gemma4Template.render(messages, edge: edge)
+            return Gemma4Template.render(messages, edge: edge, thinking: thinking, clock: clock, prefill: prefill)
         case .native:
-            let mapped = messages.map { m -> LlamaChatMessage in
+            // Otros modelos: la plantilla del GGUF. El reloj va al final del sistema y el prefijo de «Retomar» después
+            // del comienzo del turno del asistente.
+            var list = messages
+            if let clock, let first = list.first, first.role == .system {
+                list[0] = PromptMessage(role: .system, content: first.content + "\n\n" + clock)
+            }
+            let mapped = list.map { m -> LlamaChatMessage in
                 let role: LlamaChatMessage.Role = m.role == .system ? .system : (m.role == .assistant ? .assistant : .user)
                 return LlamaChatMessage(role: role, content: Gemma4Template.neutralize(m.content))
             }
-            return model.applyChatTemplate(to: mapped, addAssistant: true)
+            return model.applyChatTemplate(to: mapped, addAssistant: true) + (prefill.map(Gemma4Template.neutralize) ?? "")
         }
     }
 
@@ -163,17 +189,23 @@ actor LlamaEngine {
 
     // MARK: Generación
 
-    func generate(system: String, history: [PromptMessage], params: GenerationParams, cancel: CancelFlag,
-                  onText: @escaping @Sendable (String) -> Void) throws -> GenerationOutcome {
+    /// - Parameters:
+    ///   - thinking: se pidió «Pensar antes de responder» (se usa solo si el modelo lo admite).
+    ///   - clock: turno de sistema con fecha y hora, calculado al enviar.
+    ///   - prefill: «Retomar»: texto ya confirmado con el que empieza el turno del modelo.
+    func generate(system: String, history: [PromptMessage], params: GenerationParams, thinking: Bool = false,
+                  clock: String? = nil, prefill: String? = nil, cancel: CancelFlag,
+                  onProgress: @escaping @Sendable (GenerationProgress) -> Void) throws -> GenerationOutcome {
         guard let model, let context, let batch, let loaded else {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
         }
         let started = Date()
-        let budget = PromptBuilder.promptBudget(contextSize: loaded.contextSize, maxOutput: params.maxTokens)
-        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: budget) {
-            self.tokenize(self.render($0, model: model, family: loaded.family), model: model).count
+        let think = thinking && loaded.thinking.isSupported
+        let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
+        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: plan.promptBudget) {
+            self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model).count
         }
-        let tokens = tokenize(render(messages, model: model, family: loaded.family), model: model)
+        let tokens = tokenize(render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model)
         guard !tokens.isEmpty else { throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.") }
         guard tokens.count < loaded.contextSize - 8 else {
             throw VesperError("contexto_lleno", "El mensaje no entra en el contexto. Abrí un chat nuevo o subí el contexto en Configuración.")
@@ -200,14 +232,31 @@ actor LlamaEngine {
                                            grammarConfig: nil, repetitionPenaltyConfig: nil)
         let sampler = try LlamaSampler(config: sampling, model: model)
         var decoder = UTF8StreamDecoder()
+        var meter = ThinkingMeter()
         var raw = ""
         var generated = 0
         var finish = "length"
+        var capped = false
+        func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
         do {
-            while generated < params.maxTokens {
+            while true {
+                // Topes: sin pensar, el máximo de respuesta como siempre. Pensando, la respuesta conserva su máximo
+                // y el pensamiento tiene su propio tope (GenerationBudget).
+                if think {
+                    if meter.answerTokens >= plan.answer || generated >= plan.total { break }
+                } else if generated >= params.maxTokens { break }
                 if cancel.isCancelled { finish = "cancelled"; break }
                 if !ComputeGate.shared.gpuAllowed { finish = "background"; break }
                 if processed.count >= loaded.contextSize - 1 { finish = "context"; break }
+                if think && meter.inThought && meter.thinkingTokens >= plan.thinking {
+                    // El pensamiento llegó a su tope: se cierra con el token real de Gemma 4 y sigue la respuesta.
+                    let close = model.tokenize(text: "<channel|>", addBos: false, special: true)
+                    try feed(close, context: context, batch: batch, cancel: cancel)
+                    raw += "<channel|>"
+                    meter.forceClose()
+                    capped = true
+                    continue
+                }
                 let token = sampler.sample(context: context)
                 if model.isEogToken(token) { finish = "stop"; break }
                 // renderSpecial: true → los marcadores de Gemma 4 llegan como texto y el limpiador los saca
@@ -216,9 +265,10 @@ actor LlamaEngine {
                 try feed([token], context: context, batch: batch, cancel: cancel)
                 generated += 1
                 let piece = decoder.append(bytes)
+                meter.add(piece: piece, elapsedMs: elapsed())
                 if !piece.isEmpty {
                     raw += piece
-                    onText(raw)
+                    onProgress(GenerationProgress(raw: raw, generated: generated, thinkingTokens: meter.thinkingTokens, inThought: meter.inThought))
                     if piece.contains(">"), ReplySanitizer.parse(raw, streaming: true).ended { finish = "stop"; break }
                 }
             }
@@ -230,7 +280,8 @@ actor LlamaEngine {
         let tps = genSeconds > 0.001 ? Double(generated) / genSeconds : 0
         return GenerationOutcome(raw: raw, promptTokens: tokens.count, reusedTokens: reused, generatedTokens: generated,
                                  tokensPerSecond: tps.isFinite ? (tps * 10).rounded() / 10 : 0, finish: finish,
-                                 droppedMessages: dropped, elapsedMs: Int(Date().timeIntervalSince(started) * 1000))
+                                 droppedMessages: dropped, elapsedMs: elapsed(), thinking: think,
+                                 thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
     }
 
     /// Decodifica en lotes. Si Metal corta (segundo plano) o falla, la memoria de la charla se limpia entera.

@@ -307,3 +307,22 @@ final class ClockTests: XCTestCase {
         XCTAssertEqual(DiagEvent(kind: .reply, code: clock).code, "texto_redactado")
     }
 }
+
+final class DroppedNoticeTests: XCTestCase {
+    func testNoticeAppearsInChatOnlyWhenItGrows() {
+        var a = ChatArchive()
+        a.newThread()
+        a.append(ChatMessage(role: .user, text: "hola"))
+        XCTAssertFalse(a.noteDropped(0, contextSize: 4096))
+        XCTAssertTrue(a.noteDropped(2, contextSize: 4096))
+        XCTAssertFalse(a.noteDropped(2, contextSize: 4096), "mismo número: no repite")
+        XCTAssertTrue(a.noteDropped(5, contextSize: 4096))
+        let notices = a.active!.messages.filter { $0.role == .notice }
+        XCTAssertEqual(notices.count, 2)
+        XCTAssertTrue(notices[0].text.contains("los 2 mensajes más viejos"))
+        XCTAssertTrue(notices[0].text.contains("8192"))
+        // Los avisos no entran al historial del modelo.
+        XCTAssertEqual(a.active!.promptHistory.map(\.content), ["hola"])
+        XCTAssertFalse(ChatArchive.droppedText(1, contextSize: 8192).contains("subí el contexto"))
+    }
+}

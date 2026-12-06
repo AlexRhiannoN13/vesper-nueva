@@ -24,13 +24,20 @@ struct SettingsScreen: View {
             voiceCard
 
             VKCard(title: "Contexto: \(app.settings.contextSize) tokens", symbol: "text.alignleft",
-                   caption: "Cuánta charla ve el modelo. Más contexto usa más memoria; con el 12B conviene 4096.") {
+                   caption: "Cuánta charla ve el modelo. Más contexto usa más memoria. 8192 deja ver charlas más largas y da lugar para pensar; si el iPhone se queda sin memoria, volvé a 4096.") {
                 Picker("Contexto", selection: $app.settings.contextSize) {
                     ForEach(EngineSettings.contextChoices, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .disabled(app.busy)
+                if app.settings.contextSize != 8192 {
+                    Button { app.settings.contextSize = 8192 } label: { Label("Usar 8192", systemImage: "arrow.up.right") }
+                        .buttonStyle(VKButtonStyle())
+                        .disabled(app.busy)
+                }
             }
+
+            thinkingCard
 
             VKCard(title: "Máximo de respuesta: \(app.settings.maxOutputTokens) tokens", symbol: "arrow.left.and.right.text.vertical",
                    caption: "Si una respuesta se corta, subilo. Nunca pasa de la mitad del contexto.") {
@@ -84,13 +91,43 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.2.0 · paso 2 (aspecto y voz). Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
+                Text("VESPER Nueva 0.3.0 · paso 3 (pensar antes de responder, retomar, fecha y hora). Motor: llama.cpp vía swift-llama-cpp. Sin API pagas y sin internet.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     // MARK: Aspecto
+
+    /// Estado real del modo de pensamiento para el modelo activo: se lee de su plantilla al cargarlo.
+    private var thinkingStatus: (text: String, supported: Bool?) {
+        guard let entry = app.activeModel else { return ("Sin modelo activo.", nil) }
+        guard let info = app.loadedInfo, info.path == app.path(of: entry) else {
+            return ("Se comprueba al cargar el modelo (lee su plantilla de chat).", nil)
+        }
+        switch info.thinking {
+        case .supported: return ("\(info.name) lo admite (plantilla con <|think|>).", true)
+        case .unsupported(let why): return ("\(info.name) no lo admite: \(why)", false)
+        }
+    }
+
+    private var thinkingCard: some View {
+        let status = thinkingStatus
+        return VKCard(title: "Pensar antes de responder", symbol: "brain",
+                      caption: "Usa el modo de pensamiento propio de Gemma 4. El pensamiento nunca se muestra, no se guarda ni se lee en voz alta. Tarda más; abajo de cada respuesta se ven los tokens pensados y los tiempos reales.") {
+            Toggle("Pensar antes de responder", isOn: $app.settings.thinking)
+                .tint(VK.venus)
+                .disabled(app.busy || status.supported == false)
+            Text(status.text)
+                .font(.footnote)
+                .foregroundStyle(status.supported == false ? VK.warn : VK.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if app.settings.thinking && status.supported != false {
+                Text("Tope de pensamiento con contexto \(app.settings.contextSize): \(GenerationBudget.plan(contextSize: app.settings.contextSize, maxAnswer: app.settings.maxOutputTokens, thinking: true).thinking) tokens, aparte del máximo de respuesta.\(app.settings.contextSize < 8192 ? " Con 8192 hay más lugar." : "")")
+                    .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
 
     private var appearanceCard: some View {
         VKCard(title: "Aspecto", symbol: "paintpalette.fill", accent: VK.venus,

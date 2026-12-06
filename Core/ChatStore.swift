@@ -156,6 +156,23 @@ struct ChatArchive: Codable, Equatable {
         }
     }
 
+    /// Si el modelo dejó de ver MÁS mensajes viejos que la última vez, deja un aviso visible en el chat (los avisos
+    /// no entran al historial del modelo). Devuelve si agregó el aviso.
+    @discardableResult
+    mutating func noteDropped(_ dropped: Int, contextSize: Int, now: Date = Date()) -> Bool {
+        guard dropped > 0, let i = threads.firstIndex(where: { $0.id == activeID }),
+              dropped > (threads[i].droppedNoticeAt ?? 0) else { return false }
+        threads[i].droppedNoticeAt = dropped
+        threads[i].messages.append(ChatMessage(role: .notice, text: Self.droppedText(dropped, contextSize: contextSize), at: now))
+        return true
+    }
+
+    static func droppedText(_ dropped: Int, contextSize: Int) -> String {
+        let what = dropped == 1 ? "el mensaje más viejo" : "los \(dropped) mensajes más viejos"
+        let tip = contextSize < 8192 ? " Para charlas largas subí el contexto a 8192 en Configuración, o abrí un chat nuevo." : " Para seguir con todo a la vista, abrí un chat nuevo."
+        return "VESPER ya no ve \(what) de esta charla: no entran en el contexto de \(contextSize) tokens." + tip
+    }
+
     mutating func remove(_ messageID: String) {
         for i in threads.indices { threads[i].messages.removeAll { $0.id == messageID } }
     }
