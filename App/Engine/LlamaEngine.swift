@@ -319,14 +319,58 @@ actor LlamaEngine {
                                  thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
     }
 
-    /// Deja del archivo solo lo que entra en el contexto cargado. El corte es en caracteres reales.
-    func clipFile(body: String, name: String, prompt: String, earlier: [PromptMessage], system: String,
-                  thinking: Bool, clock: String?, maxOutput: Int) -> (body: String, cut: Int) {
-        guard let model, let loaded else { return (body, 0) }
+    /// Cuenta los tokens de cada foto con el mmproj, sin generar y sin borrar la charla.
+    func countImages(_ images: [VisionBitmap], maxOutput: Int, thinking: Bool) throws -> ImageCount {
+        guard let vision, let loaded else {
+            throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
+        }
+        guard !images.isEmpty else { throw VesperError("imagen_invalida", "No pude leer la foto.") }
+        let rendered = VisionMark.withImages(".", count: images.count)
+        guard let chunks = mtmd_input_chunks_init() else {
+            throw VesperError("vision_fallida", "No se pudo preparar la foto para el modelo.")
+        }
+        defer { mtmd_input_chunks_free(chunks) }
+        let tokenized: Int32 = try rendered.withCString { cstr in
+            var input = mtmd_input_text(text: cstr, text_len: strlen(cstr), add_special: false, parse_special: true)
+            var bitmaps: [OpaquePointer?] = []
+            for image in images {
+                let bitmap: OpaquePointer? = image.rgb.withUnsafeBytes { raw in
+                    guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+                    return mtmd_bitmap_init(UInt32(image.width), UInt32(image.height), base)
+                }
+                guard let bitmap else { throw VesperError("imagen_invalida", "El motor no pudo preparar la foto.") }
+                bitmaps.append(bitmap)
+            }
+            defer { bitmaps.forEach { if let bitmap = $0 { mtmd_bitmap_free(bitmap) } } }
+            return bitmaps.withUnsafeBufferPointer { buf in
+                mtmd_tokenize(vision, chunks, &input, buf.baseAddress, bitmaps.count)
+            }
+        }
+        guard tokenized == 0 else {
+            throw VesperError("vision_fallida", "No se pudo contar los tokens de las fotos.")
+        }
+        var perImage: [Int] = []
+        let count = mtmd_input_chunks_size(chunks)
+        for index in 0..<count {
+            guard let chunk = mtmd_input_chunks_get(chunks, index) else { continue }
+            if mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_IMAGE {
+                perImage.append(Int(mtmd_input_chunk_get_n_tokens(chunk)))
+            }
+        }
+        let imageTokens = perImage.reduce(0, +)
         let think = thinking && loaded.thinking.isSupported
         let budget = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget
-        func count(_ file: String) -> Int {
-            let content = AttachmentCompose.modelText(prompt: prompt, fileName: file.isEmpty ? nil : name, fileBody: file.isEmpty ? nil : file, hasImage: false)
+        return ImageCount(perImage: perImage, imageTokens: imageTokens, budget: budget)
+    }
+
+    /// Deja de cada archivo solo lo que entra, reservando los tokens que ya ocupan las fotos.
+    func clipFiles(_ files: [OutgoingFile], prompt: String, formatLine: String?, earlier: [PromptMessage], system: String,
+                   thinking: Bool, clock: String?, maxOutput: Int, reserveTokens: Int) -> (files: [OutgoingFile], report: String?) {
+        guard let model, let loaded else { return (files, nil) }
+        let think = thinking && loaded.thinking.isSupported
+        let budget = max(64, GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget - reserveTokens)
+        func count(_ current: [OutgoingFile]) -> Int {
+            let content = AttachmentCompose.modelText(prompt: prompt, files: current, photoCount: 0, formatLine: formatLine)
             var history = earlier
             if !content.isEmpty { history.append(PromptMessage(role: .user, content: content)) }
             let (messages, _) = PromptBuilder.fit(system: system, history: history, budget: budget) {
@@ -334,15 +378,44 @@ actor LlamaEngine {
             }
             return self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
         }
-        if count(body) <= budget { return (body, 0) }
+        func taken(_ keep: Int) -> [OutgoingFile] {
+            var left = keep
+            return files.map { file in
+                if left <= 0 { return OutgoingFile(name: file.name, pages: file.pages, body: "") }
+                if file.body.count <= left {
+                    left -= file.body.count
+                    return file
+                }
+                let body = String(file.body.prefix(left))
+                left = 0
+                return OutgoingFile(name: file.name, pages: file.pages, body: body)
+            }
+        }
+        let total = files.reduce(0) { $0 + $1.body.count }
+        if count(files) <= budget { return (files, nil) }
         var low = 0
-        var high = body.count
+        var high = total
         var best = 0
         while low <= high {
             let mid = (low + high) / 2
-            if count(String(body.prefix(mid))) <= budget { best = mid; low = mid + 1 } else { high = mid - 1 }
+            if count(taken(mid)) <= budget { best = mid; low = mid + 1 } else { high = mid - 1 }
         }
-        return (String(body.prefix(best)), body.count - best)
+        let kept = taken(best)
+        let cuts: [AttachmentCompose.FileCut] = zip(files, kept).map { original, keptFile in
+            let omitted = original.body.dropFirst(keptFile.body.count)
+            let sample = String(omitted.prefix(60)).replacingOccurrences(of: "\n", with: " ")
+            return AttachmentCompose.FileCut(name: original.name, pages: original.pages, totalChars: original.body.count,
+                                            keptChars: keptFile.body.count, omittedStart: sample)
+        }
+        return (kept, AttachmentCompose.cutReport(cuts))
+    }
+
+    func clipFile(body: String, name: String, prompt: String, earlier: [PromptMessage], system: String,
+                  thinking: Bool, clock: String?, maxOutput: Int) -> (body: String, cut: Int) {
+        let result = clipFiles([OutgoingFile(name: name, pages: nil, body: body)], prompt: prompt, formatLine: nil, earlier: earlier,
+                               system: system, thinking: thinking, clock: clock, maxOutput: maxOutput, reserveTokens: 0)
+        let kept = result.files.first?.body ?? ""
+        return (kept, body.count - kept.count)
     }
 
     /// Las fotos entran una sola vez, junto con el texto ya armado. Después el muestreo es el de siempre.

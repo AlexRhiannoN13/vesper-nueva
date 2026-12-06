@@ -301,26 +301,22 @@ final class AppModel: ObservableObject {
     private var confirmedPrefix = ""
     private var lastPartialSave = Date.distantPast
 
-    /// Envía el texto y, si hay, una foto o un archivo. El texto no se reemplaza por el adjunto.
-    func send(_ rawText: String, images: [UIImage] = [], fileName: String? = nil, fileBody: String? = nil) {
+    /// Envía el texto y, si hay, fotos o archivos. El texto no se reemplaza. Si las fotos no entran, no se manda.
+    func send(_ rawText: String, images: [UIImage] = [], files: [OutgoingFile] = [], summaryShape: String? = nil, summaryWords: Int? = nil, accepted: @escaping () -> Void = {}) {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let file = fileBody?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasFile = fileName != nil && !(file ?? "").isEmpty
-        let hasImages = !images.isEmpty
-        guard (!text.isEmpty || hasFile || hasImages), !busy else { return }
+        let usableFiles = files.filter { !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard (!text.isEmpty || !usableFiles.isEmpty || !images.isEmpty), !busy else { return }
         guard let entry = activeModel else {
             notice = "Primero importá un modelo en Modelos."
             return
         }
-        if hasImages && projectorPath(of: entry) == nil {
+        if !images.isEmpty && projectorPath(of: entry) == nil {
             notice = "Este modelo no tiene mmproj. No se pueden adjuntar fotos."
             return
         }
-        speech.stop()
-        dictation.cancel()
         var photos: [String] = []
         var bitmaps: [VisionBitmap] = []
-        if hasImages, projectorPath(of: entry) != nil {
+        if !images.isEmpty {
             for image in images {
                 guard let pixels = ImagePixels.rgb(from: image), let stored = storeJPEG(image) else { continue }
                 photos.append(stored)
@@ -328,22 +324,57 @@ final class AppModel: ObservableObject {
             }
             if bitmaps.isEmpty {
                 notice = "No pude leer las fotos."
-                if text.isEmpty && !hasFile { return }
+                return
             }
         }
-        var attachment: ChatAttachment?
-        var body: String?
-        if hasFile, let fileName, let file {
-            attachment = ChatAttachment(kind: "file", name: fileName)
-            body = file
+        let shape = usableFiles.isEmpty ? nil : summaryShape
+        let words = usableFiles.isEmpty ? nil : summaryWords
+        if bitmaps.isEmpty {
+            commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: 0)
+            accepted()
+            return
         }
-        let userID = archive.append(ChatMessage(role: .user, text: text, attachment: attachment, attachmentBody: body,
-                                                photos: photos.isEmpty ? nil : photos))
+        speech.stop()
+        dictation.cancel()
+        busy = true
+        let settings = self.settings
+        Task {
+            do {
+                if self.loadedInfo?.path != self.path(of: entry) || self.engineState != .ready { self.engineState = .loading }
+                let info = try await LlamaEngine.shared.load(path: self.path(of: entry), name: entry.name, contextSize: settings.contextSize, gpu: settings.gpu, projector: self.projectorPath(of: entry))
+                self.loadedInfo = info
+                self.engineState = .ready
+                let count = try await LlamaEngine.shared.countImages(bitmaps, maxOutput: settings.maxOutputTokens, thinking: settings.thinking)
+                if count.perImage.isEmpty {
+                    self.notice = "No se pudieron contar los tokens de las fotos."
+                    self.busy = false
+                    return
+                }
+                if count.imageTokens >= count.budget {
+                    self.notice = AttachmentCompose.visionReport(perImage: count.perImage, budget: count.budget)
+                    self.busy = false
+                    return
+                }
+                self.busy = false
+                self.commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: count.imageTokens)
+                accepted()
+            } catch {
+                self.notice = (error as? VesperError)?.message ?? error.localizedDescription
+                self.busy = false
+            }
+        }
+    }
+
+    private func commit(text: String, entry: ModelEntry, photos: [String], bitmaps: [VisionBitmap], files: [OutgoingFile], summaryShape: String?, summaryWords: Int?, reserveTokens: Int) {
+        speech.stop()
+        dictation.cancel()
+        let stored = files.map { ChatFile(name: $0.name, pages: $0.pages, text: $0.body, keptChars: $0.body.count, totalChars: $0.body.count) }
+        let userID = archive.append(ChatMessage(role: .user, text: text, photos: photos.isEmpty ? nil : photos, files: stored.isEmpty ? nil : stored, summaryShape: summaryShape, summaryWords: summaryWords))
         let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name,
                                                  interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
         let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: replyID, userID: userID, entry: entry, clock: clock, prefill: nil, confirmed: "", images: bitmaps)
+        run(replyID: replyID, userID: userID, entry: entry, clock: clock, prefill: nil, confirmed: "", images: bitmaps, reserveTokens: reserveTokens)
     }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
@@ -369,11 +400,11 @@ final class AppModel: ObservableObject {
         }
         saveChats()
         let clock = ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: messageID, userID: nil, entry: entry, clock: clock, prefill: prefill, confirmed: prefill ?? "", images: [])
+        run(replyID: messageID, userID: nil, entry: entry, clock: clock, prefill: prefill, confirmed: prefill ?? "", images: [], reserveTokens: 0)
     }
 
     private func run(replyID: String, userID: String?, entry: ModelEntry, clock: String,
-                     prefill: String?, confirmed: String, images: [VisionBitmap]) {
+                     prefill: String?, confirmed: String, images: [VisionBitmap], reserveTokens: Int) {
         let flag = CancelFlag()
         cancel = flag
         busy = true
@@ -398,15 +429,21 @@ final class AppModel: ObservableObject {
                 engineState = .ready
                 registry.clearFailure(entry.id)
                 if let note = info.note { notice = note }
-                if let userID, let message = archive.active?.messages.first(where: { $0.id == userID }),
-                   message.attachment?.kind == "file", let name = message.attachment?.name, let body = message.attachmentBody {
+                if let userID, let message = archive.active?.messages.first(where: { $0.id == userID }), let stored = message.files, !stored.isEmpty {
                     let earlier = archive.active?.promptHistory(before: userID) ?? []
-                    let fit = await LlamaEngine.shared.clipFile(body: body, name: name, prompt: message.text, earlier: earlier,
-                                                                system: system, thinking: s.thinking, clock: clock, maxOutput: s.maxOutputTokens)
-                    if fit.cut > 0 {
-                        archive.update(userID) { $0.attachmentBody = fit.body }
+                    let outgoing = stored.map { OutgoingFile(name: $0.name, pages: $0.pages, body: $0.text) }
+                    let format = message.summaryShape.flatMap(SummaryShape.init(rawValue:))?.instruction(maxWords: message.summaryWords ?? 0)
+                    let fit = await LlamaEngine.shared.clipFiles(outgoing, prompt: message.text, formatLine: format, earlier: earlier,
+                                                                 system: system, thinking: s.thinking, clock: clock, maxOutput: s.maxOutputTokens, reserveTokens: reserveTokens)
+                    if let report = fit.report {
+                        archive.update(userID) { message in
+                            message.files = fit.files.enumerated().map { index, file in
+                                let original = stored[index]
+                                return ChatFile(name: file.name, pages: file.pages, text: file.body, keptChars: file.body.count, totalChars: original.totalChars)
+                            }
+                        }
                         saveChats()
-                        notice = AttachmentCompose.fileCut(chars: fit.cut, contextTokens: info.contextSize)
+                        notice = report
                     }
                 }
                 let history = archive.active?.promptHistory ?? []
@@ -519,6 +556,12 @@ final class AppModel: ObservableObject {
                 }
             }
             archive.update(id) { $0.role = .notice; $0.text = why; $0.stats = stats; $0.interruption = nil }
+        }
+        if !visible.isEmpty, let index = archive.active?.messages.firstIndex(where: { $0.id == id }), index > 0 {
+            let user = archive.active?.messages[index - 1]
+            if user?.role == .user, let shape = user?.summaryShape.flatMap(SummaryShape.init(rawValue:)) {
+                archive.append(ChatMessage(role: .notice, text: SummaryCheck.verdict(visible, shape: shape, maxWords: user?.summaryWords ?? 0)))
+            }
         }
         // Mensajes viejos que el modelo ya no ve: aviso dentro del chat (no un cartel que se va).
         archive.noteDropped(outcome.droppedMessages, contextSize: contextSize)
