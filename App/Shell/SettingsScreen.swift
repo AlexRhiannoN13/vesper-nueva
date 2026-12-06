@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.6.0. El chat sigue en el iPhone. Imágenes: FLUX.2 klein con tu clave de Cloudflare, o Image Playground. La configuración queda guardada.")
+                Text("VESPER Nueva 0.6.1. El chat sigue en el iPhone. Imágenes: FLUX.2 klein con tu clave de Cloudflare, o Image Playground. La configuración queda guardada.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -22,7 +22,6 @@ struct ChatScreen: View {
     @State private var picked = BubbleSelection()
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var showPlus = false
-    @State private var showStudio = false
     @State private var copiedSelection = false
 
     private var messages: [ChatMessage] { app.activeThread?.messages ?? [] }
@@ -101,7 +100,6 @@ struct ChatScreen: View {
         }
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showStudio) { ImageGenStudio() }
         .sheet(item: $cover) { item in
             switch item {
             case .threads:
@@ -515,7 +513,7 @@ struct ChatScreen: View {
         .accessibilityLabel(stop ? "Detener la respuesta" : "Enviar")
     }
 
-    /// «+»: solo el interruptor de Pensar. Adjuntar no existe todavía y no se muestra.
+    /// «+»: Pensar+ al lado del interruptor, sin texto extra. Imágenes y Archivos entran acá cuando se puedan adjuntar.
     private var plusButton: some View {
         let status = app.thinkingAvailability()
         let thinkingLit = app.settings.thinking && status.supported != false
@@ -529,7 +527,7 @@ struct ChatScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Más")
-        .accessibilityHint("Abrir Pensar+ e Imágenes")
+        .accessibilityHint("Abrir Pensar+")
         .popover(isPresented: $showPlus, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
             plusPanel
                 .presentationCompactAdaptation(.popover)
@@ -538,23 +536,14 @@ struct ChatScreen: View {
 
     private var plusPanel: some View {
         let status = app.thinkingAvailability()
-        return VStack(alignment: .leading, spacing: VK.Space.s) {
+        return VStack(alignment: .leading, spacing: 0) {
             Toggle("Pensar+", isOn: $app.settings.thinking)
                 .font(.subheadline.weight(.semibold))
                 .tint(VK.venus)
                 .disabled(!ThinkingSwitch.isEnabled(busy: app.busy, supported: status.supported))
-            Text(status.text)
-                .font(.footnote)
-                .foregroundStyle(status.supported == false ? VK.warn : VK.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button {
-                showPlus = false
-                showStudio = true
-            } label: { Label("Imágenes", systemImage: "photo.on.rectangle.angled") }
-                .buttonStyle(VKButtonStyle())
         }
         .padding(VK.Space.m)
-        .frame(width: 300, alignment: .leading)
+        .frame(width: 220, alignment: .leading)
         .background(VK.card)
     }
 
