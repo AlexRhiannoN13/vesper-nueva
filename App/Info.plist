@@ -22,6 +22,7 @@
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string></array>
   <key>NSMicrophoneUsageDescription</key><string>VESPER usa el micrófono solo mientras tocás el botón de dictar, para pasar tu voz a texto en el campo del chat. El audio se procesa en el iPhone.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>VESPER transcribe tu voz a texto cuando dictás. Lo hace solo en el iPhone, sin internet; si el iPhone no tiene el dictado en español descargado, no dicta.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>VESPER guarda en Fotos solo la imagen que vos elegís guardar. No lee el resto del carrete.</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>
