@@ -351,8 +351,8 @@ actor LlamaEngine {
                     throw VesperError("imagen_invalida", "El motor no pudo preparar la foto.")
                 }
                 defer { mtmd_bitmap_free(bitmap) }
-                var bitmaps = [bitmap]
-                return bitmaps.withUnsafeMutableBufferPointer { buf in
+                var bitmaps: [OpaquePointer?] = [bitmap]
+                return bitmaps.withUnsafeBufferPointer { buf in
                     mtmd_tokenize(vision, chunks, &input, buf.baseAddress, 1)
                 }
             }
