@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.2. Mover una reunión conserva la duración. Un recordatorio puede tener alerta, ser urgente, o las dos. La flecha de arriba a la izquierda aparece al bajar.")
+                Text("VESPER Nueva 0.10.3. El nombre es lo que ponés entre comillas, o después de «que diga». Al mediodía es las 12.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

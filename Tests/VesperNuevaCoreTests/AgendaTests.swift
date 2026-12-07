@@ -108,6 +108,25 @@ final class AgendaTests: XCTestCase {
         }
     }
 
+    func testQuotedTitleAndNoon() {
+        let reminder = Agenda.parse("Crea un recordatorio de carácter urgente, para hoy al mediodía, con el nombre de \"Comprar regalo de Mora\"", now: now, timeZone: zone)
+        guard case .ready(let gift) = reminder else { return XCTFail("\(reminder)") }
+        XCTAssertEqual(gift.title, "Comprar regalo de Mora")
+        XCTAssertTrue(gift.urgent)
+        XCTAssertTrue(gift.alert)
+        XCTAssertEqual(Agenda.whenLine(gift.when!, timeZone: zone), "domingo 6 de diciembre, 12:00")
+
+        let event = Agenda.parse("Agendame un turno para mañana a las 13 que diga, Ir de compras", now: now, timeZone: zone)
+        guard case .ready(let shop) = event else { return XCTFail("\(event)") }
+        XCTAssertEqual(shop.title, "Ir de compras")
+        XCTAssertEqual(Agenda.whenLine(shop.when!, timeZone: zone), "lunes 7 de diciembre, 13:00")
+        XCTAssertEqual(Agenda.whenLine(shop.ends!, timeZone: zone), "lunes 7 de diciembre, 14:00")
+
+        let marked = Agenda.parse("agendame mañana a las 13 «Ir de compras»", now: now, timeZone: zone)
+        guard case .ready(let markedShop) = marked else { return XCTFail("\(marked)") }
+        XCTAssertEqual(markedShop.title, "Ir de compras")
+    }
+
     func testStoryIsNotAnAlarm() {
         XCTAssertEqual(Agenda.parse("le dije chau a mi vieja", now: now, timeZone: zone), .none)
         XCTAssertEqual(Agenda.parse("qué hora es", now: now, timeZone: zone), .none)

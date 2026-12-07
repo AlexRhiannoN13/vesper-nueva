@@ -62,7 +62,7 @@ enum Agenda {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let folded = fold(raw)
         let words = tokens(folded)
-        guard !words.isEmpty, words.count <= 40 else { return .none }
+        guard !words.isEmpty, words.count <= 60 else { return .none }
         guard let kind = kind(in: words) else { return .none }
         guard asks(words) else { return .none }
 
@@ -71,7 +71,7 @@ enum Agenda {
         calendar.locale = Locale(identifier: "es_AR")
 
         let when = moment(in: folded, now: now, calendar: calendar)
-        let title = title(from: words, kind: kind)
+        let title = title(from: words, kind: kind, raw: raw)
         let namedDay = folded.contains("hoy") || folded.contains("manana") || weekday(in: folded) != nil
         let editing = isShift(words) || touchesExisting(words)
         let urgent = words.contains { ["urgente", "urgencia", "prioritario", "prioridad"].contains($0) }
@@ -133,13 +133,12 @@ enum Agenda {
                 line = "La app creó un evento en el Calendario: «\(draft.title)», de \(when ?? "el momento pedido") a \(end ?? "una hora después")."
             }
         }
-        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No inventes otra hora ni digas que usaste otra app."
+        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No digas que el aviso no está. No inventes otra hora ni otro nombre."
     }
 
     static func receiptMoved(title: String, start: Date, end: Date, timeZone: TimeZone) -> String {
         let line = "La app movió «\(title)» a \(whenLine(start, timeZone: timeZone)) y termina a las \(hourMinute(end, timeZone: timeZone)). La duración quedó igual."
-        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No inventes otra hora ni digas que usaste otra app."
-        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No inventes otra hora ni digas que usaste otra app."
+        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No digas que el aviso no está. No inventes otra hora ni otro nombre."
     }
 
     static func receipt(incomplete kind: AgendaKind, missing: String) -> String {
@@ -216,7 +215,7 @@ enum Agenda {
 
     private static func moment(in folded: String, now: Date, calendar: Calendar) -> Date? {
         if let relative = relative(in: folded, now: now) { return relative }
-        guard let clock = clock(in: folded) else { return nil }
+        guard let clock = clock(in: folded) ?? namedClock(in: folded) else { return nil }
         let day = dayStart(in: folded, now: now, calendar: calendar)
         var parts = calendar.dateComponents([.year, .month, .day], from: day)
         parts.hour = clock.hour
@@ -274,7 +273,14 @@ enum Agenda {
             }
             if hour <= 23 { found.append((hour, minute)) }
         }
+        if found.isEmpty, let named = namedClock(in: folded) { found.append(named) }
         return found
+    }
+
+    private static func namedClock(in folded: String) -> (hour: Int, minute: Int)? {
+        if folded.contains("medianoche") { return (0, 0) }
+        if folded.contains("mediodia") { return (12, 0) }
+        return nil
     }
 
     private static func date(at clock: (hour: Int, minute: Int), in folded: String, now: Date, calendar: Calendar) -> Date? {
@@ -326,10 +332,15 @@ enum Agenda {
         "hora", "horas", "una", "un", "de", "la", "el", "los", "manana", "hoy", "pasado", "lunes", "martes",
         "miercoles", "jueves", "viernes", "sabado", "domingo", "tarde", "noche", "media", "para", "que",
         "me", "mi", "por", "favor", "vesper", "urgente", "urgencia", "prioritario", "prioridad",
-        "aviso", "avisame", "avisa", "alerta", "alertame", "notificacion", "notificame", "sin"
+        "aviso", "avisame", "avisa", "alerta", "alertame", "notificacion", "notificame", "sin",
+        "diga", "decir", "nombre", "titulo", "titulado", "titulada", "llamado", "llamada",
+        "caracter", "mediodia", "medianoche", "horario", "vos", "con"
     ])
 
-    private static func title(from words: [String], kind: AgendaKind) -> String {
+    /// El nombre es lo que va entre comillas. Si no hay, lo que sigue a «que diga» o «con el nombre».
+    private static func title(from words: [String], kind: AgendaKind, raw: String) -> String {
+        if let exact = quoted(in: raw) { return exact }
+        if let introduced = introduced(in: raw) { return introduced }
         var kept: [String] = []
         var skippingTime = false
         for word in words {
@@ -346,6 +357,38 @@ enum Agenda {
         if kind == .alarm { return "Alarma" }
         if kind == .event, words.contains("reunion") { return "Reunión" }
         return ""
+    }
+
+    private static func quoted(in raw: String) -> String? {
+        let patterns = [
+            "«([^»]{1,80})»",
+            "\"([^\"]{1,80})\"",
+            "“([^”]{1,80})”",
+            "‘([^’]{1,80})’"
+        ]
+        for pattern in patterns {
+            guard let hit = firstMatch(pattern, in: raw) else { continue }
+            let title = hit.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty { return title }
+        }
+        return nil
+    }
+
+    private static func introduced(in raw: String) -> String? {
+        let folded = fold(raw)
+        guard folded.count == raw.count else { return nil }
+        let markers = ["que diga", "con el nombre de", "con el titulo de", "con el nombre", "con el titulo", "con nombre", "con titulo", "titulado", "titulada", "llamado", "llamada"]
+        guard let marker = markers.first(where: { folded.contains($0) }), let range = folded.range(of: marker) else { return nil }
+        let offset = folded.distance(from: folded.startIndex, to: range.upperBound)
+        guard let start = raw.index(raw.startIndex, offsetBy: offset, limitedBy: raw.endIndex) else { return nil }
+        var rest = raw[start...].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        let restFold = fold(rest)
+        if restFold.count == rest.count, let cut = restFold.range(of: " a las ") ?? restFold.range(of: " al mediodia") ?? restFold.range(of: " a la medianoche") {
+            let end = rest.index(rest.startIndex, offsetBy: restFold.distance(from: restFold.startIndex, to: cut.lowerBound))
+            rest = rest[..<end].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        }
+        guard !rest.isEmpty, rest.count <= 80 else { return nil }
+        return rest
     }
 
     private static func firstMatch(_ pattern: String, in text: String) -> String? {
