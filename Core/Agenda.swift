@@ -63,7 +63,7 @@ enum Agenda {
         let folded = fold(raw)
         let words = tokens(folded)
         guard !words.isEmpty, words.count <= 60 else { return .none }
-        guard let kind = kind(in: words) else { return .none }
+        guard let kind = kind(in: words, folded: folded) else { return .none }
         guard asks(words) else { return .none }
 
         var calendar = Calendar(identifier: .gregorian)
@@ -235,14 +235,23 @@ enum Agenda {
         return false
     }
 
-    private static func kind(in words: [String]) -> AgendaKind? {
+    private static func kind(in words: [String], folded: String) -> AgendaKind? {
         let reminder = words.contains { ["recordame", "recordatorio", "recorda", "acordame"].contains($0) }
         let alarm = words.contains { ["alarma", "despertame", "desperta"].contains($0) }
         let event = words.contains { ["calendario", "agendame", "reunion", "evento", "turno"].contains($0) }
         if reminder { return .reminder }
         if alarm { return .alarm }
         if event { return .event }
+        if movesByName(words, folded: folded) { return .event }
         return nil
+    }
+
+    /// «Cambia el horario de Ir de compras para las 12» no dice «turno» ni «reunión».
+    /// Igual es un evento, si el pedido empieza por el verbo y nombra un horario.
+    private static func movesByName(_ words: [String], folded: String) -> Bool {
+        guard let first = words.first, shiftWords.contains(first) else { return false }
+        if words.contains(where: { ["horario", "hora", "reunion", "turno", "evento", "calendario"].contains($0) }) { return true }
+        return clock(in: folded) != nil || namedClock(in: folded) != nil
     }
 
     private static let shiftWords: Set<String> = [

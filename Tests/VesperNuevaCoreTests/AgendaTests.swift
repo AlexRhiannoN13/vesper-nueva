@@ -68,6 +68,18 @@ final class AgendaTests: XCTestCase {
         XCTAssertTrue(note.contains("duración quedó igual"))
     }
 
+    func testChangeByTitleWithoutSayingEvent() {
+        let reading = Agenda.parse("Cambia el horario de el Ir de compras para las 12 del mediodía", now: now, timeZone: zone)
+        guard case .ready(let draft) = reading else { return XCTFail("\(reading)") }
+        XCTAssertEqual(draft.kind, .event)
+        XCTAssertTrue(draft.editing)
+        XCTAssertEqual(draft.title, "Ir de compras")
+        XCTAssertNil(draft.shiftFrom)
+        XCTAssertFalse(draft.pinDay)
+        XCTAssertEqual(Agenda.hourMinute(draft.when!, timeZone: zone), "12:00")
+        XCTAssertEqual(Agenda.parse("me pasa que a las 8 salgo", now: now, timeZone: zone), .none)
+    }
+
     func testCreateRangeIsStartAndEnd() {
         let reading = Agenda.parse("agendame una reunión mañana de las 15 a las 16", now: now, timeZone: zone)
         guard case .ready(let draft) = reading else { return XCTFail("\(reading)") }

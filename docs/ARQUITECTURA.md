@@ -34,6 +34,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 13. **0.10.3.** El nombre es el texto entre comillas, o lo que sigue a «que diga» / «con el nombre». «Al mediodía» es las 12.
 14. **0.10.4.** El nombre también se entiende sin comillas («que se llame», «ir de compras»). Las horas se pueden decir con palabras.
 15. **0.10.5.** La confirmación de la agenda no la escribe el modelo. La app deja en la charla «Listo…» o «No quedó…» después de ejecutar. Crear, mover y la alerta no cambiaron.
+16. **0.10.6.** «Cambia el horario de Ir de compras para las 12» mueve ese evento por el nombre, aunque no diga «turno». La duración se conserva. Si la frase no es un pedido de agenda, el modelo no puede decir «Listo».
 11. Pendiente: memoria.
 
 ## Motor
