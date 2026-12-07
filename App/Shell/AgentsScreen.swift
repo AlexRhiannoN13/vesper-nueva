@@ -67,7 +67,7 @@ struct AgentsScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button { runImageProbe() } label: { Label("Probar el lector", systemImage: "checkmark") }
-                .buttonStyle(VKButtonStyle())
+                .buttonStyle(VKButtonStyle(primary: true))
             if !imageProbe.isEmpty {
                 Text(imageProbe)
                     .font(.footnote)

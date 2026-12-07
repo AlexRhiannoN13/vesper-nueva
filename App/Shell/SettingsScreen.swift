@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.8. Inicio: Imágenes, Agentes y Ajustes. Una imagen se pide en el chat con el motor que ya elegiste.")
+                Text("VESPER Nueva 0.10.9. Un pedido largo de imagen («Generá una imagen de…») lo toma la app, no el modelo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

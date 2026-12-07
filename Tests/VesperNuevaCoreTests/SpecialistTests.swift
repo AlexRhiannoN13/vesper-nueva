@@ -31,6 +31,10 @@ final class SpecialistTests: XCTestCase {
         XCTAssertEqual(ImageAsk.extract("Dibujame un faro al atardecer"), "un faro al atardecer")
         XCTAssertNil(ImageAsk.extract("creame un recordatorio de comprar leche"))
         XCTAssertNil(ImageAsk.extract("poneme una alarma a las 8"))
+        let long = "Generá una imagen de una estación espacial futurista orbitando un planeta gigantesco, con una ciudad iluminada visible sobre la superficie. Quiero un estilo de ciencia ficción hiperrealista, calidad cinematográfica, iluminación volumétrica, reflejos metálicos, detalles arquitectónicos extremadamente definidos y una atmósfera épica. La estación debe ocupar el primer plano, el planeta debe dominar el fondo y tiene que haber pequeñas naves espaciales alrededor para dar sensación de escala. Paleta de colores azul profundo, violeta y luces cálidas. Calidad visual de película de alto presupuesto, composición profesional, resolución máxima disponible. No agregues texto, letras, logotipos ni marcas de agua."
+        let taken = ImageAsk.extract(long)
+        XCTAssertTrue(taken?.hasPrefix("una estación espacial") == true)
+        XCTAssertTrue((taken?.count ?? 0) > 200)
     }
 
     func testOldBoardKeepsAgendaWhenImagesArrive() {
