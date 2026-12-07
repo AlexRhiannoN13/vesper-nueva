@@ -97,7 +97,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.9.5, paso 9. En Configuración se ven y se piden el micrófono y el reconocimiento de voz. En interrumpir, su propia voz no la corta. El dictado del campo no manda solo.")
+                Text("VESPER Nueva 0.9.6, paso 9. Si la interrumpís, se manda lo que dijiste vos, no lo de ella. «Chao chao» espera 3 segundos y corta. El dictado del campo no manda solo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

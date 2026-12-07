@@ -10,6 +10,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     var onSend: ((String) -> Void)?
     var onHalt: (() -> Void)?
+    var onEnded: (() -> Void)?
 
     private let synth = AVSpeechSynthesizer()
     private var utterance: AVSpeechUtterance?
@@ -24,8 +25,12 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private var gotText = false
     private var silence: DispatchWorkItem?
     private var barge: DispatchWorkItem?
+    private var goodbye: DispatchWorkItem?
     private var latestHeard = ""
+    private var latestYours = ""
     private var draftChangedAt = Date()
+    /// Después de cortarla, el reconocimiento todavía trae lo que ella dijo.
+    private var dropEcho = false
     /// Ya se está abriendo el micrófono: el que espera, habla cuando esté listo.
     private var earStarting = false
     private var earWaiters: [() -> Void] = []
@@ -43,6 +48,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         message = nil
         snapshot = .opened
         level = 0
+        dropEcho = false
+        cancelGoodbye()
         startRecognizer(alongsideSpeech: false)
     }
 
@@ -58,6 +65,10 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         generation += 1
         earStarting = false
         earWaiters.removeAll()
+        goodbye?.cancel()
+        goodbye = nil
+        dropEcho = false
+        onEnded = nil
         let halt = onHalt
         onSend = nil
         onHalt = nil
@@ -230,12 +241,24 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         let phase = snapshot.phase
         if phase == .speaking || phase == .thinking {
             guard snapshot.mode == .interrupt else { return }
-            if !text.isEmpty { latestHeard = text }
-            let cuts = EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken)
+            if !text.isEmpty {
+                latestHeard = text
+                latestYours = EchoGuard.onlyYours(heard: text, spoken: snapshot.spoken)
+            }
+            let yours = latestYours.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cuts = !yours.isEmpty && EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken)
             if final && cuts {
                 barge?.cancel(); barge = nil
-                reduce(.voiceDuringReply(text))
-                reduce(.utteranceEnded(text))
+                if Farewell.matches(yours) {
+                    dropEcho = false
+                    reduce(.voiceDuringReply(yours))
+                    reduce(.partial(yours))
+                    armGoodbye()
+                    return
+                }
+                dropEcho = true
+                reduce(.voiceDuringReply(yours))
+                commitTurn(yours)
                 return
             }
             if cuts {
@@ -246,21 +269,56 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
             return
         }
-        if !text.isEmpty {
+        let incoming = dropEcho ? EchoGuard.onlyYours(heard: text, spoken: snapshot.spoken) : text
+        if !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             gotText = true
-            let changed = text != snapshot.draft
+            let changed = incoming != snapshot.draft
             if changed { draftChangedAt = Date() }
-            reduce(.partial(text))
+            reduce(.partial(incoming))
+            if !Farewell.matches(incoming) { cancelGoodbye() }
             if changed || silence == nil { armSilence() }
         }
         if final || (failed && gotText) {
-            silence?.cancel()
-            let said = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? snapshot.draft : text
-            reduce(.utteranceEnded(said))
+            commitTurn(incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? snapshot.draft : incoming)
         } else if failed {
-            silence?.cancel()
-            reduce(.utteranceEnded(snapshot.draft))
+            commitTurn(snapshot.draft)
         }
+    }
+
+    private func commitTurn(_ raw: String) {
+        let base = dropEcho ? EchoGuard.onlyYours(heard: raw, spoken: snapshot.spoken) : raw
+        let said = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        silence?.cancel()
+        if said.isEmpty {
+            reduce(.utteranceEnded(""))
+            return
+        }
+        if Farewell.matches(said) {
+            dropEcho = false
+            reduce(.partial(said))
+            armGoodbye()
+            return
+        }
+        cancelGoodbye()
+        dropEcho = false
+        reduce(.utteranceEnded(said))
+    }
+
+    private func armGoodbye() {
+        goodbye?.cancel()
+        message = "Corto en un momento."
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.alive else { return }
+            self.onEnded?()
+        }
+        goodbye = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Farewell.pause, execute: work)
+    }
+
+    private func cancelGoodbye() {
+        goodbye?.cancel()
+        goodbye = nil
+        if message == "Corto en un momento." { message = nil }
     }
 
     /// Si deja de hablar, el texto que ya se ve es el turno. No hace falta tocar nada.
@@ -273,7 +331,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             let said = self.snapshot.draft.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !said.isEmpty else { return }
             self.silence = nil
-            self.reduce(.utteranceEnded(said))
+            self.commitTurn(self.snapshot.draft)
         }
         silence = work
         DispatchQueue.main.asyncAfter(deadline: .now() + TurnEnd.silence, execute: work)
@@ -286,8 +344,11 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             guard let self, self.alive, self.snapshot.mode == .interrupt else { return }
             guard self.snapshot.phase == .speaking || self.snapshot.phase == .thinking else { return }
             guard EchoGuard.shouldInterrupt(heard: self.latestHeard, spoken: self.snapshot.spoken) else { return }
+            let yours = self.latestYours.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !yours.isEmpty else { return }
             self.barge = nil
-            self.reduce(.voiceDuringReply(self.latestHeard))
+            self.dropEcho = true
+            self.reduce(.voiceDuringReply(yours))
         }
         barge = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)

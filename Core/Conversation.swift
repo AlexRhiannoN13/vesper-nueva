@@ -143,6 +143,64 @@ enum EchoGuard {
         return novel.contains { $0.count >= 3 }
     }
 
+    /// Saca el tramo de ella al principio o al final. Lo que dijiste vos queda.
+    static func onlyYours(heard: String, spoken: String) -> String {
+        let heardWords = words(heard)
+        guard !heardWords.isEmpty else { return "" }
+        let spokenWords = words(spoken)
+        guard !spokenWords.isEmpty else { return heard.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let prefix = leadingEcho(heardWords, spokenWords)
+        let dropHead = prefix >= 3 ? prefix : 0
+        let rest = Array(heardWords.dropFirst(dropHead))
+        let suffix = trailingEcho(rest, spokenWords)
+        let dropTail = suffix >= 3 ? suffix : 0
+        let kept = rest.dropLast(dropTail)
+        guard !kept.isEmpty else { return "" }
+        return kept.joined(separator: " ")
+    }
+
+    static func tokens(_ text: String) -> [String] { words(text) }
+
+    private static func leadingEcho(_ heard: [String], _ spoken: [String]) -> Int {
+        var best = 0
+        guard !spoken.isEmpty else { return 0 }
+        for start in 0..<spoken.count {
+            var count = 0
+            while count < heard.count, start + count < spoken.count, isEchoWord(heard[count], spoken[start + count]) {
+                count += 1
+            }
+            if count > best { best = count }
+        }
+        return best
+    }
+
+    private static func trailingEcho(_ heard: [String], _ spoken: [String]) -> Int {
+        guard heard.count > 1, !spoken.isEmpty else { return 0 }
+        var best = 0
+        for length in 1..<heard.count {
+            let tail = Array(heard.suffix(length))
+            if span(tail, isIn: spoken) { best = length }
+        }
+        return best
+    }
+
+    private static func span(_ needle: [String], isIn spoken: [String]) -> Bool {
+        guard !needle.isEmpty, needle.count <= spoken.count else { return false }
+        for start in 0...(spoken.count - needle.count) {
+            var matches = true
+            for index in 0..<needle.count where !isEchoWord(needle[index], spoken[start + index]) {
+                matches = false
+                break
+            }
+            if matches { return true }
+        }
+        return false
+    }
+
+    private static func isEchoWord(_ word: String, _ other: String) -> Bool {
+        isEchoWord(word, in: [other])
+    }
+
     private static func words(_ text: String) -> [String] {
         fold(text).split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !$0.isEmpty }
     }
@@ -174,5 +232,18 @@ enum EchoGuard {
     private static func fold(_ text: String) -> String {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// «Chao chao» cierra la conversación sola, después de una pausa.
+enum Farewell {
+    static let pause: TimeInterval = 3
+
+    static func matches(_ text: String) -> Bool {
+        let parts = EchoGuard.tokens(text)
+        guard !parts.isEmpty, parts.count <= 4 else { return false }
+        return parts.allSatisfy { token in
+            token == "adios" || token == "bye" || token.range(of: #"^(chao|chau)+$"#, options: .regularExpression) != nil
+        }
     }
 }

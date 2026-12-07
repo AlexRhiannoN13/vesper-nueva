@@ -81,6 +81,10 @@ struct ConversationScreen: View {
             app.stop()
             app.speech.stop()
         }
+        session.onEnded = {
+            session.hangUp()
+            dismiss()
+        }
         session.begin(voiceID: app.voice.readVoiceID, rate: app.voice.rate)
     }
 
