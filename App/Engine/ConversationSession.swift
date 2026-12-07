@@ -104,7 +104,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
                             self.fail("Para conversar, permití el micrófono para VESPER en Ajustes › VESPER.")
                             return
                         }
-                        self.openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: true)
+                        self.openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: alongsideSpeech)
                     }
                 }
             }
@@ -135,9 +135,12 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             request.requiresOnDeviceRecognition = true
             request.addsPunctuation = true
             let input = engine.inputNode
-            if voiceProcessing { try? input.setVoiceProcessingEnabled(true) }
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
+            engine.prepare()
+            guard let format = Self.inputFormat(input, voiceProcessing: voiceProcessing) else {
+                if voiceProcessing {
+                    openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: false)
+                    return
+                }
                 fail("No se pudo abrir el micrófono.")
                 return
             }
@@ -175,6 +178,21 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
             fail("No se pudo empezar a escuchar. Probá de nuevo.")
         }
+    }
+
+    /// El formato del micrófono. La cancelación de eco a veces lo deja en cero: en ese caso se escucha igual, como el dictado.
+    private static func inputFormat(_ input: AVAudioInputNode, voiceProcessing: Bool) -> AVAudioFormat? {
+        func usable(_ format: AVAudioFormat) -> AVAudioFormat? {
+            format.sampleRate > 0 && format.channelCount > 0 ? format : nil
+        }
+        let plain = usable(input.outputFormat(forBus: 0)) ?? usable(input.inputFormat(forBus: 0))
+        guard voiceProcessing else { return plain }
+        try? input.setVoiceProcessingEnabled(true)
+        if let processed = usable(input.outputFormat(forBus: 0)) ?? usable(input.inputFormat(forBus: 0)) {
+            return processed
+        }
+        try? input.setVoiceProcessingEnabled(false)
+        return plain ?? usable(input.outputFormat(forBus: 0)) ?? usable(input.inputFormat(forBus: 0))
     }
 
     private func take(text: String, final: Bool, failed: Bool) {

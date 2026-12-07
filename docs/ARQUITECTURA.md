@@ -27,7 +27,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 6. **0.6.0.** Solapa Imágenes: FLUX.2 klein con la clave de Cloudflare en el Llavero, o Image Playground. La configuración queda guardada.
 7. **0.7.1.** Varias fotos en el mismo mensaje, si el modelo tiene mmproj, y un PDF o TXT.
 8. **0.8.1, paso 8.** El límite de fotos se cuenta con el mmproj antes de mandar, con la marca real del proyector, junto con el sistema, la charla y el texto. Si no entran, no se guarda el mensaje. La charla se acomoda al lugar que queda después de las fotos. Varios PDF y TXT, con el corte exacto. Formato de resumen medido por la app. Al copiar, [Foto 1] y [Archivo: nombre].
-9. **0.9.0, paso 9.** Conversación. Con el campo vacío el botón abre una pantalla con una animación que sigue el micrófono o las palabras. Arranca en turnos: ella termina y recién ahí escucha. Interrumpir: si le hablás mientras responde, frena y toma lo que dijiste. Cambiar de modo no borra el texto en curso ni la charla. El dictado del campo sigue sin mandar solo. Todo en el iPhone, con la voz de leer.
+9. **0.9.1, paso 9.** Conversación. Con el campo vacío el botón abre una pantalla con una animación que sigue el micrófono o las palabras. El micrófono arranca como el dictado: si la cancelación de eco deja el formato en cero, se escucha igual. Arranca en turnos: ella termina y recién ahí escucha. Interrumpir: si le hablás mientras responde, frena y toma lo que dijiste. Cambiar de modo no borra el texto en curso ni la charla. El dictado del campo sigue sin mandar solo. Todo en el iPhone, con la voz de leer.
 10. Pendiente, una por build: alarmas, memoria.
 
 ## Motor

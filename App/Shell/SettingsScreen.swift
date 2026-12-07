@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.9.0, paso 9. El botón de conversación abre su pantalla: turnos o interrumpir. El dictado del campo no manda solo. PDF, TXT y fotos siguen en el +.")
+                Text("VESPER Nueva 0.9.1, paso 9. El botón de conversación abre su pantalla: turnos o interrumpir. El micrófono es el mismo del dictado. El dictado del campo no manda solo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
