@@ -6,8 +6,8 @@
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>19</string>
-  <key>CFBundleShortVersionString</key><string>0.9.8</string>
+  <key>CFBundleVersion</key><string>20</string>
+  <key>CFBundleShortVersionString</key><string>0.10.0</string>
   <key>CFBundleDevelopmentRegion</key><string>es</string>
   <key>CFBundleIcons</key>
   <dict>
@@ -24,5 +24,7 @@
   <key>NSMicrophoneUsageDescription</key><string>VESPER usa el micrófono para dictar en el campo y para la conversación. El audio se procesa en el iPhone y no se manda a ningún servidor.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>VESPER transcribe tu voz cuando dictás o conversás. Lo hace solo en el iPhone, sin internet. Si no está el dictado en español, no transcribe.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>VESPER guarda en Fotos solo la imagen que vos elegís guardar. No lee el resto del carrete.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>VESPER crea en el Calendario solo el evento que le pedís. No lee el resto ni lo manda a ningún servidor.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>VESPER guarda en Recordatorios solo lo que le pedís. No lee el resto ni lo manda a ningún servidor.</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

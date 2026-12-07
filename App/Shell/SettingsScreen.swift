@@ -14,6 +14,9 @@ struct SettingsScreen: View {
     @State private var installed: [VoiceInfo] = []
     @State private var micPermit: AudioPermitState = .notAsked
     @State private var speechPermit: AudioPermitState = .notAsked
+    @State private var notePermit: AgendaPermit = .notAsked
+    @State private var calendarPermit: AgendaPermit = .notAsked
+    @State private var reminderPermit: AgendaPermit = .notAsked
 
     var body: some View {
         VKScreen(title: "Configuración", purpose: Feature.settings.subtitle, symbol: Feature.settings.symbol,
@@ -28,6 +31,7 @@ struct SettingsScreen: View {
             appearanceCard
             voiceCard
             audioPermitCard
+            agendaCard
 
             VKCard(title: "Contexto: \(app.settings.contextSize) tokens", symbol: "text.alignleft",
                    caption: "Cuánta charla ve el modelo. Más contexto usa más memoria. 8192 deja ver charlas más largas y da lugar para pensar; si el iPhone se queda sin memoria, volvé a 4096.") {
@@ -97,7 +101,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.9.8, paso 9. Se corta solo si los dos se despidieron, 3 segundos después de que ella termina de hablar. Si hablás en ese rato, sigue. El dictado del campo no manda solo.")
+                Text("VESPER Nueva 0.10.0. Alarma, calendario y recordatorios los pone la app. La flecha chica de arriba a la izquierda aparece al bajar, para volver sin subir.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -279,6 +283,50 @@ struct SettingsScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             refreshAudioPermits()
         }
+    }
+
+    private var agendaCard: some View {
+        let states = [notePermit, calendarPermit, reminderPermit]
+        return VKCard(title: "Agenda", symbol: "calendar", accent: VK.venus,
+                      caption: "Alarma (aviso del iPhone, no la del Reloj), Calendario y Recordatorios. Solo lo que le pedís en la charla. Nada sale del iPhone.") {
+            agendaRow("Avisos", notePermit)
+            agendaRow("Calendario", calendarPermit)
+            agendaRow("Recordatorios", reminderPermit)
+            if states.contains(.notAsked) {
+                Button {
+                    Task {
+                        await AgendaRunner.ask()
+                        await refreshAgenda()
+                    }
+                } label: { Label("Permitir", systemImage: "checkmark") }
+                    .buttonStyle(VKButtonStyle(primary: true))
+            }
+            if states.contains(.blocked) {
+                Button { openAppSettings() } label: { Label("Abrir Ajustes de VESPER", systemImage: "gear") }
+                    .buttonStyle(VKButtonStyle())
+            }
+        }
+        .task { await refreshAgenda() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await refreshAgenda() }
+        }
+    }
+
+    private func agendaRow(_ title: String, _ state: AgendaPermit) -> some View {
+        HStack {
+            Text(title).foregroundStyle(VK.text)
+            Spacer()
+            Text(state.label)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(state == .blocked ? VK.warn : (state == .allowed ? VK.venusText : VK.muted))
+        }
+    }
+
+    private func refreshAgenda() async {
+        let permits = await AgendaRunner.permits()
+        notePermit = permits.notifications
+        calendarPermit = permits.calendar
+        reminderPermit = permits.reminders
     }
 
     private func permitRow(_ permit: AudioPermit, _ state: AudioPermitState) -> some View {

@@ -302,6 +302,7 @@ struct VKScreen<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @Environment(\.dismiss) private var dismiss
     @State private var shown = false
+    @State private var backFloated = false
 
     var body: some View {
         ZStack {
@@ -316,13 +317,46 @@ struct VKScreen<Content: View>: View {
                 .padding(.bottom, VK.Space.xl)
                 .opacity(shown ? 1 : 0)
                 .offset(y: shown ? 0 : 14)
+                .background {
+                    GeometryReader { geo in
+                        Color.clear.preference(key: VKScrollMinY.self, value: geo.frame(in: .named("vkScreen")).minY)
+                    }
+                }
             }
+            .coordinateSpace(name: "vkScreen")
             .scrollIndicators(.hidden)
             .vkKeyboardDismiss()
+            .onPreferenceChange(VKScrollMinY.self) { y in
+                let away = y < -88
+                if away != backFloated {
+                    withAnimation(.easeOut(duration: 0.2)) { backFloated = away }
+                }
+            }
         }
         .vkStatusScrim()
+        .overlay(alignment: .topLeading) {
+            if backFloated {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(VK.text)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(VK.mine.opacity(0.94)))
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, VK.Space.m)
+                .padding(.top, 6)
+                .accessibilityLabel("Volver")
+                .transition(.opacity)
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) { shown = true } }
+    }
+
+    private struct VKScrollMinY: PreferenceKey {
+        static var defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
     private var hero: some View {

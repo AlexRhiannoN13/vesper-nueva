@@ -334,8 +334,24 @@ final class AppModel: ObservableObject {
         let shape = usableFiles.isEmpty ? nil : summaryShape
         let words = usableFiles.isEmpty ? nil : summaryWords
         if bitmaps.isEmpty {
-            commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: 0)
-            accepted()
+            let now = Date()
+            let zone = TimeZone.current
+            let reading = Agenda.parse(text, now: now, timeZone: zone)
+            if case .none = reading {
+                commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: 0)
+                accepted()
+                return
+            }
+            speech.stop()
+            dictation.cancel()
+            busy = true
+            Task {
+                let note = await AgendaRunner.perform(reading, timeZone: zone)
+                let clock = ClockLine.block(now: now, timeZone: zone) + "\n" + note
+                self.busy = false
+                self.commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: 0, clock: clock)
+                accepted()
+            }
             return
         }
         speech.stop()

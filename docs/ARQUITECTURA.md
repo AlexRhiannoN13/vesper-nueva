@@ -28,7 +28,8 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 7. **0.7.1.** Varias fotos en el mismo mensaje, si el modelo tiene mmproj, y un PDF o TXT.
 8. **0.8.1, paso 8.** El límite de fotos se cuenta con el mmproj antes de mandar, con la marca real del proyector, junto con el sistema, la charla y el texto. Si no entran, no se guarda el mensaje. La charla se acomoda al lugar que queda después de las fotos. Varios PDF y TXT, con el corte exacto. Formato de resumen medido por la app. Al copiar, [Foto 1] y [Archivo: nombre].
 9. **0.9.8, paso 9.** Conversación. No corta al oír «chau». Cierra solo si el último mensaje de quien habla es corto y es una despedida, y VESPER también se despidió (una marca ⟦c⟧ al final, que no se muestra ni se lee; si falta pero los dos se despidieron, igual vale). Recién cuando termina de decirlo abre el micrófono y espera 3 segundos. Si hay voz, sigue la misma charla. Si no, corta. «Le dije chau a mi vieja» no es una despedida. El dictado del campo sigue sin mandar solo. Todo en el iPhone.
-10. Pendiente, una por build: alarmas, memoria.
+10. **0.10.0, paso 10.** Agenda. Si el pedido es claro, la app pone la alarma (aviso del iPhone, no la del Reloj), el evento en Calendario o el recordatorio, y VESPER solo confirma el recibo. Si falta un dato, pregunta y no dice que ya lo hizo. En Configuración, al bajar, una flecha chica arriba a la izquierda vuelve sin tener que subir. Sin memoria todavía.
+11. Pendiente: memoria.
 
 ## Motor
 
