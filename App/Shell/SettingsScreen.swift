@@ -14,6 +14,7 @@ struct SettingsScreen: View {
     @State private var installed: [VoiceInfo] = []
     @State private var micPermit: AudioPermitState = .notAsked
     @State private var speechPermit: AudioPermitState = .notAsked
+    @State private var alarmPermit: AgendaPermit = .notAsked
     @State private var notePermit: AgendaPermit = .notAsked
     @State private var calendarPermit: AgendaPermit = .notAsked
     @State private var reminderPermit: AgendaPermit = .notAsked
@@ -101,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.0. Alarma, calendario y recordatorios los pone la app. La flecha chica de arriba a la izquierda aparece al bajar, para volver sin subir.")
+                Text("VESPER Nueva 0.10.1. La alarma suena aunque el iPhone esté en silencio. Calendario y recordatorios igual. La flecha chica de arriba a la izquierda aparece al bajar.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -286,9 +287,10 @@ struct SettingsScreen: View {
     }
 
     private var agendaCard: some View {
-        let states = [notePermit, calendarPermit, reminderPermit]
+        let states = [alarmPermit, notePermit, calendarPermit, reminderPermit]
         return VKCard(title: "Agenda", symbol: "calendar", accent: VK.venus,
-                      caption: "Alarma (aviso del iPhone, no la del Reloj), Calendario y Recordatorios. Solo lo que le pedís en la charla. Nada sale del iPhone.") {
+                      caption: "La alarma suena aunque el iPhone esté en silencio. Calendario y Recordatorios son los del iPhone. Solo lo que le pedís en la charla.") {
+            agendaRow("Alarma", alarmPermit)
             agendaRow("Avisos", notePermit)
             agendaRow("Calendario", calendarPermit)
             agendaRow("Recordatorios", reminderPermit)
@@ -324,6 +326,7 @@ struct SettingsScreen: View {
 
     private func refreshAgenda() async {
         let permits = await AgendaRunner.permits()
+        alarmPermit = permits.alarms
         notePermit = permits.notifications
         calendarPermit = permits.calendar
         reminderPermit = permits.reminders

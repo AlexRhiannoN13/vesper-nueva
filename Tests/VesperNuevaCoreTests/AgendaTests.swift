@@ -63,6 +63,10 @@ final class AgendaTests: XCTestCase {
         let draft = AgendaDraft(kind: .alarm, title: "Alarma", when: now, ends: nil)
         let note = Agenda.receipt(done: draft, timeZone: zone)
         XCTAssertTrue(note.hasPrefix("Pedido de agenda"))
-        XCTAssertTrue(note.contains("no la del Reloj"))
+        XCTAssertTrue(note.contains("no es la del Reloj"))
+        XCTAssertTrue(note.contains("silencio"))
+        let ringing = Agenda.receipt(done: draft, timeZone: zone, rings: true)
+        XCTAssertTrue(ringing.contains("suena aunque el iPhone esté en silencio"))
+        XCTAssertFalse(ringing.contains("app Reloj:"))
     }
 }

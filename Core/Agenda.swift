@@ -57,12 +57,16 @@ enum Agenda {
         }
     }
 
-    static func receipt(done draft: AgendaDraft, timeZone: TimeZone) -> String {
+    static func receipt(done draft: AgendaDraft, timeZone: TimeZone, rings: Bool = false) -> String {
         let when = draft.when.map { whenLine($0, timeZone: timeZone) }
         let line: String
         switch draft.kind {
         case .alarm:
-            line = "La app puso una alarma de VESPER (un aviso del iPhone, no la del Reloj) para el \(when ?? "momento pedido"): «\(draft.title)»."
+            if rings {
+                line = "La app puso una alarma que suena aunque el iPhone esté en silencio, para el \(when ?? "momento pedido"): «\(draft.title)». No queda en la app Reloj."
+            } else {
+                line = "La app puso solo un aviso de VESPER (no suena si el iPhone está en silencio, y no es la del Reloj) para el \(when ?? "momento pedido"): «\(draft.title)»."
+            }
         case .reminder:
             if let when {
                 line = "La app guardó un recordatorio: «\(draft.title)», para el \(when)."
