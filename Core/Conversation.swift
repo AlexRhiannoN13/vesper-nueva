@@ -126,12 +126,49 @@ enum TurnEnd {
 
 /// Una voz que ya está en lo que ella dice no es una interrupción: es el parlante.
 enum EchoGuard {
+    /// Si la frase es mayormente la de ella, no corta. Una corrección corta sí.
+    private static let corrections: Set<String> = ["no", "para", "basta", "espera", "corta", "callate", "che", "mal", "malo"]
+
     static func shouldInterrupt(heard: String, spoken: String) -> Bool {
-        let h = fold(heard)
-        if h.count < 2 { return false }
-        let s = fold(spoken)
-        if s.isEmpty { return true }
-        return !s.contains(h)
+        let heardWords = words(heard)
+        guard !heardWords.isEmpty else { return false }
+        let spokenWords = words(spoken)
+        if spokenWords.isEmpty { return heardWords.joined().count >= 2 }
+        let novel = heardWords.filter { !isEchoWord($0, in: spokenWords) }
+        if novel.isEmpty { return false }
+        if heardWords.count == 1 { return heardWords[0].count >= 2 }
+        if novel.contains(where: { corrections.contains($0) }) { return true }
+        let echoCount = heardWords.count - novel.count
+        if echoCount * 2 >= heardWords.count { return false }
+        return novel.contains { $0.count >= 3 }
+    }
+
+    private static func words(_ text: String) -> [String] {
+        fold(text).split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !$0.isEmpty }
+    }
+
+    private static func isEchoWord(_ word: String, in spoken: [String]) -> Bool {
+        if spoken.contains(word) { return true }
+        for other in spoken {
+            if word.count >= 4, other.count >= 4, edits(word, other) <= 1 { return true }
+            let short = min(word.count, other.count)
+            if short >= 4, other.hasPrefix(word) || word.hasPrefix(other) { return true }
+        }
+        return false
+    }
+
+    private static func edits(_ a: String, _ b: String) -> Int {
+        let left = Array(a), right = Array(b)
+        var previous = Array(0...right.count)
+        for (i, ca) in left.enumerated() {
+            var current = [i + 1]
+            for (j, cb) in right.enumerated() {
+                let cost = ca == cb ? 0 : 1
+                current.append(min(current[j] + 1, previous[j + 1] + 1, previous[j] + cost))
+            }
+            previous = current
+        }
+        return previous[right.count]
     }
 
     private static func fold(_ text: String) -> String {

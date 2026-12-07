@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.9.3, paso 9. En interrumpir también se escucha la voz, por el parlante. Turnos sigue igual. El dictado del campo no manda solo.")
+                Text("VESPER Nueva 0.9.4, paso 9. En interrumpir, su propia voz no la corta. Una frase distinta sí. El dictado del campo no manda solo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

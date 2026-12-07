@@ -53,8 +53,8 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           test -f "$app/$exe"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "com.redskystudios.vespernueva"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "0.9.3"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "14"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "0.9.4"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "15"
           /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Info.plist" > /dev/null
           /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$app/Info.plist" > /dev/null
           test -f "$app/AppIcon60x60@2x.png"
@@ -62,15 +62,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           cd "$RUNNER_TEMP/ipa"
-          /usr/bin/zip -qry "$GITHUB_WORKSPACE/VESPER_NUEVA_0_9_3_SIN_FIRMAR.ipa" Payload
-          /usr/bin/unzip -t "$GITHUB_WORKSPACE/VESPER_NUEVA_0_9_3_SIN_FIRMAR.ipa" > /dev/null
-          ls -l "$GITHUB_WORKSPACE/VESPER_NUEVA_0_9_3_SIN_FIRMAR.ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/VESPER_NUEVA_0_9_4_SIN_FIRMAR.ipa" Payload
+          /usr/bin/unzip -t "$GITHUB_WORKSPACE/VESPER_NUEVA_0_9_4_SIN_FIRMAR.ipa" > /dev/null
+          ls -l "$GITHUB_WORKSPACE/VESPER_NUEVA_0_9_4_SIN_FIRMAR.ipa"
       # actions/upload-artifact v4.6.2 fijado por SHA
       - name: Publicar IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VESPER-NUEVA-0.9.3-IPA
-          path: VESPER_NUEVA_0_9_3_SIN_FIRMAR.ipa
+          name: VESPER-NUEVA-0.9.4-IPA
+          path: VESPER_NUEVA_0_9_4_SIN_FIRMAR.ipa
           if-no-files-found: error
           retention-days: 7
       - name: Guardar log si falla

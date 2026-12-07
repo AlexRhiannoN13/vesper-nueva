@@ -113,9 +113,14 @@ final class ConversationTests: XCTestCase {
     }
 
     func testEchoOfHerOwnVoiceIsNotAnInterrupt() {
+        let hers = "Hola, Alex. ¿En qué te puedo ayudar?"
         XCTAssertFalse(EchoGuard.shouldInterrupt(heard: "cascadas", spoken: "El árbol tiene cascadas de agua."))
         XCTAssertFalse(EchoGuard.shouldInterrupt(heard: "a", spoken: "El árbol."))
+        XCTAssertFalse(EchoGuard.shouldInterrupt(heard: "hola alex en que te puedo ayudar", spoken: hers))
+        XCTAssertFalse(EchoGuard.shouldInterrupt(heard: "hola alex en que te puedo ayudar hoy", spoken: hers))
         XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "pará", spoken: "El árbol tiene cascadas."))
+        XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "no", spoken: hers))
         XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "no, la foto 1", spoken: "Me gusta más la foto 2."))
+        XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "contame otra cosa", spoken: hers))
     }
 }

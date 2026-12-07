@@ -23,6 +23,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private var rate = VoiceSettings.defaultRate
     private var gotText = false
     private var silence: DispatchWorkItem?
+    private var barge: DispatchWorkItem?
+    private var latestHeard = ""
     private var draftChangedAt = Date()
     /// Ya se está abriendo el micrófono: el que espera, habla cuando esté listo.
     private var earStarting = false
@@ -228,12 +230,20 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         let phase = snapshot.phase
         if phase == .speaking || phase == .thinking {
             guard snapshot.mode == .interrupt else { return }
-            guard EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken) else {
-                if final || failed { restartEar() }
+            if !text.isEmpty { latestHeard = text }
+            let cuts = EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken)
+            if final && cuts {
+                barge?.cancel(); barge = nil
+                reduce(.voiceDuringReply(text))
+                reduce(.utteranceEnded(text))
                 return
             }
-            reduce(.voiceDuringReply(text))
-            if final { reduce(.utteranceEnded(text)) }
+            if cuts {
+                armBarge()
+            } else {
+                barge?.cancel(); barge = nil
+                if final || failed { restartEar() }
+            }
             return
         }
         if !text.isEmpty {
@@ -269,6 +279,20 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         DispatchQueue.main.asyncAfter(deadline: .now() + TurnEnd.silence, execute: work)
     }
 
+    /// Un pedazo suelto de su propia voz no alcanza. Tiene que seguir siendo otra frase.
+    private func armBarge() {
+        guard barge == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.alive, self.snapshot.mode == .interrupt else { return }
+            guard self.snapshot.phase == .speaking || self.snapshot.phase == .thinking else { return }
+            guard EchoGuard.shouldInterrupt(heard: self.latestHeard, spoken: self.snapshot.spoken) else { return }
+            self.barge = nil
+            self.reduce(.voiceDuringReply(self.latestHeard))
+        }
+        barge = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
     private func restartEar() {
         stopRecognizer(deactivate: false)
         startRecognizer(alongsideSpeech: synth.isSpeaking)
@@ -277,6 +301,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private func stopRecognizer(deactivate: Bool) {
         silence?.cancel()
         silence = nil
+        barge?.cancel()
+        barge = nil
         generation += 1
         task?.cancel(); task = nil
         request?.endAudio(); request = nil
