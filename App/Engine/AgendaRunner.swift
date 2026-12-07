@@ -89,16 +89,17 @@ enum AgendaRunner {
 
     @available(iOS 26, *)
     private static func ring(_ draft: AgendaDraft, when: Date) async throws {
+        let stop = AlarmButton(text: "Parar", textColor: .white, systemImageName: "stop.fill")
         let alert = AlarmPresentation.Alert(
             title: LocalizedStringResource(stringLiteral: draft.title),
-            stopButton: .stopButton
+            stopButton: stop
         )
-        let attributes = AlarmAttributes(
+        let attributes = AlarmAttributes<VesperAlarmMeta>(
             presentation: AlarmPresentation(alert: alert),
             metadata: VesperAlarmMeta(title: draft.title),
             tintColor: .cyan
         )
-        let configuration = AlarmManager.AlarmConfiguration.alarm(
+        let configuration = AlarmManager.AlarmConfiguration<VesperAlarmMeta>.alarm(
             schedule: .fixed(when),
             attributes: attributes,
             sound: .default
