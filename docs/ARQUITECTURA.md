@@ -38,6 +38,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 17. **0.10.7.** Menú Agentes, una sola tarjeta: Agenda, el mismo lector de la 0.10.6. «Activo» solo después de un «Listo» real. Apagada, no recibe pedidos y la app dice que no puso nada. No consulta ni borra.
 18. **0.10.8.** En el inicio, Agentes queda al lado de Imágenes y Ajustes en la fila de abajo: Ajustes abre la misma Configuración. «Creame una imagen de…» usa el motor ya guardado (FLUX o Apple) y deja el archivo en el chat y en Imágenes. El modelo no la crea.
 19. **0.10.9.** Un pedido largo («Generá una imagen de…», más de ochenta palabras) también lo toma la app. El botón de probar Imágenes usa el mismo color que el de Agenda.
+20. **0.10.10.** La confirmación de una imagen es una línea, sin el prompt. En el chat, tocarla la abre y se puede guardar. «Guardar en Fotos» pasa a «Guardando…» y después «Guardada». El nombre del globo se cambia en Ajustes. La estrella de VESPER va adentro del globo, pegado a la izquierda.
 11. Pendiente: memoria.
 
 ## Motor

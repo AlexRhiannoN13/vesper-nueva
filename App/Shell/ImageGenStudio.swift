@@ -214,17 +214,42 @@ final class ImageStudioStore: ObservableObject {
         if last?.id == item.id { last = nil }
     }
 
+    @Published var savingPhotoID: String?
+    @Published var savedPhotoID: String?
+
     func saveToPhotos(_ item: GalleryItem) {
-        guard let data = data(item) else { status = "No encuentro el archivo de esa imagen."; return }
+        guard savingPhotoID == nil, let data = data(item) else {
+            if data(item) == nil { status = "No encuentro el archivo de esa imagen." }
+            return
+        }
+        savingPhotoID = item.id
+        savedPhotoID = nil
+        status = "Guardando en Fotos…"
+        Self.writeToPhotos(data) { result in
+            self.savingPhotoID = nil
+            switch result {
+            case .success:
+                self.savedPhotoID = item.id
+                self.status = "Guardada en Fotos."
+            case .failure(let message):
+                self.status = message
+            }
+        }
+    }
+
+    static func writeToPhotos(_ data: Data, done: @escaping @MainActor (Result<Void, String>) -> Void) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { auth in
             guard auth == .authorized || auth == .limited else {
-                Task { @MainActor in self.status = "Sin permiso para Fotos: activalo en Ajustes › VESPER › Fotos." }
+                Task { @MainActor in done(.failure("Sin permiso para Fotos: activalo en Ajustes › VESPER › Fotos.")) }
                 return
             }
             PHPhotoLibrary.shared().performChanges({
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
             }) { ok, error in
-                Task { @MainActor in self.status = ok ? "Guardada en Fotos." : "No se pudo guardar en Fotos: \(error?.localizedDescription ?? "error")" }
+                Task { @MainActor in
+                    if ok { done(.success(())) }
+                    else { done(.failure("No se pudo guardar en Fotos: \(error?.localizedDescription ?? "error")")) }
+                }
             }
         }
     }
@@ -318,12 +343,25 @@ struct ImageGenStudio: View {
 
     @ViewBuilder private func actions(_ item: GalleryItem) -> some View {
         HStack(spacing: VK.Space.s) {
-            Button { store.saveToPhotos(item) } label: { Label("Guardar en Fotos", systemImage: "square.and.arrow.down") }.buttonStyle(VKButtonStyle())
+            saveButton(item)
             if let data = store.data(item), let ui = UIImage(data: data) {
                 ShareLink(item: Image(uiImage: ui), preview: SharePreview("Imagen de VESPER", image: Image(uiImage: ui))) { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(VKButtonStyle())
             }
         }
+    }
+
+    private func saveButton(_ item: GalleryItem) -> some View {
+        let saving = store.savingPhotoID == item.id
+        let saved = store.savedPhotoID == item.id
+        return Button { store.saveToPhotos(item) } label: {
+            Label(saved ? "Guardada" : (saving ? "Guardando…" : "Guardar en Fotos"),
+                  systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
+        }
+        .buttonStyle(VKButtonStyle(primary: saved || saving))
+        .disabled(saving)
+        .animation(.easeInOut(duration: 0.2), value: saved)
+        .accessibilityLabel(saved ? "Guardada en Fotos" : "Guardar en Fotos")
     }
 
     private var historyCard: some View {

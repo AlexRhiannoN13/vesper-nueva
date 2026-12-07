@@ -30,7 +30,7 @@ struct ChatScreen: View {
     @State private var pickingFile = false
     @State private var pendingImages: [UIImage] = []
     @State private var pendingFiles: [OutgoingFile] = []
-    @State private var showConversation = false
+    @State private var openPhoto: String?
     @AppStorage("vesper.summary.shape") private var summaryShape = SummaryShape.paragraphs.rawValue
     @AppStorage("vesper.summary.maxWords") private var summaryMaxWords = 0
 
@@ -153,6 +153,11 @@ struct ChatScreen: View {
         }
         .fullScreenCover(isPresented: $showConversation) {
             ConversationScreen().environmentObject(app)
+        }
+        .fullScreenCover(isPresented: Binding(get: { openPhoto != nil }, set: { if !$0 { openPhoto = nil } })) {
+            if let name = openPhoto, let url = app.attachmentURL(name) {
+                ChatPhotoViewer(url: url) { openPhoto = nil }
+            }
         }
         .onAppear { app.chatAppeared() }
         .onDisappear {
@@ -352,8 +357,16 @@ struct ChatScreen: View {
             HStack(spacing: 6) {
                 ForEach(Array(photos.enumerated()), id: \.offset) { _, name in
                     if let url = app.attachmentURL(name), let image = UIImage(contentsOfFile: url.path) {
-                        Image(uiImage: image).resizable().scaledToFill().frame(width: 180, height: 180)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        Button {
+                            guard !choosing else { return }
+                            openPhoto = name
+                        } label: {
+                            Image(uiImage: image).resizable().scaledToFill().frame(width: 180, height: 180)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .allowsHitTesting(!choosing)
+                        .accessibilityLabel("Abrir la imagen")
                     }
                 }
             }
@@ -364,11 +377,10 @@ struct ChatScreen: View {
         HStack {
             Spacer(minLength: 56)
             VStack(alignment: .trailing, spacing: 4) {
-                Text("Vos")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(VK.sendText)
-                    .padding(.trailing, 6)
                 VStack(alignment: .trailing, spacing: 8) {
+                    Text(app.interface.chatName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(VK.sendText)
                     if let photos = m.photos, !photos.isEmpty { photoStrip(photos) }
                     if let files = m.files, !files.isEmpty {
                         VStack(alignment: .trailing, spacing: 2) {
@@ -399,13 +411,14 @@ struct ChatScreen: View {
     }
 
     private func assistantBubble(_ m: ChatMessage, text: String, streaming: Bool) -> some View {
-        HStack(alignment: .top, spacing: VK.Space.s) {
-            VenusMark(size: 22, working: streaming)
-                .padding(.top, 6)
+        HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("VESPER")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(VK.venusText)
+                HStack(spacing: 6) {
+                    VenusMark(size: 16, working: streaming)
+                    Text("VESPER")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(VK.venusText)
+                }
                 Text(text)
                     .foregroundStyle(VK.text)
                     .chatTextSelection(enabled: !choosing)
@@ -443,8 +456,9 @@ struct ChatScreen: View {
                 }
             }
             .padding(VK.Space.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 520, alignment: .leading)
             .vkSurface(accent: VK.venus, radius: 22)
+            Spacer(minLength: 28)
         }
     }
 
@@ -816,6 +830,48 @@ struct ChatScreen: View {
     private func follow(_ proxy: ScrollViewProxy) {
         guard ScrollFollow.shouldFollowTail(wasNearTail: stickToTail, choosingMessages: choosing) else { return }
         proxy.scrollTo("fin", anchor: .bottom)
+    }
+}
+
+/// Imagen del chat, a pantalla completa, con guardar en Fotos.
+struct ChatPhotoViewer: View {
+    var url: URL
+    var close: () -> Void
+    @State private var phase = ""
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image).resizable().scaledToFit().padding(.horizontal, 8)
+            }
+            VStack {
+                HStack {
+                    Button(action: close) { Image(systemName: "xmark") }
+                        .buttonStyle(VKButtonStyle())
+                        .accessibilityLabel("Cerrar")
+                    Spacer()
+                }
+                Spacer()
+                Button(action: save) {
+                    Label(phase.isEmpty ? "Guardar en Fotos" : phase, systemImage: phase == "Guardada" ? "checkmark.circle.fill" : "square.and.arrow.down")
+                }
+                .buttonStyle(VKButtonStyle(primary: phase == "Guardada" || phase == "Guardando…"))
+                .disabled(phase == "Guardando…")
+            }
+            .padding(VK.Space.m)
+        }
+    }
+
+    private func save() {
+        guard phase != "Guardando…", let data = try? Data(contentsOf: url) else { return }
+        phase = "Guardando…"
+        ImageStudioStore.writeToPhotos(data) { result in
+            switch result {
+            case .success: phase = "Guardada"
+            case .failure(let message): phase = message
+            }
+        }
     }
 }
 

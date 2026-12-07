@@ -130,5 +130,12 @@ final class AppearanceTests: XCTestCase {
         XCTAssertFalse(InterfacePrefs.load(d).modelRowOpen)
         InterfacePrefs(modelRowOpen: true).save(d)
         XCTAssertTrue(InterfacePrefs.load(d).modelRowOpen)
+        var named = InterfacePrefs()
+        named.userName = "  Alex  "
+        XCTAssertEqual(named.chatName, "Alex")
+        XCTAssertEqual(InterfacePrefs().chatName, "Vos")
+        named.save(d)
+        XCTAssertEqual(InterfacePrefs.load(d).chatName, "Alex")
+        XCTAssertTrue(InterfacePrefs.load(d).modelRowOpen)
     }
 }

@@ -170,10 +170,17 @@ struct AppearanceSettings: Codable, Equatable {
     }
 }
 
-/// Preferencias de la interfaz que se guardan (por ahora, la flechita de la cabecera del chat).
+/// Preferencias de la interfaz que se guardan (flechita del chat y el nombre del globo).
 struct InterfacePrefs: Codable, Equatable {
     /// `true` = la fila del modelo (nombre · Local · estado) está visible, como en el VESPER anterior.
     var modelRowOpen: Bool = true
+    /// Vacío muestra «Vos».
+    var userName: String = ""
+
+    var chatName: String {
+        let clean = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "Vos" : String(clean.prefix(24))
+    }
 
     static let key = "vesper.nueva.interface.v1"
 
@@ -184,5 +191,21 @@ struct InterfacePrefs: Codable, Equatable {
 
     func save(_ defaults: UserDefaults) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
+    }
+}
+
+extension InterfacePrefs {
+    private enum CodingKeys: String, CodingKey { case modelRowOpen, userName }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        modelRowOpen = try c.decodeIfPresent(Bool.self, forKey: .modelRowOpen) ?? true
+        userName = try c.decodeIfPresent(String.self, forKey: .userName) ?? ""
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(modelRowOpen, forKey: .modelRowOpen)
+        try c.encode(userName, forKey: .userName)
     }
 }

@@ -30,6 +30,17 @@ struct SettingsScreen: View {
             }
 
             appearanceCard
+            VKCard(title: "Tu nombre en el chat", symbol: "person",
+                   caption: "Va adentro de tu globo. Si lo dejás vacío, dice Vos.") {
+                TextField("Vos", text: Binding(
+                    get: { app.interface.userName },
+                    set: { app.interface.userName = String($0.prefix(24)) }
+                ))
+                .textInputAutocapitalization(.words)
+                .foregroundStyle(VK.text)
+                .padding(VK.Space.s)
+                .background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(VK.field))
+            }
             voiceCard
             audioPermitCard
             agendaCard
@@ -102,7 +113,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.9. Un pedido largo de imagen («Generá una imagen de…») lo toma la app, no el modelo.")
+                Text("VESPER Nueva 0.10.10. El globo dice tu nombre, la imagen del chat se abre y Guardar avisa.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

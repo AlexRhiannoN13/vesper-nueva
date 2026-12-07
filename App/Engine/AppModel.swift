@@ -354,8 +354,8 @@ final class AppModel: ObservableObject {
                 switch outcome {
                 case .success(let item):
                     let name = self.stage(item)
-                    var line = "Listo, imagen de «\(picture)». La hice con \(item.generator.label), \(item.width)×\(item.height)."
-                    line += name == nil ? " Quedó en Imágenes." : " Quedó en el chat y en Imágenes."
+                    let whereIt = name == nil ? "Quedó en Imágenes." : "Quedó en el chat y en Imágenes."
+                    let line = "Listo. La hice con \(item.generator.label), \(item.width)×\(item.height). \(whereIt)"
                     self.postTool(text: text, reply: line, photos: name.map { [$0] }, record: { self.board.noteImages($0) })
                 case .failure(let failure):
                     self.postTool(text: text, reply: "No quedó. \(failure.message).", photos: nil, record: { self.board.noteImages($0) })
