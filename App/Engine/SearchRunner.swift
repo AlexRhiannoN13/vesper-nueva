@@ -148,10 +148,16 @@ enum SearchRunner {
 
     private static func strip(_ html: String) -> String {
         let noTags = html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        return noTags.replacingOccurrences(of: """, with: "\"")
-            .replacingOccurrences(of: "&#039;", with: "'")
-            .replacingOccurrences(of: "&", with: "&")
-            .replacingOccurrences(of: "&nbsp;", with: " ")
+        let quote = "&" + "quot;"
+        let numbered = "&" + "#34;"
+        let apos = "&" + "#039;"
+        let amp = "&" + "amp;"
+        let nbsp = "&" + "nbsp;"
+        return noTags.replacingOccurrences(of: quote, with: "\"")
+            .replacingOccurrences(of: numbered, with: "\"")
+            .replacingOccurrences(of: apos, with: "'")
+            .replacingOccurrences(of: amp, with: "&")
+            .replacingOccurrences(of: nbsp, with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
