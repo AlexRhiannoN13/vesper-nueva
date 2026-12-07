@@ -12,35 +12,35 @@ final class AlarmNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-/// Ejecuta lo que Agenda leyó. El modelo no toca el Calendario ni las alarmas: solo recibe el recibo.
+/// Ejecuta lo que Agenda leyó. La frase corta la escribe la app; el modelo no la reescribe.
 enum AgendaRunner {
     static func perform(_ reading: AgendaReading, timeZone: TimeZone) async -> String {
         switch reading {
         case .none:
             return ""
-        case .incomplete(let kind, let missing):
-            return Agenda.receipt(incomplete: kind, missing: missing)
+        case .incomplete(_, let missing):
+            return Agenda.say(incomplete: missing)
         case .ready(let draft):
             do {
                 switch draft.kind {
                 case .alarm:
                     let rings = try await scheduleAlarm(draft)
-                    return Agenda.receipt(done: draft, timeZone: timeZone, rings: rings)
+                    return Agenda.say(done: draft, timeZone: timeZone, rings: rings)
                 case .reminder:
-                    let updated = try await saveReminder(draft, timeZone: timeZone)
-                    return Agenda.receipt(done: draft, timeZone: timeZone, updated: updated)
+                    _ = try await saveReminder(draft, timeZone: timeZone)
+                    return Agenda.say(done: draft, timeZone: timeZone)
                 case .event:
                     if draft.editing {
                         let moved = try await moveEvent(draft, timeZone: timeZone)
-                        return Agenda.receiptMoved(title: moved.title, start: moved.start, end: moved.end, timeZone: timeZone)
+                        return Agenda.sayMoved(title: moved.title, start: moved.start, end: moved.end, timeZone: timeZone)
                     }
                     try await saveEvent(draft)
-                    return Agenda.receipt(done: draft, timeZone: timeZone)
+                    return Agenda.say(done: draft, timeZone: timeZone)
                 }
             } catch let error as AgendaFailure {
-                return Agenda.receipt(failed: error.message)
+                return Agenda.say(failed: error.message)
             } catch {
-                return Agenda.receipt(failed: "no se pudo guardar")
+                return Agenda.say(failed: "no se pudo guardar")
             }
         }
     }

@@ -173,4 +173,30 @@ final class AgendaTests: XCTestCase {
         XCTAssertTrue(ringing.contains("suena aunque el iPhone esté en silencio"))
         XCTAssertFalse(ringing.contains("app Reloj:"))
     }
+
+    func testSpokenReplyDoesNotAskTheModel() {
+        let alarm = AgendaDraft(kind: .alarm, title: "Alarma", when: now, ends: nil)
+        let said = Agenda.say(done: alarm, timeZone: zone, rings: true)
+        XCTAssertTrue(said.hasPrefix("Listo, alarma"))
+        XCTAssertTrue(said.contains("15:00"))
+        XCTAssertTrue(said.contains("silencio"))
+        XCTAssertFalse(said.contains("no puedo"))
+        XCTAssertFalse(said.contains("Confirmá"))
+        XCTAssertFalse(said.contains("Pedido de agenda"))
+
+        let gift = AgendaDraft(kind: .reminder, title: "Comprar regalo de Mora", when: now, ends: nil, alert: true, urgent: true)
+        let reminder = Agenda.say(done: gift, timeZone: zone)
+        XCTAssertTrue(reminder.contains("«Comprar regalo de Mora»"))
+        XCTAssertTrue(reminder.contains("urgente"))
+        XCTAssertTrue(reminder.contains("alerta"))
+
+        let shop = AgendaDraft(kind: .event, title: "Ir de compras", when: now, ends: now.addingTimeInterval(3600))
+        let event = Agenda.say(done: shop, timeZone: zone)
+        XCTAssertTrue(event.contains("«Ir de compras»"))
+        XCTAssertTrue(event.contains("de 15:00 a 16:00"))
+
+        XCTAssertTrue(Agenda.say(failed: "el iPhone no dejó usar el Calendario").hasPrefix("No quedó."))
+        XCTAssertTrue(Agenda.say(incomplete: "falta la hora").hasPrefix("Todavía no."))
+        XCTAssertFalse(Agenda.say(failed: "no se pudo guardar").contains("Listo"))
+    }
 }

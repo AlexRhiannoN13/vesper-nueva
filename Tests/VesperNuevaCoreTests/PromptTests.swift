@@ -60,7 +60,8 @@ final class PromptTests: XCTestCase {
         let s = Persona.system
         XCTAssertTrue(s.contains("VESPER"))
         XCTAssertTrue(s.contains("rioplatense"))
-        XCTAssertTrue(s.contains("Pedido de agenda"))
+        XCTAssertTrue(s.contains("Listo"))
+        XCTAssertTrue(s.contains("No quedó"))
         XCTAssertTrue(s.contains("Nunca digas que hiciste algo que no hiciste"))
         XCTAssertFalse(s.contains("Todavía no tenés herramientas"))
         XCTAssertLessThan(s.count, 1200, "La persona tiene que ser corta")

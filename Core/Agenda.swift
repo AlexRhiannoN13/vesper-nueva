@@ -136,6 +136,59 @@ enum Agenda {
         return "Pedido de agenda (ya quedó hecho): \(line) Respondé una sola frase que empiece con «Quedó», con ese nombre y esa hora. No digas «no puedo» ni «la app se encarga»."
     }
 
+    /// Lo que se muestra y se lee. No pasa por el modelo: el modelo contradecía el resultado.
+    static func say(done draft: AgendaDraft, timeZone: TimeZone, rings: Bool = false) -> String {
+        switch draft.kind {
+        case .alarm:
+            let when = draft.when.map { whenLine($0, timeZone: timeZone) } ?? "la hora pedida"
+            if rings { return "Listo, alarma para el \(when). Suena aunque esté en silencio." }
+            return "Listo, aviso para el \(when). No suena si el iPhone está en silencio."
+        case .reminder:
+            var line = "Listo, recordatorio «\(draft.title)»"
+            if draft.urgent { line += ", urgente" }
+            if draft.alert, let when = draft.when {
+                line += ", con alerta el \(whenLine(when, timeZone: timeZone))."
+            } else {
+                line += ", sin alerta."
+                if draft.urgent { line += " No tiene alarma porque no dijiste la hora." }
+            }
+            return line
+        case .event:
+            let start = draft.when
+            let end = draft.ends
+            if let start, let end {
+                return "Listo, «\(draft.title)» el \(span(start, end, timeZone: timeZone))."
+            }
+            return "Listo, «\(draft.title)»."
+        }
+    }
+
+    static func sayMoved(title: String, start: Date, end: Date, timeZone: TimeZone) -> String {
+        "Listo, «\(title)» pasó al \(whenLine(start, timeZone: timeZone)) y termina a las \(hourMinute(end, timeZone: timeZone))."
+    }
+
+    static func say(incomplete missing: String) -> String {
+        let sentence = missing.prefix(1).uppercased() + missing.dropFirst()
+        return "Todavía no. \(sentence)."
+    }
+
+    static func say(failed reason: String) -> String {
+        "No quedó. \(reason)."
+    }
+
+    private static func span(_ start: Date, _ end: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let day = whenLine(start, timeZone: timeZone)
+        if calendar.isDate(start, inSameDayAs: end) {
+            let startClock = hourMinute(start, timeZone: timeZone)
+            let endClock = hourMinute(end, timeZone: timeZone)
+            let date = day.replacingOccurrences(of: ", \(startClock)", with: "")
+            return "\(date), de \(startClock) a \(endClock)"
+        }
+        return "\(day) a \(whenLine(end, timeZone: timeZone))"
+    }
+
     static func receiptMoved(title: String, start: Date, end: Date, timeZone: TimeZone) -> String {
         let line = "La app movió «\(title)» a \(whenLine(start, timeZone: timeZone)) y termina a las \(hourMinute(end, timeZone: timeZone)). La duración quedó igual."
         return "Pedido de agenda (ya quedó hecho): \(line) Respondé una sola frase que empiece con «Quedó», con ese nombre y esa hora. No digas «no puedo» ni «la app se encarga»."

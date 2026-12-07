@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.4. Si la agenda quedó hecha, ella dice «Quedó…» y no «no puedo». El nombre es lo que va entre comillas.")
+                Text("VESPER Nueva 0.10.5. Si la agenda quedó, responde «Listo» con el nombre y la hora. Si no, «No quedó». No pasa por el modelo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

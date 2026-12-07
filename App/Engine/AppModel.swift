@@ -345,12 +345,13 @@ final class AppModel: ObservableObject {
             speech.stop()
             dictation.cancel()
             busy = true
+            accepted()
             Task {
-                let note = await AgendaRunner.perform(reading, timeZone: zone)
-                let clock = ClockLine.block(now: now, timeZone: zone) + "\n" + note
+                let reply = await AgendaRunner.perform(reading, timeZone: zone)
+                self.archive.append(ChatMessage(role: .user, text: text))
+                self.archive.append(ChatMessage(role: .assistant, text: reply))
+                self.saveChats()
                 self.busy = false
-                self.commit(text: text, entry: entry, photos: photos, bitmaps: bitmaps, files: usableFiles, summaryShape: shape, summaryWords: words, reserveTokens: 0, clock: clock)
-                accepted()
             }
             return
         }

@@ -32,7 +32,8 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 11. **0.10.1.** La alarma suena de verdad (AlarmKit), aunque el iPhone esté en silencio y aunque VESPER esté abierta. Si el iPhone no deja esa alarma, queda un aviso y el recibo lo dice. Calendario y Recordatorios no cambian.
 12. **0.10.2.** Mover una reunión (de las 15 a las 16) desplaza el evento y conserva la duración: queda 16:00–17:00, no 15:00–16:00. Un recordatorio puede ir sin alerta, con alerta a la hora, o urgente; urgente sin hora no inventa una alarma. La flecha de Configuración usa el desplazamiento real del scroll.
 13. **0.10.3.** El nombre es el texto entre comillas, o lo que sigue a «que diga» / «con el nombre». «Al mediodía» es las 12.
-14. **0.10.4.** Si la agenda ya quedó hecha, VESPER tiene que decir «Quedó…» con ese nombre y esa hora. No dice «no puedo» ni «la app se encarga».
+14. **0.10.4.** El nombre también se entiende sin comillas («que se llame», «ir de compras»). Las horas se pueden decir con palabras.
+15. **0.10.5.** La confirmación de la agenda no la escribe el modelo. La app deja en la charla «Listo…» o «No quedó…» después de ejecutar. Crear, mover y la alerta no cambiaron.
 11. Pendiente: memoria.
 
 ## Motor
