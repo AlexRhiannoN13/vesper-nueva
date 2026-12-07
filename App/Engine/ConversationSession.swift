@@ -22,6 +22,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private var voiceID: String?
     private var rate = VoiceSettings.defaultRate
     private var gotText = false
+    private var silence: DispatchWorkItem?
+    private var draftChangedAt = Date()
 
     override init() {
         super.init()
@@ -207,9 +209,37 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             if final { reduce(.utteranceEnded(text)) }
             return
         }
-        if !text.isEmpty { gotText = true; reduce(.partial(text)) }
-        if final || (failed && gotText) { reduce(.utteranceEnded(text)) }
-        else if failed { reduce(.utteranceEnded("")) }
+        if !text.isEmpty {
+            gotText = true
+            let changed = text != snapshot.draft
+            if changed { draftChangedAt = Date() }
+            reduce(.partial(text))
+            if changed || silence == nil { armSilence() }
+        }
+        if final || (failed && gotText) {
+            silence?.cancel()
+            let said = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? snapshot.draft : text
+            reduce(.utteranceEnded(said))
+        } else if failed {
+            silence?.cancel()
+            reduce(.utteranceEnded(snapshot.draft))
+        }
+    }
+
+    /// Si deja de hablar, el texto que ya se ve es el turno. No hace falta tocar nada.
+    private func armSilence() {
+        silence?.cancel()
+        let changedAt = draftChangedAt
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.alive, self.draftChangedAt == changedAt else { return }
+            guard self.snapshot.phase == .listening else { return }
+            let said = self.snapshot.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !said.isEmpty else { return }
+            self.silence = nil
+            self.reduce(.utteranceEnded(said))
+        }
+        silence = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + TurnEnd.silence, execute: work)
     }
 
     private func restartEar() {
@@ -218,6 +248,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     }
 
     private func stopRecognizer(deactivate: Bool) {
+        silence?.cancel()
+        silence = nil
         generation += 1
         task?.cancel(); task = nil
         request?.endAudio(); request = nil

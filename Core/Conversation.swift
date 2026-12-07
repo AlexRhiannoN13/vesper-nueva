@@ -113,6 +113,17 @@ enum ConversationMachine {
     }
 }
 
+/// El reconocimiento no cierra solo. Si el texto ya no cambia, el turno se manda.
+enum TurnEnd {
+    static let silence: TimeInterval = 1.4
+
+    static func due(since lastChange: Date, now: Date, draft: String, listening: Bool) -> Bool {
+        guard listening else { return false }
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return now.timeIntervalSince(lastChange) >= silence
+    }
+}
+
 /// Una voz que ya está en lo que ella dice no es una interrupción: es el parlante.
 enum EchoGuard {
     static func shouldInterrupt(heard: String, spoken: String) -> Bool {

@@ -104,6 +104,14 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(effects, [.listen, .read("Te leo esto.")])
     }
 
+    func testSilenceAfterTheLastWordsSendsTheTurn() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        XCTAssertFalse(TurnEnd.due(since: start, now: start.addingTimeInterval(0.6), draft: "Hola, todo bien", listening: true))
+        XCTAssertTrue(TurnEnd.due(since: start, now: start.addingTimeInterval(1.5), draft: "Hola, todo bien", listening: true))
+        XCTAssertFalse(TurnEnd.due(since: start, now: start.addingTimeInterval(2), draft: "   ", listening: true))
+        XCTAssertFalse(TurnEnd.due(since: start, now: start.addingTimeInterval(2), draft: "Hola", listening: false))
+    }
+
     func testEchoOfHerOwnVoiceIsNotAnInterrupt() {
         XCTAssertFalse(EchoGuard.shouldInterrupt(heard: "cascadas", spoken: "El árbol tiene cascadas de agua."))
         XCTAssertFalse(EchoGuard.shouldInterrupt(heard: "a", spoken: "El árbol."))
