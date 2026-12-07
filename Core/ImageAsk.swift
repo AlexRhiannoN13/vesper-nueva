@@ -18,11 +18,23 @@ enum ImageAsk {
             let prompt = Self.tail(trimmed, folded: folded, after: range.upperBound)
             return prompt.count >= 2 ? prompt : nil
         }
-        if draws, let verb = ["dibujame", "dibuja", "pintame", "pinta"].first(where: { folded.contains($0 + " ") }), let range = folded.range(of: verb + " ") {
+        if draws, let verb = ["dibujame", "dibuja", "pintame", "pinta"].first(where: { words.contains($0) }), let range = folded.range(of: verb) {
             let prompt = Self.tail(trimmed, folded: folded, after: range.upperBound)
             return prompt.count >= 2 ? prompt : nil
         }
-        return nil
+        // «Crear una imagen cinematográfica de un refugio»: hay pedido, pero no dice «imagen de».
+        guard let verb = words.first(where: { verbs.contains($0) }), let range = folded.range(of: verb) else { return nil }
+        var prompt = Self.tail(trimmed, folded: folded, after: range.upperBound)
+        let foldedPrompt = SecretGuard.fold(prompt)
+        let bare = ["una imagen", "la imagen", "imagen", "una foto", "la foto", "foto", "un dibujo", "el dibujo", "dibujo"]
+        if bare.contains(foldedPrompt) { return nil }
+        let leads = ["una imagen ", "la imagen ", "imagen ", "una foto ", "la foto ", "foto ", "un dibujo ", "el dibujo ", "dibujo "]
+        if let lead = leads.first(where: { foldedPrompt.hasPrefix($0) }), let leadRange = foldedPrompt.range(of: lead) {
+            let rest = Self.tail(prompt, folded: foldedPrompt, after: leadRange.upperBound)
+            guard rest.count >= 8 else { return nil }
+            prompt = rest
+        }
+        return prompt.count >= 8 ? prompt : nil
     }
 
     private static func tail(_ original: String, folded: String, after end: String.Index) -> String {

@@ -113,7 +113,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.10. El globo dice tu nombre, la imagen del chat se abre y Guardar avisa.")
+                Text("VESPER Nueva 0.10.11. «Crear una imagen cinematográfica…» también la hace la app, no el modelo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

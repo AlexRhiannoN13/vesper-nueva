@@ -35,6 +35,9 @@ final class SpecialistTests: XCTestCase {
         let taken = ImageAsk.extract(long)
         XCTAssertTrue(taken?.hasPrefix("una estación espacial") == true)
         XCTAssertTrue((taken?.count ?? 0) > 200)
+        let styled = ImageAsk.extract("Crear una imagen cinematográfica hiperrealista de un refugio tecnológico futurista.")
+        XCTAssertEqual(styled, "cinematográfica hiperrealista de un refugio tecnológico futurista")
+        XCTAssertNil(ImageAsk.extract("Crear una imagen"))
     }
 
     func testOldBoardKeepsAgendaWhenImagesArrive() {
