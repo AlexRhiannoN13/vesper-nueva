@@ -30,7 +30,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private var latestYours = ""
     private var draftChangedAt = Date()
     /// Después de cortarla, el reconocimiento todavía trae lo que ella dijo.
-    private var dropEcho = false
+    private var carry = ""
     /// Ya se está abriendo el micrófono: el que espera, habla cuando esté listo.
     private var earStarting = false
     private var earWaiters: [() -> Void] = []
@@ -48,7 +48,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         message = nil
         snapshot = .opened
         level = 0
-        dropEcho = false
+        carry = ""
         cancelGoodbye()
         startRecognizer(alongsideSpeech: false)
     }
@@ -67,7 +67,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         earWaiters.removeAll()
         goodbye?.cancel()
         goodbye = nil
-        dropEcho = false
+        carry = ""
         onEnded = nil
         let halt = onHalt
         onSend = nil
@@ -88,6 +88,9 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         for effect in effects {
             switch effect {
             case .listen:
+                if snapshot.phase == .speaking, engine?.isRunning == true {
+                    stopRecognizer(deactivate: false)
+                }
                 startRecognizer(alongsideSpeech: synth.isSpeaking || snapshot.phase == .speaking)
             case .stopListening:
                 stopRecognizer(deactivate: !synth.isSpeaking && snapshot.phase != .speaking)
@@ -119,14 +122,14 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         let mine = generation
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
-                guard let self, self.alive, self.generation == mine else { self?.releaseEar(speak: true); return }
+                guard let self, self.alive, self.generation == mine else { return }
                 guard status == .authorized else {
                     self.fail("Para conversar, permití «Reconocimiento de voz» para VESPER en Ajustes › VESPER.")
                     return
                 }
                 AVAudioApplication.requestRecordPermission { granted in
                     DispatchQueue.main.async {
-                        guard self.alive, self.generation == mine else { self.releaseEar(speak: true); return }
+                        guard self.alive, self.generation == mine else { return }
                         guard granted else {
                             self.fail("Para conversar, permití el micrófono para VESPER en Ajustes › VESPER.")
                             return
@@ -238,6 +241,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     }
 
     private func take(text: String, final: Bool, failed: Bool) {
+        if goodbye != nil { return }
         let phase = snapshot.phase
         if phase == .speaking || phase == .thinking {
             guard snapshot.mode == .interrupt else { return }
@@ -246,21 +250,14 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
                 latestYours = EchoGuard.onlyYours(heard: text, spoken: snapshot.spoken)
             }
             let yours = latestYours.trimmingCharacters(in: .whitespacesAndNewlines)
-            let cuts = !yours.isEmpty && EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken)
-            if final && cuts {
+            if Farewell.matches(yours) || Farewell.matches(text) {
                 barge?.cancel(); barge = nil
-                if Farewell.matches(yours) {
-                    dropEcho = false
-                    reduce(.voiceDuringReply(yours))
-                    reduce(.partial(yours))
-                    armGoodbye()
-                    return
-                }
-                dropEcho = true
-                reduce(.voiceDuringReply(yours))
-                commitTurn(yours)
+                let bye = Farewell.matches(yours) && !yours.isEmpty ? yours : "chao"
+                reduce(.farewell(bye))
+                armGoodbye()
                 return
             }
+            let cuts = !yours.isEmpty && EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken)
             if cuts {
                 armBarge()
             } else {
@@ -269,43 +266,55 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
             return
         }
-        let incoming = dropEcho ? EchoGuard.onlyYours(heard: text, spoken: snapshot.spoken) : text
-        if !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let shown = joined(text)
+        if Farewell.matches(shown) || Farewell.matches(text) {
+            let bye = Farewell.matches(shown) ? shown : text
+            reduce(.farewell(bye))
+            armGoodbye()
+            return
+        }
+        if !shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             gotText = true
-            let changed = incoming != snapshot.draft
+            let changed = shown != snapshot.draft
             if changed { draftChangedAt = Date() }
-            reduce(.partial(incoming))
-            if !Farewell.matches(incoming) { cancelGoodbye() }
+            reduce(.partial(shown))
             if changed || silence == nil { armSilence() }
         }
         if final || (failed && gotText) {
-            commitTurn(incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? snapshot.draft : incoming)
+            commitTurn(shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? snapshot.draft : shown)
         } else if failed {
             commitTurn(snapshot.draft)
         }
     }
 
+    /// Lo que ya se escuchó al cortarla, más lo que entra con el micrófono limpio.
+    private func joined(_ text: String) -> String {
+        let extra = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !carry.isEmpty else { return text }
+        let yours = snapshot.spoken.isEmpty ? extra : EchoGuard.onlyYours(heard: extra, spoken: snapshot.spoken).trimmingCharacters(in: .whitespacesAndNewlines)
+        if yours.isEmpty { return carry }
+        if yours.contains(carry) || carry.contains(yours) { return yours.count >= carry.count ? yours : carry }
+        return carry + " " + yours
+    }
+
     private func commitTurn(_ raw: String) {
-        let base = dropEcho ? EchoGuard.onlyYours(heard: raw, spoken: snapshot.spoken) : raw
-        let said = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         silence?.cancel()
+        carry = ""
         if said.isEmpty {
             reduce(.utteranceEnded(""))
             return
         }
         if Farewell.matches(said) {
-            dropEcho = false
-            reduce(.partial(said))
+            reduce(.farewell(said))
             armGoodbye()
             return
         }
-        cancelGoodbye()
-        dropEcho = false
         reduce(.utteranceEnded(said))
     }
 
     private func armGoodbye() {
-        goodbye?.cancel()
+        guard goodbye == nil else { return }
         message = "Corto en un momento."
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.alive else { return }
@@ -347,11 +356,12 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             let yours = self.latestYours.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !yours.isEmpty else { return }
             self.barge = nil
-            self.dropEcho = true
+            self.carry = yours
+            self.stopRecognizer(deactivate: false)
             self.reduce(.voiceDuringReply(yours))
         }
         barge = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private func restartEar() {

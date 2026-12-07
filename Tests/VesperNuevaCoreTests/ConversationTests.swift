@@ -122,6 +122,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "no", spoken: hers))
         XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "no, la foto 1", spoken: "Me gusta más la foto 2."))
         XCTAssertTrue(EchoGuard.shouldInterrupt(heard: "contame otra cosa", spoken: hers))
+        XCTAssertTrue(EchoGuard.shouldInterrupt(heard: hers + " contame otra", spoken: hers))
     }
 
     func testYourWordsStayAndHersDrop() {
@@ -141,6 +142,10 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(Farewell.matches("chao chao"))
         XCTAssertTrue(Farewell.matches("chau, chau"))
         XCTAssertTrue(Farewell.matches("adiós"))
+        XCTAssertTrue(Farewell.matches("ciao ciao"))
+        XCTAssertTrue(Farewell.matches("bueno, chao"))
+        XCTAssertTrue(Farewell.matches("hasta luego"))
+        XCTAssertTrue(Farewell.matches("Hola Alex en qué te puedo ayudar chao chao"))
         XCTAssertFalse(Farewell.matches("chao, contame otra cosa"))
         XCTAssertEqual(Farewell.pause, 3)
     }

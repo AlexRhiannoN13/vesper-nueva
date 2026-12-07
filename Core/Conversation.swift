@@ -45,6 +45,7 @@ enum ConversationInput: Equatable, Sendable {
     case replyEmpty
     case readFinished
     case setMode(ConversationMode)
+    case farewell(String)
     case hangUp
 }
 
@@ -107,6 +108,11 @@ enum ConversationMachine {
                 return (s, mode == .interrupt ? [.listen] : [.stopListening])
             }
 
+        case .farewell(let text):
+            s.draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            s.phase = .listening
+            return (s, [.haltReply, .stopListening])
+
         case .hangUp:
             return (s, [.stopListening, .haltReply])
         }
@@ -138,6 +144,9 @@ enum EchoGuard {
         if novel.isEmpty { return false }
         if heardWords.count == 1 { return heardWords[0].count >= 2 }
         if novel.contains(where: { corrections.contains($0) }) { return true }
+        let tail = Array(heardWords.suffix(4))
+        let tailNovel = tail.filter { !isEchoWord($0, in: spokenWords) && $0.count >= 3 }
+        if tailNovel.count >= 2 { return true }
         let echoCount = heardWords.count - novel.count
         if echoCount * 2 >= heardWords.count { return false }
         return novel.contains { $0.count >= 3 }
@@ -241,9 +250,19 @@ enum Farewell {
 
     static func matches(_ text: String) -> Bool {
         let parts = EchoGuard.tokens(text)
-        guard !parts.isEmpty, parts.count <= 4 else { return false }
-        return parts.allSatisfy { token in
-            token == "adios" || token == "bye" || token.range(of: #"^(chao|chau)+$"#, options: .regularExpression) != nil
+        guard !parts.isEmpty else { return false }
+        let fillers: Set<String> = ["eh", "ok", "bueno", "dale", "listo", "ya", "vesper", "gracias", "che"]
+        if parts.count <= 5 {
+            let core = parts.filter { !fillers.contains($0) }
+            if !core.isEmpty, core.allSatisfy(isBye) { return true }
         }
+        let joined = parts.joined(separator: " ")
+        if joined.hasSuffix("hasta luego") || joined.hasSuffix("nos vemos") { return true }
+        let tail = parts.suffix(2)
+        return tail.count == 2 && tail.allSatisfy(isBye)
+    }
+
+    private static func isBye(_ token: String) -> Bool {
+        token == "adios" || token == "bye" || token.range(of: #"^(chao|chau|ciao)+$"#, options: .regularExpression) != nil
     }
 }

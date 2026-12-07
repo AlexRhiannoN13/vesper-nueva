@@ -97,7 +97,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.9.6, paso 9. Si la interrumpís, se manda lo que dijiste vos, no lo de ella. «Chao chao» espera 3 segundos y corta. El dictado del campo no manda solo.")
+                Text("VESPER Nueva 0.9.7, paso 9. «Chao chao» corta a los 3 segundos. En interrumpir escucha el final de lo que decís, sin mezclar lo de ella. El dictado del campo no manda solo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
