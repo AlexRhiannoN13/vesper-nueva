@@ -30,6 +30,7 @@ struct ChatScreen: View {
     @State private var pickingFile = false
     @State private var pendingImages: [UIImage] = []
     @State private var pendingFiles: [OutgoingFile] = []
+    @State private var showConversation = false
     @State private var openPhoto: String?
     @AppStorage("vesper.summary.shape") private var summaryShape = SummaryShape.paragraphs.rawValue
     @AppStorage("vesper.summary.maxWords") private var summaryMaxWords = 0
@@ -866,11 +867,8 @@ struct ChatPhotoViewer: View {
     private func save() {
         guard phase != "Guardando…", let data = try? Data(contentsOf: url) else { return }
         phase = "Guardando…"
-        ImageStudioStore.writeToPhotos(data) { result in
-            switch result {
-            case .success: phase = "Guardada"
-            case .failure(let message): phase = message
-            }
+        ImageStudioStore.writeToPhotos(data) { message in
+            phase = message ?? "Guardada"
         }
     }
 }

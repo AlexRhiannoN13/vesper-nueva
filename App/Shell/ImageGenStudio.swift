@@ -225,30 +225,30 @@ final class ImageStudioStore: ObservableObject {
         savingPhotoID = item.id
         savedPhotoID = nil
         status = "Guardando en Fotos…"
-        Self.writeToPhotos(data) { result in
+        Self.writeToPhotos(data) { message in
             self.savingPhotoID = nil
-            switch result {
-            case .success:
+            if let message {
+                self.status = message
+            } else {
                 self.savedPhotoID = item.id
                 self.status = "Guardada en Fotos."
-            case .failure(let message):
-                self.status = message
             }
         }
     }
 
-    static func writeToPhotos(_ data: Data, done: @escaping @MainActor (Result<Void, String>) -> Void) {
+    /// `nil` si quedó en Fotos. Si no, el aviso.
+    static func writeToPhotos(_ data: Data, done: @escaping @MainActor (String?) -> Void) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { auth in
             guard auth == .authorized || auth == .limited else {
-                Task { @MainActor in done(.failure("Sin permiso para Fotos: activalo en Ajustes › VESPER › Fotos.")) }
+                Task { @MainActor in done("Sin permiso para Fotos: activalo en Ajustes › VESPER › Fotos.") }
                 return
             }
             PHPhotoLibrary.shared().performChanges({
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
             }) { ok, error in
                 Task { @MainActor in
-                    if ok { done(.success(())) }
-                    else { done(.failure("No se pudo guardar en Fotos: \(error?.localizedDescription ?? "error")")) }
+                    if ok { done(nil) }
+                    else { done("No se pudo guardar en Fotos: \(error?.localizedDescription ?? "error")") }
                 }
             }
         }
