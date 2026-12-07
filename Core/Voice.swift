@@ -136,3 +136,36 @@ enum SpeechText {
         return s.isEmpty ? nil : s
     }
 }
+
+/// Lo que iOS puede autorizar para dictar y conversar. El audio no sale del iPhone.
+enum AudioPermit: Equatable {
+    case microphone
+    case speech
+
+    var title: String {
+        switch self {
+        case .microphone: return "Micrófono"
+        case .speech: return "Reconocimiento de voz"
+        }
+    }
+}
+
+enum AudioPermitState: Equatable {
+    case allowed
+    case blocked
+    case notAsked
+
+    var label: String {
+        switch self {
+        case .allowed: return "Permitido"
+        case .blocked: return "Bloqueado"
+        case .notAsked: return "Sin pedir"
+        }
+    }
+
+    /// Si iOS ya lo bloqueó, no se puede volver a preguntar: se abre Ajustes.
+    var needsSettings: Bool { self == .blocked }
+
+    static func canAsk(_ states: [AudioPermitState]) -> Bool { states.contains(.notAsked) }
+    static func anyBlocked(_ states: [AudioPermitState]) -> Bool { states.contains(.blocked) }
+}

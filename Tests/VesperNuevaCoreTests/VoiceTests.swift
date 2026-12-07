@@ -77,6 +77,17 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(VoiceSettings.rateTitle(0.6).hasPrefix("Rápida"))
     }
 
+    func testAudioPermitOnlyOpensSettingsWhenBlocked() {
+        XCTAssertFalse(AudioPermitState.notAsked.needsSettings)
+        XCTAssertFalse(AudioPermitState.allowed.needsSettings)
+        XCTAssertTrue(AudioPermitState.blocked.needsSettings)
+        XCTAssertTrue(AudioPermitState.canAsk([.allowed, .notAsked]))
+        XCTAssertFalse(AudioPermitState.canAsk([.allowed, .blocked]))
+        XCTAssertTrue(AudioPermitState.anyBlocked([.allowed, .blocked]))
+        XCTAssertEqual(AudioPermit.microphone.title, "Micrófono")
+        XCTAssertEqual(AudioPermit.speech.title, "Reconocimiento de voz")
+    }
+
     // MARK: Texto que se lee
 
     func testSpeechNeverReceivesThoughtOrMarkers() {

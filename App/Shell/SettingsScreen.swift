@@ -1,4 +1,7 @@
+import AVFoundation
+import Speech
 import SwiftUI
+import UIKit
 
 /// Configuración: lo que de verdad cambia cómo responde el modelo, y datos reales del iPhone.
 struct SettingsScreen: View {
@@ -9,6 +12,8 @@ struct SettingsScreen: View {
     @FocusState private var noteFocused: Bool
     @State private var voicesOpen = false
     @State private var installed: [VoiceInfo] = []
+    @State private var micPermit: AudioPermitState = .notAsked
+    @State private var speechPermit: AudioPermitState = .notAsked
 
     var body: some View {
         VKScreen(title: "Configuración", purpose: Feature.settings.subtitle, symbol: Feature.settings.symbol,
@@ -22,6 +27,7 @@ struct SettingsScreen: View {
 
             appearanceCard
             voiceCard
+            audioPermitCard
 
             VKCard(title: "Contexto: \(app.settings.contextSize) tokens", symbol: "text.alignleft",
                    caption: "Cuánta charla ve el modelo. Más contexto usa más memoria. 8192 deja ver charlas más largas y da lugar para pensar; si el iPhone se queda sin memoria, volvé a 4096.") {
@@ -91,7 +97,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.9.4, paso 9. En interrumpir, su propia voz no la corta. Una frase distinta sí. El dictado del campo no manda solo.")
+                Text("VESPER Nueva 0.9.5, paso 9. En Configuración se ven y se piden el micrófono y el reconocimiento de voz. En interrumpir, su propia voz no la corta. El dictado del campo no manda solo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -248,6 +254,71 @@ struct SettingsScreen: View {
         }
         .onAppear { installed = SpeechReader.installedVoices() }
         .onDisappear { speech.stop() }
+    }
+
+    // MARK: Permisos
+
+    private var audioPermitCard: some View {
+        let states = [micPermit, speechPermit]
+        return VKCard(title: "Permisos de audio", symbol: "mic.fill", accent: VK.venus,
+                      caption: "Sirven para dictar y para la conversación. El audio no sale del iPhone.") {
+            permitRow(AudioPermit.microphone, micPermit)
+            permitRow(AudioPermit.speech, speechPermit)
+            if AudioPermitState.canAsk(states) {
+                Button { askAudioPermits() } label: { Label("Permitir", systemImage: "checkmark") }
+                    .buttonStyle(VKButtonStyle(primary: true))
+            }
+            if AudioPermitState.anyBlocked(states) {
+                Button { openAppSettings() } label: { Label("Abrir Ajustes de VESPER", systemImage: "gear") }
+                    .buttonStyle(VKButtonStyle())
+                Text("Si iOS ya los bloqueó, solo se cambian en Ajustes › VESPER.")
+                    .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { refreshAudioPermits() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            refreshAudioPermits()
+        }
+    }
+
+    private func permitRow(_ permit: AudioPermit, _ state: AudioPermitState) -> some View {
+        HStack {
+            Text(permit.title).foregroundStyle(VK.text)
+            Spacer()
+            Text(state.label)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(state == .blocked ? VK.warn : (state == .allowed ? VK.venusText : VK.muted))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(permit.title), \(state.label)")
+    }
+
+    private func refreshAudioPermits() {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: micPermit = .allowed
+        case .denied: micPermit = .blocked
+        case .undetermined: micPermit = .notAsked
+        @unknown default: micPermit = .notAsked
+        }
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: speechPermit = .allowed
+        case .denied, .restricted: speechPermit = .blocked
+        case .notDetermined: speechPermit = .notAsked
+        @unknown default: speechPermit = .notAsked
+        }
+    }
+
+    private func askAudioPermits() {
+        SFSpeechRecognizer.requestAuthorization { _ in
+            AVAudioApplication.requestRecordPermission { _ in
+                DispatchQueue.main.async { refreshAudioPermits() }
+            }
+        }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 
     private func voiceRow(_ v: VoiceInfo) -> some View {
