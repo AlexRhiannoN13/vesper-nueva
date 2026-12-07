@@ -30,6 +30,7 @@ struct ChatScreen: View {
     @State private var pickingFile = false
     @State private var pendingImages: [UIImage] = []
     @State private var pendingFiles: [OutgoingFile] = []
+    @State private var showConversation = false
     @AppStorage("vesper.summary.shape") private var summaryShape = SummaryShape.paragraphs.rawValue
     @AppStorage("vesper.summary.maxWords") private var summaryMaxWords = 0
 
@@ -150,8 +151,14 @@ struct ChatScreen: View {
                 }
             }
         }
+        .fullScreenCover(isPresented: $showConversation) {
+            ConversationScreen().environmentObject(app)
+        }
         .onAppear { app.chatAppeared() }
-        .onDisappear { app.chatDisappeared() }
+        .onDisappear {
+            app.chatDisappeared()
+            showConversation = false
+        }
         .alert("Dictado", isPresented: Binding(get: { dictation.message != nil }, set: { if !$0 { dictation.message = nil } })) {
             Button("Entendido", role: .cancel) { dictation.message = nil }
         } message: { Text(dictation.message ?? "") }
@@ -558,12 +565,19 @@ struct ChatScreen: View {
         .accessibilityLabel(listening ? "Terminar el dictado" : "Dictar con el micrófono")
     }
 
-    /// Enviar cuando hay texto; Detener mientras responde (como en el VESPER anterior).
+    /// Enviar cuando hay texto; conversar si el campo está vacío; detener mientras responde.
     private var primaryButton: some View {
         let stop = app.busy
-        let enabled = stop || canSend
+        let talk = !stop && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingImages.isEmpty && pendingFiles.isEmpty
+        let enabled = stop || talk || canSend
         return Button {
-            if stop { app.stop() } else if canSend {
+            if stop { app.stop() }
+            else if talk {
+                dictation.cancel()
+                speech.stop()
+                focused = false
+                showConversation = true
+            } else if canSend {
                 dictation.cancel()
                 stickToTail = true
                 let images = pendingImages
@@ -576,7 +590,7 @@ struct ChatScreen: View {
                 }
             }
         } label: {
-            Image(systemName: stop ? "stop.fill" : "arrow.up")
+            Image(systemName: stop ? "stop.fill" : (talk ? "waveform" : "arrow.up"))
                 .font(.headline.weight(.bold))
                 .foregroundStyle(VK.onAccent)
                 .frame(width: 42, height: 42)
@@ -587,7 +601,7 @@ struct ChatScreen: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .animation(.spring(response: 0.32, dampingFraction: 0.8), value: stop)
-        .accessibilityLabel(stop ? "Detener la respuesta" : "Enviar")
+        .accessibilityLabel(stop ? "Detener la respuesta" : (talk ? "Conversar" : "Enviar"))
     }
 
     /// «+»: Pensar+ al lado del interruptor, y adjuntar una imagen o un archivo. Sin texto de ayuda.

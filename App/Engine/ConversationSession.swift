@@ -1,0 +1,297 @@
+import AVFoundation
+import Foundation
+import Speech
+
+/// Pantalla de conversación: dictado local y voz del iPhone. No guarda lo que se dice.
+final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    @Published private(set) var snapshot = ConversationSnapshot.opened
+    @Published private(set) var level: Float = 0
+    @Published var message: String?
+
+    var onSend: ((String) -> Void)?
+    var onHalt: (() -> Void)?
+
+    private let synth = AVSpeechSynthesizer()
+    private var utterance: AVSpeechUtterance?
+    private var ignoreSynthEnd = false
+    private var engine: AVAudioEngine?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var generation = 0
+    private var alive = false
+    private var voiceID: String?
+    private var rate = VoiceSettings.defaultRate
+    private var gotText = false
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func begin(voiceID: String?, rate: Double) {
+        guard !alive else { return }
+        alive = true
+        self.voiceID = voiceID
+        self.rate = rate
+        message = nil
+        snapshot = .opened
+        level = 0
+        startRecognizer(alongsideSpeech: false)
+    }
+
+    func setMode(_ mode: ConversationMode) {
+        guard alive else { return }
+        reduce(.setMode(mode))
+    }
+
+    func hangUp() {
+        guard alive || engine != nil || synth.isSpeaking else { return }
+        alive = false
+        ignoreSynthEnd = true
+        generation += 1
+        let halt = onHalt
+        onSend = nil
+        onHalt = nil
+        halt?()
+        stopSynth()
+        stopRecognizer(deactivate: true)
+        snapshot = .opened
+        level = 0
+    }
+
+    func noteReply(_ text: String) { guard alive else { return }; reduce(.replyReady(text)) }
+    func noteReplyEmpty() { guard alive else { return }; reduce(.replyEmpty) }
+
+    private func reduce(_ input: ConversationInput) {
+        let (next, effects) = ConversationMachine.step(snapshot, input)
+        snapshot = next
+        for effect in effects {
+            switch effect {
+            case .listen:
+                startRecognizer(alongsideSpeech: synth.isSpeaking || snapshot.phase == .speaking)
+            case .stopListening:
+                stopRecognizer(deactivate: !synth.isSpeaking && snapshot.phase != .speaking)
+            case .send(let text):
+                onSend?(text)
+            case .haltReply:
+                ignoreSynthEnd = true
+                stopSynth()
+                onHalt?()
+            case .read(let text):
+                DispatchQueue.main.async { [weak self] in self?.speak(text) }
+            }
+        }
+    }
+
+    // MARK: Micrófono
+
+    private func startRecognizer(alongsideSpeech: Bool) {
+        guard alive else { return }
+        if engine?.isRunning == true { return }
+        generation += 1
+        let mine = generation
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            DispatchQueue.main.async {
+                guard let self, self.alive, self.generation == mine else { return }
+                guard status == .authorized else {
+                    self.fail("Para conversar, permití «Reconocimiento de voz» para VESPER en Ajustes › VESPER.")
+                    return
+                }
+                AVAudioApplication.requestRecordPermission { granted in
+                    DispatchQueue.main.async {
+                        guard self.alive, self.generation == mine else { return }
+                        guard granted else {
+                            self.fail("Para conversar, permití el micrófono para VESPER en Ajustes › VESPER.")
+                            return
+                        }
+                        self.openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func openEar(generation mine: Int, alongsideSpeech: Bool, voiceProcessing: Bool) {
+        guard alive, generation == mine, engine?.isRunning != true else { return }
+        var chosen: SFSpeechRecognizer?
+        var sawSpanish = false
+        for code in DictationLocales.candidates {
+            guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: code)) else { continue }
+            sawSpanish = true
+            if recognizer.supportsOnDeviceRecognition && recognizer.isAvailable { chosen = recognizer; break }
+        }
+        guard let recognizer = chosen else {
+            fail(sawSpanish
+                 ? "Este iPhone no tiene el dictado en español para usar sin internet, y VESPER no manda tu voz a ningún servidor. Activá el dictado en Ajustes › General › Teclado y probá de nuevo."
+                 : "Este iPhone no tiene el dictado en español, y VESPER no manda tu voz a ningún servidor.")
+            return
+        }
+        let engine = AVAudioEngine()
+        var tapped = false
+        do {
+            try configureSession(alongsideSpeech: alongsideSpeech)
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            request.requiresOnDeviceRecognition = true
+            request.addsPunctuation = true
+            let input = engine.inputNode
+            if voiceProcessing { try? input.setVoiceProcessingEnabled(true) }
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                fail("No se pudo abrir el micrófono.")
+                return
+            }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+                request.append(buffer)
+                let power = Self.power(buffer)
+                DispatchQueue.main.async {
+                    guard let self, self.generation == mine, self.snapshot.phase == .listening else { return }
+                    self.level = power
+                }
+            }
+            tapped = true
+            engine.prepare()
+            try engine.start()
+            self.engine = engine
+            self.request = request
+            gotText = false
+            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let text = result?.bestTranscription.formattedString ?? ""
+                let final = result?.isFinal ?? false
+                let failed = error != nil
+                DispatchQueue.main.async {
+                    guard let self, self.alive, self.generation == mine else { return }
+                    self.take(text: text, final: final, failed: failed)
+                }
+            }
+        } catch {
+            if tapped {
+                if engine.isRunning { engine.stop() }
+                engine.inputNode.removeTap(onBus: 0)
+            }
+            if voiceProcessing {
+                openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: false)
+                return
+            }
+            fail("No se pudo empezar a escuchar. Probá de nuevo.")
+        }
+    }
+
+    private func take(text: String, final: Bool, failed: Bool) {
+        let phase = snapshot.phase
+        if phase == .speaking || phase == .thinking {
+            guard snapshot.mode == .interrupt else { return }
+            guard EchoGuard.shouldInterrupt(heard: text, spoken: snapshot.spoken) else {
+                if final || failed { restartEar() }
+                return
+            }
+            reduce(.voiceDuringReply(text))
+            if final { reduce(.utteranceEnded(text)) }
+            return
+        }
+        if !text.isEmpty { gotText = true; reduce(.partial(text)) }
+        if final || (failed && gotText) { reduce(.utteranceEnded(text)) }
+        else if failed { reduce(.utteranceEnded("")) }
+    }
+
+    private func restartEar() {
+        stopRecognizer(deactivate: false)
+        startRecognizer(alongsideSpeech: synth.isSpeaking)
+    }
+
+    private func stopRecognizer(deactivate: Bool) {
+        generation += 1
+        task?.cancel(); task = nil
+        request?.endAudio(); request = nil
+        if let engine {
+            if engine.isRunning { engine.stop() }
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        engine = nil
+        if snapshot.phase != .listening { level = 0 }
+        if deactivate { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+
+    // MARK: Voz
+
+    private func speak(_ text: String) {
+        guard let clean = SpeechText.prepare(text) else { reduce(.readFinished); return }
+        let installed = SpeechReader.installedVoices()
+        guard let info = VoiceCatalog.resolve(selected: voiceID, in: installed),
+              let voice = AVSpeechSynthesisVoice(identifier: info.id) else {
+            message = "No hay voces en español instaladas en este iPhone."
+            reduce(.readFinished)
+            return
+        }
+        ignoreSynthEnd = true
+        stopSynth()
+        ignoreSynthEnd = false
+        do { try configureSession(alongsideSpeech: snapshot.mode == .interrupt) } catch {
+            message = "No se pudo leer la respuesta."
+            reduce(.readFinished)
+            return
+        }
+        let utterance = AVSpeechUtterance(string: clean)
+        utterance.voice = voice
+        utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, rate)))
+        self.utterance = utterance
+        synth.speak(utterance)
+        if snapshot.mode == .interrupt { startRecognizer(alongsideSpeech: true) }
+    }
+
+    private func stopSynth() {
+        utterance = nil
+        if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+    }
+
+    private func configureSession(alongsideSpeech: Bool) throws {
+        let session = AVAudioSession.sharedInstance()
+        if alongsideSpeech {
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
+        } else if snapshot.phase == .speaking {
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        } else {
+            try session.setCategory(.record, mode: .measurement, options: [])
+        }
+        try session.setActive(true, options: .notifyOthersOnDeactivation)
+    }
+
+    private func fail(_ text: String) {
+        message = text
+        stopRecognizer(deactivate: true)
+    }
+
+    private static func power(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let samples = buffer.floatChannelData?[0] else { return 0 }
+        let count = Int(buffer.frameLength)
+        guard count > 0 else { return 0 }
+        var sum: Float = 0
+        for index in 0..<count {
+            let sample = samples[index]
+            sum += sample * sample
+        }
+        return min(1, sqrt(sum / Float(count)) * 8)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        let words = max(1, characterRange.length)
+        let pulse = min(1, Float(words) / 12)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.snapshot.phase == .speaking else { return }
+            self.level = 0.25 + pulse * 0.75
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { ended(utterance) }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { ended(utterance) }
+
+    private func ended(_ utterance: AVSpeechUtterance) {
+        let finished = ObjectIdentifier(utterance)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.ignoreSynthEnd, let current = self.utterance, ObjectIdentifier(current) == finished else { return }
+            self.utterance = nil
+            self.level = 0
+            self.reduce(.readFinished)
+        }
+    }
+}

@@ -91,7 +91,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.8.1, paso 8. En el + hay Pensar+, Imágenes y Archivos. Varias fotos se numeran y, si no entran en el contexto, no se mandan. PDF y TXT se leen en el iPhone.")
+                Text("VESPER Nueva 0.9.0, paso 9. El botón de conversación abre su pantalla: turnos o interrumpir. El dictado del campo no manda solo. PDF, TXT y fotos siguen en el +.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
     let dictation = Dictation()
     /// El chat está en pantalla: solo entonces se lee sola una respuesta.
     private(set) var chatVisible = false
+    /// La pantalla de conversación está abierta: ella lee ahí, no se duplica la lectura sola.
+    var conversationOpen = false
 
     private var cancel: CancelFlag?
     /// Bytes del último texto crudo mostrado: un pedazo viejo que llegue tarde no pisa a uno nuevo.
@@ -541,7 +543,7 @@ final class AppModel: ObservableObject {
         } else if !visible.isEmpty {
             archive.update(id) { $0.text = visible; $0.stats = stats; $0.interruption = nil }
             // Leer sola: solo el texto visible ya limpio, solo con el chat en pantalla y la app activa.
-            if voice.autoRead, chatVisible, appActive, outcome.finish != "cancelled" {
+            if voice.autoRead, chatVisible, appActive, !conversationOpen, outcome.finish != "cancelled" {
                 if speech.speak(id: id, visibleText: visible, voiceID: voice.readVoiceID, rate: voice.rate) {
                     diag.record(DiagEvent(kind: .speechStarted, code: "lectura_automatica"))
                 }
@@ -604,6 +606,7 @@ final class AppModel: ObservableObject {
             // como respuesta interrumpida (si iOS cierra la app, al volver se puede retomar).
             speech.stop()
             dictation.cancel()
+            conversationOpen = false
             if let id = streamingID {
                 markInterrupted(id, text: streamingText, reason: "segundo_plano")
             }
@@ -615,6 +618,7 @@ final class AppModel: ObservableObject {
     func chatAppeared() { chatVisible = true }
     func chatDisappeared() {
         chatVisible = false
+        conversationOpen = false
         speech.stop()
         dictation.cancel()
     }
