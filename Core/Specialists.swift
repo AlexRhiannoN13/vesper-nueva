@@ -11,17 +11,24 @@ struct SpecialistBoard: Codable, Equatable {
     var imagesEnabled: Bool = true
     var imagesProven: Bool = false
     var imagesLast: String = ""
+    var searchEnabled: Bool = true
+    var searchProven: Bool = false
+    var searchLast: String = ""
+    /// Prendido: Brave, con la clave del Llavero. Apagado: Wikipedia y DuckDuckGo, sin clave.
+    var braveOn: Bool = false
 
     static let agendaOff = "La agenda está apagada. Activala en Agentes. No puse nada."
     static let imagesOff = "Las imágenes desde el chat están apagadas. Activalas en Agentes. No creé nada."
+    static let searchOff = "La búsqueda está apagada. Activala en Agentes. No busqué nada."
     static let key = "vesper.nueva.specialists.v1"
 
     private enum CodingKeys: String, CodingKey {
-        case agendaEnabled, agendaProven, agendaLast, imagesEnabled, imagesProven, imagesLast
+        case agendaEnabled, agendaProven, agendaLast, imagesEnabled, imagesProven, imagesLast, searchEnabled, searchProven, searchLast, braveOn
     }
 
     var agendaBadge: String { badge(enabled: agendaEnabled, proven: agendaProven) }
     var imagesBadge: String { badge(enabled: imagesEnabled, proven: imagesProven) }
+    var searchBadge: String { badge(enabled: searchEnabled, proven: searchProven) }
 
     private func badge(enabled: Bool, proven: Bool) -> String {
         if !enabled { return "Apagado" }
@@ -37,6 +44,12 @@ struct SpecialistBoard: Codable, Equatable {
     mutating func noteImages(_ reply: String) {
         imagesLast = reply
         if reply.hasPrefix("Listo") { imagesProven = true }
+    }
+
+    mutating func noteSearch(_ reply: String) {
+        let first = reply.split(separator: "\n").first.map(String.init) ?? reply
+        searchLast = String(first.prefix(180))
+        if reply.hasPrefix("Listo") { searchProven = true }
     }
 
     static func load(_ defaults: UserDefaults) -> SpecialistBoard {
@@ -59,6 +72,10 @@ struct SpecialistBoard: Codable, Equatable {
         imagesEnabled = try c.decodeIfPresent(Bool.self, forKey: .imagesEnabled) ?? true
         imagesProven = try c.decodeIfPresent(Bool.self, forKey: .imagesProven) ?? false
         imagesLast = try c.decodeIfPresent(String.self, forKey: .imagesLast) ?? ""
+        searchEnabled = try c.decodeIfPresent(Bool.self, forKey: .searchEnabled) ?? true
+        searchProven = try c.decodeIfPresent(Bool.self, forKey: .searchProven) ?? false
+        searchLast = try c.decodeIfPresent(String.self, forKey: .searchLast) ?? ""
+        braveOn = try c.decodeIfPresent(Bool.self, forKey: .braveOn) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -69,5 +86,9 @@ struct SpecialistBoard: Codable, Equatable {
         try c.encode(imagesEnabled, forKey: .imagesEnabled)
         try c.encode(imagesProven, forKey: .imagesProven)
         try c.encode(imagesLast, forKey: .imagesLast)
+        try c.encode(searchEnabled, forKey: .searchEnabled)
+        try c.encode(searchProven, forKey: .searchProven)
+        try c.encode(searchLast, forKey: .searchLast)
+        try c.encode(braveOn, forKey: .braveOn)
     }
 }

@@ -40,6 +40,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 19. **0.10.9.** Un pedido largo («Generá una imagen de…», más de ochenta palabras) también lo toma la app. El botón de probar Imágenes usa el mismo color que el de Agenda.
 20. **0.10.10.** La confirmación de una imagen es una línea, sin el prompt. En el chat, tocarla la abre y se puede guardar. «Guardar en Fotos» pasa a «Guardando…» y después «Guardada». El nombre del globo se cambia en Ajustes. La estrella de VESPER va adentro del globo, pegado a la izquierda.
 21. **0.10.11.** «Crear una imagen cinematográfica de…» (sin el «imagen de») también lo toma la app. Si no, el modelo copiaba un «Listo» viejo y no había imagen.
+22. **0.10.12.** Agente Búsqueda. «Busca…» lo hace la app. Brave, con la clave en el Llavero y un switch. Apagado, Wikipedia y DuckDuckGo, sin clave. «Listo» solo si hay enlaces reales. El modelo no inventa resultados.
 11. Pendiente: memoria.
 
 ## Motor

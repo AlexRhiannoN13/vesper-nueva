@@ -46,5 +46,20 @@ final class SpecialistTests: XCTestCase {
         XCTAssertEqual(board?.agendaEnabled, false)
         XCTAssertEqual(board?.agendaProven, true)
         XCTAssertEqual(board?.imagesBadge, "Sin probar")
+        XCTAssertEqual(board?.searchBadge, "Sin probar")
+        XCTAssertEqual(board?.braveOn, false)
+    }
+
+    func testSearchAskAndReport() {
+        XCTAssertEqual(SearchAsk.extract("Busca el precio del dólar"), "el precio del dólar")
+        XCTAssertEqual(SearchAsk.extract("Buscá quién ganó"), "quién ganó")
+        XCTAssertEqual(SearchAsk.extract("por favor buscar recetas de pizza"), "recetas de pizza")
+        XCTAssertNil(SearchAsk.extract("poneme una alarma a las 8"))
+        XCTAssertNil(SearchAsk.extract("Crear una imagen cinematográfica de un faro"))
+        XCTAssertNil(SearchAsk.extract("Busca"))
+        let report = SearchReport.text(query: "dólar", via: "Brave", hits: [SearchHit(title: "Dólar", url: "https://ejemplo.test/dolar", line: "hoy")])
+        XCTAssertTrue(report.hasPrefix("Listo"))
+        XCTAssertTrue(report.contains("<https://ejemplo.test/dolar>"))
+        XCTAssertFalse(SearchReport.text(query: "nada", via: "el modo gratis", hits: []).hasPrefix("Listo"))
     }
 }

@@ -113,7 +113,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.11. «Crear una imagen cinematográfica…» también la hace la app, no el modelo.")
+                Text("VESPER Nueva 0.10.12. «Busca…» usa Brave si está prendido, o Wikipedia y DuckDuckGo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

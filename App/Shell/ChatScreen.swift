@@ -420,7 +420,9 @@ struct ChatScreen: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(VK.venusText)
                 }
-                Text(text)
+                Group {
+                    if streaming { Text(text) } else { ChatLinks.view(text) }
+                }
                     .foregroundStyle(VK.text)
                     .chatTextSelection(enabled: !choosing)
                     .fixedSize(horizontal: false, vertical: true)
@@ -831,6 +833,16 @@ struct ChatScreen: View {
     private func follow(_ proxy: ScrollViewProxy) {
         guard ScrollFollow.shouldFollowTail(wasNearTail: stickToTail, choosingMessages: choosing) else { return }
         proxy.scrollTo("fin", anchor: .bottom)
+    }
+}
+
+enum ChatLinks {
+    static func view(_ text: String) -> Text {
+        guard text.contains("<http"),
+              let attr = try? AttributedString(markdown: text, options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
+            return Text(text)
+        }
+        return Text(attr)
     }
 }
 

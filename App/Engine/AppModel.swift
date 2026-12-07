@@ -363,6 +363,22 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        if bitmaps.isEmpty && usableFiles.isEmpty, let query = SearchAsk.extract(text) {
+            speech.stop()
+            dictation.cancel()
+            busy = true
+            accepted()
+            if !board.searchEnabled {
+                Task { self.postTool(text: text, reply: SpecialistBoard.searchOff, photos: nil, record: nil) }
+                return
+            }
+            let brave = board.braveOn
+            Task {
+                let reply = await SearchRunner.run(query: query, brave: brave)
+                self.postTool(text: text, reply: reply, photos: nil, record: { self.board.noteSearch($0) })
+            }
+            return
+        }
         if bitmaps.isEmpty {
             let now = Date()
             let zone = TimeZone.current

@@ -45,6 +45,7 @@ struct AgentsScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             imageCard
+            SearchAgentCard()
         }
     }
 
@@ -121,6 +122,101 @@ struct AgentsScreen: View {
             imageProbe = "El lector entendió: «\(prompt)». No la creé. Usa el motor guardado en Imágenes."
         } else {
             imageProbe = "El lector no entendió la prueba."
+        }
+    }
+}
+
+/// Búsqueda: Brave si el switch está prendido; si no, Wikipedia y DuckDuckGo.
+struct SearchAgentCard: View {
+    @EnvironmentObject private var app: AppModel
+    @State private var token = ""
+    @State private var saved = BraveKey.isSet
+    @State private var note = ""
+    @State private var probe = ""
+
+    var body: some View {
+        VKCard(title: "Búsqueda", symbol: "magnifyingglass", accent: VK.accent(Feature.agents.accentHex),
+               caption: "En el chat, «Busca…» lo hace la app. Brave usa tu clave y sale a internet. Apagado, usa Wikipedia y DuckDuckGo, sin clave.") {
+            HStack {
+                Text(app.board.searchBadge)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(badge)
+                Spacer()
+            }
+            Toggle("Recibe pedidos de la charla", isOn: $app.board.searchEnabled)
+                .font(.subheadline)
+                .tint(VK.venus)
+            if !app.board.searchLast.isEmpty {
+                Text(app.board.searchLast)
+                    .font(.footnote)
+                    .foregroundStyle(VK.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            SecureField("Clave de Brave Search", text: $token)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .foregroundStyle(VK.text)
+                .padding(VK.Space.s)
+                .background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(VK.field))
+            HStack {
+                Button {
+                    if BraveKey.save(token) {
+                        saved = true
+                        app.board.braveOn = true
+                        token = ""
+                        note = "Clave guardada en el Llavero. Brave queda prendido."
+                    } else {
+                        note = "La clave tiene que tener al menos 8 caracteres."
+                    }
+                } label: { Label("Guardar clave", systemImage: "key") }
+                .buttonStyle(VKButtonStyle(primary: true))
+                if saved {
+                    Button("Quitar", role: .destructive) {
+                        BraveKey.clear()
+                        saved = false
+                        app.board.braveOn = false
+                        note = "Clave quitada. Queda el modo gratis."
+                    }
+                    .buttonStyle(VKButtonStyle())
+                }
+            }
+            Toggle("Usar Brave", isOn: Binding(get: { saved && app.board.braveOn }, set: { app.board.braveOn = $0 }))
+                .font(.subheadline)
+                .tint(VK.venus)
+                .disabled(!saved)
+            Text(saved && app.board.braveOn ? "Brave prendido. La búsqueda sale a internet con tu clave." : "Modo gratis: Wikipedia y DuckDuckGo. La clave, si está, no se usa.")
+                .font(.caption)
+                .foregroundStyle(VK.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if !note.isEmpty {
+                Text(note).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+            }
+            Button { runProbe() } label: { Label("Probar el lector", systemImage: "checkmark") }
+                .buttonStyle(VKButtonStyle(primary: true))
+            if !probe.isEmpty {
+                Text(probe).font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("«Activo» aparece cuando una búsqueda deja resultados de verdad. Esta prueba no sale a internet.")
+                .font(.caption)
+                .foregroundStyle(VK.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var badge: Color {
+        switch app.board.searchBadge {
+        case "Activo": return VK.venusText
+        case "Apagado": return VK.muted
+        default: return VK.warn
+        }
+    }
+
+    private func runProbe() {
+        if let query = SearchAsk.extract("Busca el precio del dólar") {
+            let mode = saved && app.board.braveOn ? "Brave" : "modo gratis"
+            probe = "El lector entendió: «\(query)». No busqué. Usaría \(mode)."
+        } else {
+            probe = "El lector no entendió la prueba."
         }
     }
 }
