@@ -35,6 +35,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 14. **0.10.4.** El nombre también se entiende sin comillas («que se llame», «ir de compras»). Las horas se pueden decir con palabras.
 15. **0.10.5.** La confirmación de la agenda no la escribe el modelo. La app deja en la charla «Listo…» o «No quedó…» después de ejecutar. Crear, mover y la alerta no cambiaron.
 16. **0.10.6.** «Cambia el horario de Ir de compras para las 12» mueve ese evento por el nombre, aunque no diga «turno». La duración se conserva. Si la frase no es un pedido de agenda, el modelo no puede decir «Listo».
+17. **0.10.7.** Menú Agentes, una sola tarjeta: Agenda, el mismo lector de la 0.10.6. «Activo» solo después de un «Listo» real. Apagada, no recibe pedidos y la app dice que no puso nada. No consulta ni borra. Imágenes y web no están en esa solapa.
 11. Pendiente: memoria.
 
 ## Motor

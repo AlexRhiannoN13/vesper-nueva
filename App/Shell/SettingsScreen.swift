@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.6. Cambiar un turno por el nombre («Ir de compras» a las 12) lo mueve de verdad y deja la duración.")
+                Text("VESPER Nueva 0.10.7. En el menú, Agentes muestra la agenda. «Activo» solo si una quedó de verdad.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -58,6 +58,10 @@ final class AppModel: ObservableObject {
     @Published var interface: InterfacePrefs {
         didSet { interface.save(.standard) }
     }
+    /// Especialistas. Apagar la agenda no borra alarmas: deja de recibir pedidos.
+    @Published var board: SpecialistBoard {
+        didSet { board.save(.standard) }
+    }
     @Published private(set) var busy = false
     /// Id del mensaje de VESPER que se está escribiendo y lo que ya se puede mostrar.
     @Published private(set) var streamingID: String?
@@ -108,6 +112,7 @@ final class AppModel: ObservableObject {
         skinKey = VK.apply(look)
         voice = VoiceSettings.load(.standard)
         interface = InterfacePrefs.load(.standard)
+        board = SpecialistBoard.load(.standard)
         // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.
         dictation.onEvent = { [weak self] kind, code, ms in
             Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
@@ -346,12 +351,14 @@ final class AppModel: ObservableObject {
             dictation.cancel()
             busy = true
             accepted()
+            if !board.agendaEnabled {
+                let reply = SpecialistBoard.agendaOff
+                Task { self.postAgenda(text: text, reply: reply, record: false) }
+                return
+            }
             Task {
                 let reply = await AgendaRunner.perform(reading, timeZone: zone)
-                self.archive.append(ChatMessage(role: .user, text: text))
-                self.archive.append(ChatMessage(role: .assistant, text: reply))
-                self.saveChats()
-                self.busy = false
+                self.postAgenda(text: text, reply: reply, record: true)
             }
             return
         }
@@ -388,6 +395,14 @@ final class AppModel: ObservableObject {
                 self.busy = false
             }
         }
+    }
+
+    private func postAgenda(text: String, reply: String, record: Bool) {
+        archive.append(ChatMessage(role: .user, text: text))
+        archive.append(ChatMessage(role: .assistant, text: reply))
+        if record { board.noteAgenda(reply) }
+        saveChats()
+        busy = false
     }
 
     private func commit(text: String, entry: ModelEntry, photos: [String], bitmaps: [VisionBitmap], files: [OutgoingFile], summaryShape: String?, summaryWords: Int?, reserveTokens: Int, clock: String? = nil) {

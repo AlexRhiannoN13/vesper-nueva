@@ -22,6 +22,7 @@ struct RootView: View {
         switch feature {
         case .chat: ChatScreen { path.append(.models) }
         case .images: ImageGenStudio()
+        case .agents: AgentsScreen()
         case .models: ModelsScreen()
         case .settings: SettingsScreen { path.append(.models) }
         }
