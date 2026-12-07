@@ -74,6 +74,8 @@ final class AppModel: ObservableObject {
     private(set) var chatVisible = false
     /// La pantalla de conversación está abierta: ella lee ahí, no se duplica la lectura sola.
     var conversationOpen = false
+    /// La última respuesta traía la marca de despedida. No se muestra.
+    var farewellMarked = false
 
     private var cancel: CancelFlag?
     /// Bytes del último texto crudo mostrado: un pedazo viejo que llegue tarde no pisa a uno nuevo.
@@ -425,7 +427,8 @@ final class AppModel: ObservableObject {
         lastPartialSave = Date()
         let s = settings
         let path = path(of: entry)
-        let system = Persona.systemPrompt(customNote: s.customNote)
+        let base = Persona.systemPrompt(customNote: s.customNote)
+        let system = conversationOpen ? base + "\n" + Farewell.instruction : base
 
         Task {
             do {
@@ -529,6 +532,7 @@ final class AppModel: ObservableObject {
     private func finishReply(_ id: String, outcome: GenerationOutcome, model: String, contextSize: Int) {
         // El texto final sale del crudo COMPLETO del motor; si quedara vacío, se conserva lo que ya se mostró.
         let parsed = ReplySanitizer.parse(outcome.raw, streaming: false)
+        farewellMarked = Farewell.containsMark(outcome.raw)
         let visible = confirmedPrefix.isEmpty
             ? ReplySanitizer.finalVisible(raw: outcome.raw, lastStreamed: streamingText)
             : ResumeMerge.combine(confirmed: confirmedPrefix, continuationRaw: outcome.raw, streaming: false)

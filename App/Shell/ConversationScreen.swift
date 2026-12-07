@@ -42,7 +42,9 @@ struct ConversationScreen: View {
             }
             guard session.snapshot.phase == .thinking else { return }
             if let reply = spokenReply {
-                session.noteReply(reply)
+                let marked = app.farewellMarked
+                app.farewellMarked = false
+                session.noteReply(reply, marked: marked)
             } else {
                 session.noteReplyEmpty()
             }

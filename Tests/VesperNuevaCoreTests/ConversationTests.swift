@@ -138,15 +138,17 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(EchoGuard.onlyYours(heard: "contame otra cosa", spoken: hers), "contame otra cosa")
     }
 
-    func testChaoChaoHangsUpAfterAPause() {
-        XCTAssertTrue(Farewell.matches("chao chao"))
-        XCTAssertTrue(Farewell.matches("chau, chau"))
-        XCTAssertTrue(Farewell.matches("adiós"))
-        XCTAssertTrue(Farewell.matches("ciao ciao"))
-        XCTAssertTrue(Farewell.matches("bueno, chao"))
-        XCTAssertTrue(Farewell.matches("hasta luego"))
-        XCTAssertTrue(Farewell.matches("Hola Alex en qué te puedo ayudar chao chao"))
-        XCTAssertFalse(Farewell.matches("chao, contame otra cosa"))
+    func testGoodbyeClosesOnlyWhenBothSaidIt() {
+        XCTAssertTrue(Farewell.userSaidGoodbye("chau"))
+        XCTAssertTrue(Farewell.userSaidGoodbye("chao chao"))
+        XCTAssertFalse(Farewell.userSaidGoodbye("le dije chau a mi vieja"))
+        XCTAssertFalse(Farewell.shouldClose(user: "le dije chau a mi vieja", reply: "Chau \(Farewell.mark)"))
+        XCTAssertTrue(Farewell.shouldClose(user: "chau", reply: "Chau, nos vemos."))
+        XCTAssertTrue(Farewell.shouldClose(user: "chau", reply: "Listo \(Farewell.mark)", marked: true))
+        XCTAssertFalse(Farewell.shouldClose(user: "chau", reply: "Te cuento lo de la foto."))
+        XCTAssertEqual(Farewell.visible("Chau. \(Farewell.mark)"), "Chau.")
+        XCTAssertFalse(Farewell.closes(voiceHeard: true))
+        XCTAssertTrue(Farewell.closes(voiceHeard: false))
         XCTAssertEqual(Farewell.pause, 3)
     }
 }

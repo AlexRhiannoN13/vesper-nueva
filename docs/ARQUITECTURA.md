@@ -27,7 +27,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 6. **0.6.0.** Solapa Imágenes: FLUX.2 klein con la clave de Cloudflare en el Llavero, o Image Playground. La configuración queda guardada.
 7. **0.7.1.** Varias fotos en el mismo mensaje, si el modelo tiene mmproj, y un PDF o TXT.
 8. **0.8.1, paso 8.** El límite de fotos se cuenta con el mmproj antes de mandar, con la marca real del proyector, junto con el sistema, la charla y el texto. Si no entran, no se guarda el mensaje. La charla se acomoda al lugar que queda después de las fotos. Varios PDF y TXT, con el corte exacto. Formato de resumen medido por la app. Al copiar, [Foto 1] y [Archivo: nombre].
-9. **0.9.7, paso 9.** Conversación. «Chao chao», «chau», «ciao», «adiós», «hasta luego» o «nos vemos» cierra el micrófono y a los 3 segundos corta; no se queda esperando. Interrumpir: al empezar a hablar ella el reconocimiento arranca de cero, y con dos palabras nuevas al final la corta sin esperar a tapar toda la frase. Lo que se manda es el final nuevo, no la mezcla. El dictado del campo sigue sin mandar solo. Todo en el iPhone.
+9. **0.9.8, paso 9.** Conversación. No corta al oír «chau». Cierra solo si el último mensaje de quien habla es corto y es una despedida, y VESPER también se despidió (una marca ⟦c⟧ al final, que no se muestra ni se lee; si falta pero los dos se despidieron, igual vale). Recién cuando termina de decirlo abre el micrófono y espera 3 segundos. Si hay voz, sigue la misma charla. Si no, corta. «Le dije chau a mi vieja» no es una despedida. El dictado del campo sigue sin mandar solo. Todo en el iPhone.
 10. Pendiente, una por build: alarmas, memoria.
 
 ## Motor

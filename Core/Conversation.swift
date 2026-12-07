@@ -244,23 +244,52 @@ enum EchoGuard {
     }
 }
 
-/// «Chao chao» cierra la conversación sola, después de una pausa.
+/// La conversación se cierra sola solo si los dos se despidieron, y después de que ella terminó de hablar.
 enum Farewell {
     static let pause: TimeInterval = 3
+    /// Al final de la respuesta. No se muestra y no se lee.
+    static let mark = "⟦c⟧"
+    /// Se suma al sistema solo mientras la conversación está abierta.
+    static let instruction = "Si te despedís, terminá esa respuesta con ⟦c⟧ y nada después. Ese signo no se dice."
 
-    static func matches(_ text: String) -> Bool {
+    /// El último mensaje de quien habla es corto y es una despedida. Una frase que solo nombra la palabra, no.
+    static func userSaidGoodbye(_ text: String) -> Bool {
         let parts = EchoGuard.tokens(text)
-        guard !parts.isEmpty else { return false }
+        guard (1...4).contains(parts.count) else { return false }
         let fillers: Set<String> = ["eh", "ok", "bueno", "dale", "listo", "ya", "vesper", "gracias", "che"]
-        if parts.count <= 5 {
-            let core = parts.filter { !fillers.contains($0) }
-            if !core.isEmpty, core.allSatisfy(isBye) { return true }
-        }
+        let core = parts.filter { !fillers.contains($0) }
+        guard !core.isEmpty else { return false }
+        if core.allSatisfy(isBye) { return true }
         let joined = parts.joined(separator: " ")
-        if joined.hasSuffix("hasta luego") || joined.hasSuffix("nos vemos") { return true }
-        let tail = parts.suffix(2)
-        return tail.count == 2 && tail.allSatisfy(isBye)
+        return joined == "hasta luego" || joined == "nos vemos"
     }
+
+    static func containsMark(_ text: String) -> Bool { text.contains(mark) }
+
+    static func visible(_ text: String) -> String {
+        guard text.contains(mark) else { return text }
+        return text.replacingOccurrences(of: mark, with: "")
+            .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Ella se despidió: hay marca, o el texto visible arranca como despedida.
+    static func sheSaidGoodbye(_ text: String, marked: Bool = false) -> Bool {
+        if marked || containsMark(text) { return true }
+        let parts = EchoGuard.tokens(visible(text))
+        guard !parts.isEmpty, parts.count <= 12 else { return false }
+        let joined = parts.joined(separator: " ")
+        if joined.hasPrefix("hasta luego") || joined.hasPrefix("nos vemos") { return true }
+        return parts.prefix(2).contains(where: isBye)
+    }
+
+    /// Cerrar solo si el mensaje de quien habla es una despedida corta y ella también se despidió.
+    static func shouldClose(user: String, reply: String, marked: Bool = false) -> Bool {
+        userSaidGoodbye(user) && sheSaidGoodbye(reply, marked: marked)
+    }
+
+    /// En los 3 segundos, si hubo voz se sigue. Si no, se cierra.
+    static func closes(voiceHeard: Bool) -> Bool { !voiceHeard }
 
     private static func isBye(_ token: String) -> Bool {
         token == "adios" || token == "bye" || token.range(of: #"^(chao|chau|ciao)+$"#, options: .regularExpression) != nil

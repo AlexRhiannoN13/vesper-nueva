@@ -87,6 +87,7 @@ enum ReplySanitizer {
             visible = trimPartialMarker(visible, streaming: streaming)
         }
         visible = removeUnknownControlTokens(visible)
+        visible = Farewell.visible(visible)
         return Result(visible: visible.trimmingCharacters(in: .whitespacesAndNewlines),
                       thought: thought.trimmingCharacters(in: .whitespacesAndNewlines),
                       thoughtOpen: inThought || awaitingChannelName,
