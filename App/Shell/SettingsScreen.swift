@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.7. En el menú, Agentes muestra la agenda. «Activo» solo si una quedó de verdad.")
+                Text("VESPER Nueva 0.10.8. Inicio: Imágenes, Agentes y Ajustes. Una imagen se pide en el chat con el motor que ya elegiste.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

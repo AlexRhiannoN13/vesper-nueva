@@ -50,7 +50,7 @@ enum Feature: String, CaseIterable, Codable {
         }
     }
 
-    var onHome: Bool { self == .chat || self == .images }
+    var onHome: Bool { self == .chat || self == .images || self == .agents || self == .settings }
     /// Tiene entrada en el menú ☰ de arriba a la derecha.
     var inMenu: Bool { self == .agents || self == .models || self == .settings }
 

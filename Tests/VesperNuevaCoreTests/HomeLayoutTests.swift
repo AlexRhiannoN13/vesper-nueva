@@ -3,7 +3,7 @@ import XCTest
 
 final class HomeLayoutTests: XCTestCase {
     func testOnlyRealFeaturesAppear() {
-        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images"])
+        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images", "agents", "settings"])
         XCTAssertEqual(Feature.menuFeatures, [.agents, .models, .settings])
         XCTAssertFalse(Feature.allCases.contains { $0.rawValue == "voice" || $0.rawValue == "memory" })
     }
@@ -11,10 +11,11 @@ final class HomeLayoutTests: XCTestCase {
     func testChatOnTopHidesItFromGrid() {
         var l = HomeLayout.factory
         XCTAssertTrue(l.heroVisible)
-        XCTAssertEqual(l.visible.map(\.id), ["images"])
+        XCTAssertEqual(l.visible.map(\.id), ["images", "agents", "settings"])
         l.chatOnTop = false
         XCTAssertFalse(l.heroVisible)
-        XCTAssertEqual(l.visible.map(\.id), ["chat", "images"])
+        XCTAssertEqual(l.visible.map(\.id), ["chat", "images", "agents", "settings"])
+        XCTAssertEqual(HomeLayout.rows(HomeLayout.factory.visible).map { $0.map(\.id) }, [["images", "agents"], ["settings"]])
     }
 
     func testHideShowAndHiddenList() {
@@ -22,8 +23,10 @@ final class HomeLayoutTests: XCTestCase {
         l.chatOnTop = false
         l.hide("chat")
         l.hide("images")
+        l.hide("agents")
+        l.hide("settings")
         XCTAssertTrue(l.visible.isEmpty)
-        XCTAssertEqual(l.hiddenTiles.map(\.id), ["chat", "images"])
+        XCTAssertEqual(l.hiddenTiles.map(\.id), ["chat", "images", "agents", "settings"])
         l.show("chat")
         XCTAssertEqual(l.visible.map(\.id), ["chat"])
     }

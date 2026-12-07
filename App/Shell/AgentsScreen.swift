@@ -44,6 +44,50 @@ struct AgentsScreen: View {
                     .foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            imageCard
+        }
+    }
+
+    private var imageCard: some View {
+        VKCard(title: "Imágenes", symbol: "photo", accent: VK.accent(Feature.images.accentHex),
+               caption: "Creá desde el chat con el motor, el formato y el tamaño que ya guardaste en Imágenes. No los vuelve a elegir.") {
+            HStack {
+                Text(app.board.imagesBadge)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(imageBadge)
+                Spacer()
+            }
+            Toggle("Recibe pedidos de la charla", isOn: $app.board.imagesEnabled)
+                .font(.subheadline)
+                .tint(VK.venus)
+            if !app.board.imagesLast.isEmpty {
+                Text(app.board.imagesLast)
+                    .font(.footnote)
+                    .foregroundStyle(VK.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { runImageProbe() } label: { Label("Probar el lector", systemImage: "checkmark") }
+                .buttonStyle(VKButtonStyle())
+            if !imageProbe.isEmpty {
+                Text(imageProbe)
+                    .font(.footnote)
+                    .foregroundStyle(VK.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("«Activo» aparece cuando una imagen queda de verdad. Esta prueba no la crea.")
+                .font(.caption)
+                .foregroundStyle(VK.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @State private var imageProbe = ""
+
+    private var imageBadge: Color {
+        switch app.board.imagesBadge {
+        case "Activo": return VK.venusText
+        case "Apagado": return VK.muted
+        default: return VK.warn
         }
     }
 
@@ -69,6 +113,14 @@ struct AgentsScreen: View {
             let permits = await AgendaRunner.permits()
             probe = "\(understood)\nAlarma \(permits.alarms.label). Calendario \(permits.calendar.label). Recordatorios \(permits.reminders.label)."
             probing = false
+        }
+    }
+
+    private func runImageProbe() {
+        if let prompt = ImageAsk.extract("Creame una imagen de un faro al atardecer") {
+            imageProbe = "El lector entendió: «\(prompt)». No la creé. Usa el motor guardado en Imágenes."
+        } else {
+            imageProbe = "El lector no entendió la prueba."
         }
     }
 }

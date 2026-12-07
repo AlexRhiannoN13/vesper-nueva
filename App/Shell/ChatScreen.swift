@@ -339,8 +339,22 @@ struct ChatScreen: View {
                 } else { assistantBubble(m, text: app.streamingText, streaming: true) }
             } else {
                 VStack(alignment: .leading, spacing: VK.Space.s) {
+                    if let photos = m.photos, !photos.isEmpty { photoStrip(photos) }
                     if !m.text.isEmpty { assistantBubble(m, text: m.text, streaming: false) }
                     if let cut = m.interruption { interruptionRow(m, cut) }
+                }
+            }
+        }
+    }
+
+    private func photoStrip(_ photos: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(photos.enumerated()), id: \.offset) { _, name in
+                    if let url = app.attachmentURL(name), let image = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: image).resizable().scaledToFill().frame(width: 180, height: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
                 }
             }
         }
@@ -355,21 +369,7 @@ struct ChatScreen: View {
                     .foregroundStyle(VK.sendText)
                     .padding(.trailing, 6)
                 VStack(alignment: .trailing, spacing: 8) {
-                    if let photos = m.photos, !photos.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(Array(photos.enumerated()), id: \.offset) { index, name in
-                                    VStack(spacing: 4) {
-                                        if let url = app.attachmentURL(name), let image = UIImage(contentsOfFile: url.path) {
-                                            Image(uiImage: image).resizable().scaledToFill().frame(width: 120, height: 90)
-                                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                        }
-                                        Text("Foto \(index + 1)").font(.caption2).foregroundStyle(VK.muted)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    if let photos = m.photos, !photos.isEmpty { photoStrip(photos) }
                     if let files = m.files, !files.isEmpty {
                         VStack(alignment: .trailing, spacing: 2) {
                             ForEach(Array(files.enumerated()), id: \.offset) { _, file in

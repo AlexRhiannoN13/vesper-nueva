@@ -116,6 +116,34 @@ final class ImageStudioStore: ObservableObject {
         }
     }
 
+    /// La misma generación que el botón Crear, para el chat. Usa el motor y los ajustes ya guardados.
+    func make(prompt: String) async -> Result<GalleryItem, ImageFailure> {
+        let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return .failure(ImageFailure(message: "falta qué imagen crear")) }
+        guard !working else { return .failure(ImageFailure(message: "ya hay una imagen generándose")) }
+        if SecretGuard.isSecret(clean) { return .failure(ImageFailure(message: "eso parece una clave: no la mando")) }
+        keep()
+        working = true
+        status = settings.generator == .flux ? "Pidiéndola a FLUX en Cloudflare…" : "Generándola en tu iPhone con Apple…"
+        gallery.remember(clean)
+        gallery.save(index)
+        let chosen = settings
+        let outcome: Result<(Data, Int, Int), ImageFailure>
+        if chosen.generator == .flux {
+            let size = ImageGen.size(chosen.aspect, chosen.resolution)
+            outcome = await Self.flux(prompt: clean, width: size.width, height: size.height)
+        } else {
+            outcome = await Self.apple(prompt: clean, style: chosen.style)
+        }
+        finish(outcome, prompt: clean, generator: chosen.generator, style: chosen.generator == .apple ? chosen.style : nil)
+        switch outcome {
+        case .failure(let failure): return .failure(failure)
+        case .success:
+            if let last { return .success(last) }
+            return .failure(ImageFailure(message: status))
+        }
+    }
+
     struct ImageFailure: Error { var message: String }
 
     private func finish(_ outcome: Result<(Data, Int, Int), ImageFailure>, prompt: String, generator: ImageGenerator, style: String?) {
@@ -203,7 +231,7 @@ final class ImageStudioStore: ObservableObject {
 }
 
 struct ImageGenStudio: View {
-    @StateObject private var store = ImageStudioStore(base: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("VESPER-Nueva", isDirectory: true))
+    @EnvironmentObject private var store: ImageStudioStore
     @State private var prompt = ""
     @State private var keySet = CloudflareKey.isSet
     @State private var viewing: GalleryItem?

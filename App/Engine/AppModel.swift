@@ -74,6 +74,7 @@ final class AppModel: ObservableObject {
 
     let speech = SpeechReader()
     let dictation = Dictation()
+    let images: ImageStudioStore
     /// El chat está en pantalla: solo entonces se lee sola una respuesta.
     private(set) var chatVisible = false
     /// La pantalla de conversación está abierta: ella lee ahí, no se duplica la lectura sola.
@@ -113,6 +114,7 @@ final class AppModel: ObservableObject {
         voice = VoiceSettings.load(.standard)
         interface = InterfacePrefs.load(.standard)
         board = SpecialistBoard.load(.standard)
+        images = ImageStudioStore(base: base)
         // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.
         dictation.onEvent = { [weak self] kind, code, ms in
             Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
@@ -338,6 +340,29 @@ final class AppModel: ObservableObject {
         }
         let shape = usableFiles.isEmpty ? nil : summaryShape
         let words = usableFiles.isEmpty ? nil : summaryWords
+        if bitmaps.isEmpty && usableFiles.isEmpty, let picture = ImageAsk.extract(text) {
+            speech.stop()
+            dictation.cancel()
+            busy = true
+            accepted()
+            if !board.imagesEnabled {
+                Task { self.postTool(text: text, reply: SpecialistBoard.imagesOff, photos: nil, record: nil) }
+                return
+            }
+            Task {
+                let outcome = await self.images.make(prompt: picture)
+                switch outcome {
+                case .success(let item):
+                    let name = self.stage(item)
+                    var line = "Listo, imagen de «\(picture)». La hice con \(item.generator.label), \(item.width)×\(item.height)."
+                    line += name == nil ? " Quedó en Imágenes." : " Quedó en el chat y en Imágenes."
+                    self.postTool(text: text, reply: line, photos: name.map { [$0] }, record: { self.board.noteImages($0) })
+                case .failure(let failure):
+                    self.postTool(text: text, reply: "No quedó. \(failure.message).", photos: nil, record: { self.board.noteImages($0) })
+                }
+            }
+            return
+        }
         if bitmaps.isEmpty {
             let now = Date()
             let zone = TimeZone.current
@@ -353,12 +378,12 @@ final class AppModel: ObservableObject {
             accepted()
             if !board.agendaEnabled {
                 let reply = SpecialistBoard.agendaOff
-                Task { self.postAgenda(text: text, reply: reply, record: false) }
+                Task { self.postTool(text: text, reply: reply, photos: nil, record: nil) }
                 return
             }
             Task {
                 let reply = await AgendaRunner.perform(reading, timeZone: zone)
-                self.postAgenda(text: text, reply: reply, record: true)
+                self.postTool(text: text, reply: reply, photos: nil, record: { self.board.noteAgenda($0) })
             }
             return
         }
@@ -397,12 +422,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func postAgenda(text: String, reply: String, record: Bool) {
+    private func postTool(text: String, reply: String, photos: [String]?, record: ((String) -> Void)?) {
         archive.append(ChatMessage(role: .user, text: text))
-        archive.append(ChatMessage(role: .assistant, text: reply))
-        if record { board.noteAgenda(reply) }
+        archive.append(ChatMessage(role: .assistant, text: reply, photos: photos))
+        record?(reply)
         saveChats()
         busy = false
+    }
+
+    private func stage(_ item: GalleryItem) -> String? {
+        let source = images.url(item)
+        guard FileManager.default.fileExists(atPath: source.path) else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+            let dest = attachmentsDir.appendingPathComponent(item.file)
+            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+            try FileManager.default.copyItem(at: source, to: dest)
+            return item.file
+        } catch { return nil }
     }
 
     private func commit(text: String, entry: ModelEntry, photos: [String], bitmaps: [VisionBitmap], files: [OutgoingFile], summaryShape: String?, summaryWords: Int?, reserveTokens: Int, clock: String? = nil) {

@@ -21,7 +21,7 @@ struct RootView: View {
     @ViewBuilder private func screen(for feature: Feature) -> some View {
         switch feature {
         case .chat: ChatScreen { path.append(.models) }
-        case .images: ImageGenStudio()
+        case .images: ImageGenStudio().environmentObject(app.images)
         case .agents: AgentsScreen()
         case .models: ModelsScreen()
         case .settings: SettingsScreen { path.append(.models) }

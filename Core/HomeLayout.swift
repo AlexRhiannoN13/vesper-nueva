@@ -30,7 +30,9 @@ struct HomeLayout: Codable, Equatable {
     static let glowRange: ClosedRange<Double> = 0...2
 
     static var factoryOrder: [String] { Feature.homeFeatures.map(\.rawValue) }
-    static var factory: HomeLayout { HomeLayout(tiles: factoryOrder.map { HomeTile(id: $0) }) }
+    static var factory: HomeLayout {
+        HomeLayout(tiles: factoryOrder.map { HomeTile(id: $0, wide: $0 == Feature.settings.rawValue) })
+    }
 
     /// Mosaicos de la grilla (el chat no se repite si está arriba).
     var visible: [HomeTile] { tiles.filter { !$0.hidden && !(chatOnTop && $0.id == Self.hero) } }
@@ -45,7 +47,9 @@ struct HomeLayout: Codable, Equatable {
         var seen = Set<String>()
         let knownSet = Set(known)
         copy.tiles = tiles.filter { knownSet.contains($0.id) && seen.insert($0.id).inserted }
-        for id in known where !seen.contains(id) { copy.tiles.append(HomeTile(id: id)) }
+        for id in known where !seen.contains(id) {
+            copy.tiles.append(HomeTile(id: id, wide: id == Feature.settings.rawValue))
+        }
         copy.glow = min(Self.glowRange.upperBound, max(Self.glowRange.lowerBound, glow.isFinite ? glow : 1))
         return copy
     }

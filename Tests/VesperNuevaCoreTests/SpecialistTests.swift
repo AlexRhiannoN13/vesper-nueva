@@ -20,7 +20,24 @@ final class SpecialistTests: XCTestCase {
 
     func testAgentsIsARealMenuEntry() {
         XCTAssertEqual(Feature.menuFeatures, [.agents, .models, .settings])
-        XCTAssertFalse(Feature.agents.onHome)
-        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images"])
+        XCTAssertFalse(Feature.agents.onHome == false)
+        XCTAssertTrue(Feature.agents.onHome)
+        XCTAssertTrue(Feature.settings.onHome)
+        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images", "agents", "settings"])
+    }
+
+    func testImageAskTakesThePromptAndLeavesAgendaAlone() {
+        XCTAssertEqual(ImageAsk.extract("Creame una imagen de una ciudad futurista de noche"), "una ciudad futurista de noche")
+        XCTAssertEqual(ImageAsk.extract("Dibujame un faro al atardecer"), "un faro al atardecer")
+        XCTAssertNil(ImageAsk.extract("creame un recordatorio de comprar leche"))
+        XCTAssertNil(ImageAsk.extract("poneme una alarma a las 8"))
+    }
+
+    func testOldBoardKeepsAgendaWhenImagesArrive() {
+        let old = #"{"agendaEnabled":false,"agendaProven":true,"agendaLast":"Listo"}"#.data(using: .utf8)!
+        let board = try? JSONDecoder().decode(SpecialistBoard.self, from: old)
+        XCTAssertEqual(board?.agendaEnabled, false)
+        XCTAssertEqual(board?.agendaProven, true)
+        XCTAssertEqual(board?.imagesBadge, "Sin probar")
     }
 }
