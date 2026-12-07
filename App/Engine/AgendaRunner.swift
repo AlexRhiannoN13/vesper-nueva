@@ -179,24 +179,26 @@ enum AgendaRunner {
         let events = store.events(matching: store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: nil))
         let needle = fold(draft.title)
         let matches = events.filter { event in
+            guard let start = event.startDate else { return false }
             if let from = draft.shiftFrom {
-                let sameClock = calendar.component(.hour, from: event.startDate) == calendar.component(.hour, from: from)
-                    && calendar.component(.minute, from: event.startDate) == calendar.component(.minute, from: from)
+                let sameClock = calendar.component(.hour, from: start) == calendar.component(.hour, from: from)
+                    && calendar.component(.minute, from: start) == calendar.component(.minute, from: from)
                 if !sameClock { return false }
-                if draft.pinDay { return calendar.isDate(event.startDate, inSameDayAs: from) }
+                if draft.pinDay { return calendar.isDate(start, inSameDayAs: from) }
                 return true
             }
             return fold(event.title).contains(needle)
         }
-        guard let event = matches.sorted(by: { $0.startDate < $1.startDate }).first(where: { $0.endDate > Date().addingTimeInterval(-3600) }) ?? matches.first else {
+        guard let event = matches.sorted(by: { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }).first(where: { ($0.endDate ?? .distantPast) > Date().addingTimeInterval(-3600) }) ?? matches.first,
+              let oldStart = event.startDate, let oldEnd = event.endDate else {
             throw AgendaFailure("no encontré esa reunión para moverla")
         }
-        let daySource = draft.pinDay ? to : event.startDate
+        let daySource = draft.pinDay ? to : oldStart
         var parts = calendar.dateComponents([.year, .month, .day], from: daySource)
         parts.hour = calendar.component(.hour, from: to)
         parts.minute = calendar.component(.minute, from: to)
         guard let newStart = calendar.date(from: parts) else { throw AgendaFailure("no pude calcular la hora") }
-        let pair = AgendaEdit.shifted(start: event.startDate, end: event.endDate, to: newStart)
+        let pair = AgendaEdit.shifted(start: oldStart, end: oldEnd, to: newStart)
         event.startDate = pair.start
         event.endDate = pair.end
         try store.save(event, span: .thisEvent)
