@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.3. El nombre es lo que ponés entre comillas, o después de «que diga». Al mediodía es las 12.")
+                Text("VESPER Nueva 0.10.4. Si la agenda quedó hecha, ella dice «Quedó…» y no «no puedo». El nombre es lo que va entre comillas.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

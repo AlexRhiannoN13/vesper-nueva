@@ -133,20 +133,20 @@ enum Agenda {
                 line = "La app creó un evento en el Calendario: «\(draft.title)», de \(when ?? "el momento pedido") a \(end ?? "una hora después")."
             }
         }
-        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No digas que el aviso no está. No inventes otra hora ni otro nombre."
+        return "Pedido de agenda (ya quedó hecho): \(line) Respondé una sola frase que empiece con «Quedó», con ese nombre y esa hora. No digas «no puedo» ni «la app se encarga»."
     }
 
     static func receiptMoved(title: String, start: Date, end: Date, timeZone: TimeZone) -> String {
         let line = "La app movió «\(title)» a \(whenLine(start, timeZone: timeZone)) y termina a las \(hourMinute(end, timeZone: timeZone)). La duración quedó igual."
-        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No digas que el aviso no está. No inventes otra hora ni otro nombre."
+        return "Pedido de agenda (ya quedó hecho): \(line) Respondé una sola frase que empiece con «Quedó», con ese nombre y esa hora. No digas «no puedo» ni «la app se encarga»."
     }
 
     static func receipt(incomplete kind: AgendaKind, missing: String) -> String {
-        "Pedido de agenda (lo resuelve la app, no vos): pidió \(kind.noun) pero \(missing). Preguntá solo eso. No digas que ya lo hiciste."
+        "Pedido de agenda (todavía no está hecho): pidió \(kind.noun) pero \(missing). Preguntá solo eso. No digas que ya quedó."
     }
 
     static func receipt(failed reason: String) -> String {
-        "Pedido de agenda (lo resolvió la app, no vos): no pudo hacerlo. Motivo: \(reason). Decilo así, en una frase. No inventes que quedó hecho."
+        "Pedido de agenda (no quedó hecho): Motivo: \(reason). Decilo en una frase. No inventes que quedó."
     }
 
     static func whenLine(_ date: Date, timeZone: TimeZone) -> String {
@@ -239,20 +239,13 @@ enum Agenda {
     }
 
     private static func clock(in folded: String) -> (hour: Int, minute: Int)? {
-        guard let match = folded.range(of: #"a las (\d{1,2})(?:[:.](\d{2}))?(?: de la (manana|tarde|noche))?"#, options: .regularExpression) else { return nil }
-        let piece = String(folded[match])
-        guard let hourRaw = firstMatch(#"(\d{1,2})"#, in: piece), var hour = Int(hourRaw), hour <= 23 else { return nil }
-        let minute = Int(firstMatch(#"[:.](\d{2})"#, in: piece) ?? "") ?? 0
-        if minute > 59 { return nil }
-        if piece.contains("tarde"), hour < 12 { hour += 12 }
-        if piece.contains("noche"), hour < 12 { hour = hour == 12 ? 0 : hour + 12 }
-        if piece.contains("manana"), hour == 12 { hour = 0 }
-        if hour > 23 { return nil }
-        return (hour, minute)
+        clocks(in: folded).first
     }
 
     private static func clocks(in folded: String) -> [(hour: Int, minute: Int)] {
-        guard let regex = try? NSRegularExpression(pattern: #"las (\d{1,2})(?:[:.](\d{2}))?(?: de la (manana|tarde|noche))?"#) else { return [] }
+        let names = hourNames.joined(separator: "|")
+        let pattern = "las (\\d{1,2}|\(names))(?:[:.](\\d{2}))?(?: y (media|cuarto))?(?: de la (manana|tarde|noche))?"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(folded.startIndex..., in: folded)
         var found: [(Int, Int)] = []
         regex.enumerateMatches(in: folded, range: range) { match, _, _ in
@@ -262,10 +255,15 @@ enum Agenda {
                 guard hit.location != NSNotFound, let span = Range(hit, in: folded) else { return nil }
                 return String(folded[span])
             }
-            guard let raw = group(1), var hour = Int(raw), hour <= 23 else { return }
-            let minute = Int(group(2) ?? "") ?? 0
-            guard minute <= 59 else { return }
+            guard let raw = group(1), var hour = hourValue(raw) else { return }
+            var minute = Int(group(2) ?? "") ?? 0
             switch group(3) {
+            case "media": minute = 30
+            case "cuarto": minute = 15
+            default: break
+            }
+            guard minute <= 59 else { return }
+            switch group(4) {
             case "tarde" where hour < 12: hour += 12
             case "noche" where hour < 12: hour = hour == 12 ? 0 : hour + 12
             case "manana" where hour == 12: hour = 0
@@ -275,6 +273,14 @@ enum Agenda {
         }
         if found.isEmpty, let named = namedClock(in: folded) { found.append(named) }
         return found
+    }
+
+    private static let hourNames = ["diecinueve", "dieciocho", "diecisiete", "dieciseis", "veintiuna", "veintiuno", "veintidos", "veintitres", "catorce", "quince", "trece", "doce", "once", "diez", "nueve", "ocho", "siete", "veinte", "cinco", "cuatro", "tres", "seis", "dos", "una"]
+
+    private static func hourValue(_ raw: String) -> Int? {
+        if let number = Int(raw), number <= 23 { return number }
+        let names = ["una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiuno": 21, "veintiuna": 21, "veintidos": 22, "veintitres": 23]
+        return names[raw]
     }
 
     private static func namedClock(in folded: String) -> (hour: Int, minute: Int)? {
@@ -328,35 +334,77 @@ enum Agenda {
 
     private static let drop: Set<String> = commands.union(shiftWords).union([
         "agregale", "sumale", "marcalo", "marcala", "pasale",
-        "alarma", "recordatorio", "calendario", "reunion", "evento", "turno", "a", "las", "en", "minutos", "minuto",
-        "hora", "horas", "una", "un", "de", "la", "el", "los", "manana", "hoy", "pasado", "lunes", "martes",
-        "miercoles", "jueves", "viernes", "sabado", "domingo", "tarde", "noche", "media", "para", "que",
+        "alarma", "recordatorio", "calendario", "reunion", "evento", "turno", "las", "minutos", "minuto",
+        "hora", "horas", "manana", "hoy", "pasado", "lunes", "martes",
+        "miercoles", "jueves", "viernes", "sabado", "domingo", "tarde", "noche", "media", "que",
         "me", "mi", "por", "favor", "vesper", "urgente", "urgencia", "prioritario", "prioridad",
         "aviso", "avisame", "avisa", "alerta", "alertame", "notificacion", "notificame", "sin",
-        "diga", "decir", "nombre", "titulo", "titulado", "titulada", "llamado", "llamada",
-        "caracter", "mediodia", "medianoche", "horario", "vos", "con"
+        "diga", "decir", "nombre", "titulo", "titulado", "titulada", "llamado", "llamada", "llame", "llama",
+        "caracter", "mediodia", "medianoche", "horario", "vos", "se", "es"
     ])
 
-    /// El nombre es lo que va entre comillas. Si no hay, lo que sigue a «que diga» o «con el nombre».
+    /// El nombre es lo que va entre comillas, lo que sigue a «que diga» o «que se llame»,
+    /// o lo que queda dicho. Por voz no hay comillas: «ir de compras» se guarda así, con el «de».
     private static func title(from words: [String], kind: AgendaKind, raw: String) -> String {
         if let exact = quoted(in: raw) { return exact }
         if let introduced = introduced(in: raw) { return introduced }
-        var kept: [String] = []
-        var skippingTime = false
-        for word in words {
-            if word == "a" || word == "en" { skippingTime = true }
-            if skippingTime {
-                if drop.contains(word) || Int(word) != nil { continue }
-                skippingTime = false
-            }
-            if drop.contains(word) || (Int(word) != nil && word.count <= 2) { continue }
-            kept.append(word)
+        let pieces = spokenPieces(raw)
+        let kindWords: Set<String> = ["reunion", "evento", "turno", "alarma", "recordatorio"]
+        let bridges: Set<String> = ["de", "del", "el", "la", "los", "las", "un", "una", "con", "y", "a", "al", "en", "para"]
+        func timeNumber(at index: Int) -> Bool {
+            let word = pieces[index].folded
+            let isHour = hourValue(word) != nil || (Int(word) != nil && word.count <= 2)
+            return isHour && index > 0 && pieces[index - 1].folded == "las"
         }
-        let joined = kept.joined(separator: " ")
+        let hasMatter = pieces.indices.contains { index in
+            let word = pieces[index].folded
+            if kindWords.contains(word) || drop.contains(word) || bridges.contains(word) || timeNumber(at: index) { return false }
+            return true
+        }
+        var keep = Array(repeating: false, count: pieces.count)
+        for index in pieces.indices {
+            let word = pieces[index].folded
+            let next = index + 1 < pieces.count ? pieces[index + 1].folded : nil
+            if isTimeGlue(word, next: next) || drop.contains(word) || timeNumber(at: index) { continue }
+            if kindWords.contains(word), !hasMatter { continue }
+            keep[index] = true
+        }
+        while let first = keep.firstIndex(of: true), bridges.contains(pieces[first].folded) { keep[first] = false }
+        while let last = keep.lastIndex(of: true), bridges.contains(pieces[last].folded) { keep[last] = false }
+        let joined = pieces.enumerated().filter { keep[$0.offset] }.map(\.element.text).joined(separator: " ")
         if !joined.isEmpty { return joined }
         if kind == .alarm { return "Alarma" }
         if kind == .event, words.contains("reunion") { return "Reunión" }
+        if kind == .event, words.contains("turno") { return "Turno" }
         return ""
+    }
+
+    private static func spokenPieces(_ raw: String) -> [(text: String, folded: String)] {
+        var pieces: [(String, String)] = []
+        var index = raw.startIndex
+        while index < raw.endIndex {
+            if raw[index].isLetter || raw[index].isNumber {
+                let start = index
+                while index < raw.endIndex, raw[index].isLetter || raw[index].isNumber {
+                    index = raw.index(after: index)
+                }
+                let text = String(raw[start..<index])
+                pieces.append((text, fold(text)))
+            } else {
+                index = raw.index(after: index)
+            }
+        }
+        return pieces
+    }
+
+    private static func isTimeGlue(_ word: String, next: String?) -> Bool {
+        guard let next, ["a", "en", "para", "de", "por", "al"].contains(word) else { return false }
+        if next == "las" { return true }
+        if ["manana", "hoy", "mediodia", "medianoche", "media", "cuarto"].contains(next) { return true }
+        if ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"].contains(next) { return true }
+        if hourValue(next) != nil { return true }
+        if let number = Int(next), number <= 23, next.count <= 2 { return true }
+        return false
     }
 
     private static func quoted(in raw: String) -> String? {
@@ -377,7 +425,7 @@ enum Agenda {
     private static func introduced(in raw: String) -> String? {
         let folded = fold(raw)
         guard folded.count == raw.count else { return nil }
-        let markers = ["que diga", "con el nombre de", "con el titulo de", "con el nombre", "con el titulo", "con nombre", "con titulo", "titulado", "titulada", "llamado", "llamada"]
+        let markers = ["que se llame", "se llama", "que diga", "el titulo es", "el nombre es", "con el nombre de", "con el titulo de", "con el nombre", "con el titulo", "con nombre", "con titulo", "titulado", "titulada", "llamado", "llamada"]
         guard let marker = markers.first(where: { folded.contains($0) }), let range = folded.range(of: marker) else { return nil }
         let offset = folded.distance(from: folded.startIndex, to: range.upperBound)
         guard let start = raw.index(raw.startIndex, offsetBy: offset, limitedBy: raw.endIndex) else { return nil }

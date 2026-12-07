@@ -127,6 +127,29 @@ final class AgendaTests: XCTestCase {
         XCTAssertEqual(markedShop.title, "Ir de compras")
     }
 
+    func testSpokenTitleKeepsTheSmallWords() {
+        let event = Agenda.parse("agendame un turno para mañana a las 13 ir de compras", now: now, timeZone: zone)
+        guard case .ready(let shop) = event else { return XCTFail("\(event)") }
+        XCTAssertEqual(shop.title, "ir de compras")
+        XCTAssertEqual(Agenda.whenLine(shop.when!, timeZone: zone), "lunes 7 de diciembre, 13:00")
+
+        let spoken = Agenda.parse("agendame mañana a las tres de la tarde ir de compras", now: now, timeZone: zone)
+        guard case .ready(let afternoon) = spoken else { return XCTFail("\(spoken)") }
+        XCTAssertEqual(afternoon.title, "ir de compras")
+        XCTAssertEqual(Agenda.hourMinute(afternoon.when!, timeZone: zone), "15:00")
+
+        let gift = Agenda.parse("recordame comprar el regalo de Mora hoy al mediodía", now: now, timeZone: zone)
+        guard case .ready(let mora) = gift else { return XCTFail("\(gift)") }
+        XCTAssertEqual(mora.title, "comprar el regalo de Mora")
+        XCTAssertEqual(Agenda.whenLine(mora.when!, timeZone: zone), "domingo 6 de diciembre, 12:00")
+        XCTAssertTrue(mora.alert)
+
+        let named = Agenda.parse("agendame mañana a las siete que se llame gimnasio", now: now, timeZone: zone)
+        guard case .ready(let gym) = named else { return XCTFail("\(named)") }
+        XCTAssertEqual(gym.title, "gimnasio")
+        XCTAssertEqual(Agenda.hourMinute(gym.when!, timeZone: zone), "07:00")
+    }
+
     func testStoryIsNotAnAlarm() {
         XCTAssertEqual(Agenda.parse("le dije chau a mi vieja", now: now, timeZone: zone), .none)
         XCTAssertEqual(Agenda.parse("qué hora es", now: now, timeZone: zone), .none)
@@ -144,6 +167,8 @@ final class AgendaTests: XCTestCase {
         XCTAssertTrue(note.hasPrefix("Pedido de agenda"))
         XCTAssertTrue(note.contains("no es la del Reloj"))
         XCTAssertTrue(note.contains("silencio"))
+        XCTAssertTrue(note.contains("Quedó"))
+        XCTAssertTrue(note.contains("no puedo"))
         let ringing = Agenda.receipt(done: draft, timeZone: zone, rings: true)
         XCTAssertTrue(ringing.contains("suena aunque el iPhone esté en silencio"))
         XCTAssertFalse(ringing.contains("app Reloj:"))
