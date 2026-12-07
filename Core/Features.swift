@@ -6,9 +6,10 @@ enum Feature: String, CaseIterable, Codable {
     case chat
     case images
     case agents
+    case memory
     case models
     case settings
-    // La voz no tiene mosaico propio. Memoria entra en su build, cuando exista de verdad.
+    // La voz no tiene mosaico propio.
 
     var title: String {
         switch self {
@@ -17,6 +18,7 @@ enum Feature: String, CaseIterable, Codable {
         case .agents: return "Agentes"
         case .models: return "Modelos"
         case .settings: return "Configuración"
+        case .memory: return "Memoria"
         }
     }
 
@@ -27,6 +29,7 @@ enum Feature: String, CaseIterable, Codable {
         case .agents: return "Especialistas que la app ejecuta. El modelo solo dice el resultado."
         case .models: return "Importá un GGUF desde Archivos y elegí cuál usar."
         case .settings: return "Contexto, largo de respuesta, temperatura y el iPhone."
+        case .memory: return "Fichas que vos guardás. Entran en la charla solo si preguntás por ellas."
         }
     }
 
@@ -37,6 +40,7 @@ enum Feature: String, CaseIterable, Codable {
         case .agents: return "person.2.fill"
         case .models: return "cpu"
         case .settings: return "gearshape"
+        case .memory: return "books.vertical.fill"
         }
     }
 
@@ -47,10 +51,11 @@ enum Feature: String, CaseIterable, Codable {
         case .agents: return 0xE2B15A
         case .models: return 0x22D3EE
         case .settings: return 0xB4B4C3
+        case .memory: return 0x7DCEA0
         }
     }
 
-    var onHome: Bool { self == .chat || self == .images || self == .agents || self == .settings }
+    var onHome: Bool { self == .chat || self == .images || self == .agents || self == .settings || self == .memory }
     /// Tiene entrada en el menú ☰ de arriba a la derecha.
     var inMenu: Bool { self == .agents || self == .models || self == .settings }
 

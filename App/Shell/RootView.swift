@@ -25,6 +25,7 @@ struct RootView: View {
         case .agents: AgentsScreen()
         case .models: ModelsScreen()
         case .settings: SettingsScreen { path.append(.models) }
+        case .memory: MemoryScreen()
         }
     }
 }

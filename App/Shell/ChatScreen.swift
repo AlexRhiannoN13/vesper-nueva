@@ -268,7 +268,7 @@ struct ChatScreen: View {
                 Button { openModels() } label: { Label("Ir a Modelos", systemImage: "cpu") }
                     .buttonStyle(VKButtonStyle(primary: true))
             } else {
-                Text("Todo corre en este iPhone, sin internet. La fecha y la hora se las da la app en cada mensaje. Todavía no guarda recuerdos ni tiene herramientas.")
+                Text("Todo corre en este iPhone. La fecha y la hora se las da la app en cada mensaje. Un recuerdo entra solo si preguntás por esa ficha.")
                     .font(.subheadline).foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }

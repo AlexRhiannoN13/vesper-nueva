@@ -62,6 +62,10 @@ final class AppModel: ObservableObject {
     @Published var board: SpecialistBoard {
         didSet { board.save(.standard) }
     }
+    /// Fichas. Apagar no borra. La charla solo las ve si la pregunta pega.
+    @Published var memory: MemoryLibrary {
+        didSet { memory.save(to: memoryURL) }
+    }
     /// Una búsqueda que Gemma está contestando. Las fuentes ya están en el mensaje.
     private var pendingSearch: (replyID: String, spoken: String)?
     @Published private(set) var busy = false
@@ -92,6 +96,7 @@ final class AppModel: ObservableObject {
     var modelsDir: URL { root.appendingPathComponent("Models", isDirectory: true) }
     private var chatsURL: URL { root.appendingPathComponent("chats.json") }
     private var registryURL: URL { root.appendingPathComponent("models.json") }
+    private var memoryURL: URL { root.appendingPathComponent("memory.json") }
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -116,6 +121,7 @@ final class AppModel: ObservableObject {
         voice = VoiceSettings.load(.standard)
         interface = InterfacePrefs.load(.standard)
         board = SpecialistBoard.load(.standard)
+        memory = MemoryLibrary.load(from: base.appendingPathComponent("memory.json"))
         images = ImageStudioStore(base: base)
         // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.
         dictation.onEvent = { [weak self] kind, code, ms in
@@ -397,6 +403,20 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        if bitmaps.isEmpty && usableFiles.isEmpty, let order = MemoryAsk.extract(text) {
+            speech.stop()
+            dictation.cancel()
+            busy = true
+            accepted()
+            if !memory.enabled {
+                Task { self.postTool(text: text, reply: MemoryLibrary.off, photos: nil, record: nil) }
+                return
+            }
+            let group = MemoryTitle.groupName(hint: order.group, body: order.body)
+            let reply = memory.admit(group: group, title: MemoryTitle.cardTitle(order.body), body: order.body)
+            Task { self.postTool(text: text, reply: reply, photos: nil, record: nil) }
+            return
+        }
         if bitmaps.isEmpty {
             let now = Date()
             let zone = TimeZone.current
@@ -485,7 +505,8 @@ final class AppModel: ObservableObject {
                                                  interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
         let stamp = clock ?? ClockLine.block(now: Date(), timeZone: .current)
-        run(replyID: replyID, userID: userID, entry: entry, clock: stamp, prefill: nil, confirmed: "", images: bitmaps, reserveTokens: reserveTokens)
+        let memoryNote = MemoryLookup.note(question: text, library: memory)
+        run(replyID: replyID, userID: userID, entry: entry, clock: stamp, prefill: nil, confirmed: "", images: bitmaps, reserveTokens: reserveTokens, memoryNote: memoryNote)
     }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
@@ -516,7 +537,7 @@ final class AppModel: ObservableObject {
 
     private func run(replyID: String, userID: String?, entry: ModelEntry, clock: String,
                      prefill: String?, confirmed: String, images: [VisionBitmap], reserveTokens: Int,
-                     searchNote: String? = nil, answerCap: Int? = nil) {
+                     searchNote: String? = nil, answerCap: Int? = nil, memoryNote: String? = nil) {
         let flag = CancelFlag()
         cancel = flag
         busy = true
@@ -534,8 +555,10 @@ final class AppModel: ObservableObject {
         let base = Persona.systemPrompt(customNote: s.customNote)
         var system = conversationOpen ? base + "\n" + Farewell.instruction : base
         if let searchNote { system += "\n\n" + searchNote }
-        let thinking = searchNote == nil && s.thinking
-        let maxTokens = answerCap ?? s.maxOutputTokens
+        if let memoryNote { system += "\n\n" + memoryNote }
+        let memoryOnly = memoryNote != nil && searchNote == nil && images.isEmpty
+        let thinking = searchNote == nil && !memoryOnly && s.thinking
+        let maxTokens = answerCap ?? (memoryOnly ? min(s.maxOutputTokens, 220) : s.maxOutputTokens)
 
         Task {
             do {

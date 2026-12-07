@@ -23,7 +23,7 @@ final class SpecialistTests: XCTestCase {
         XCTAssertFalse(Feature.agents.onHome == false)
         XCTAssertTrue(Feature.agents.onHome)
         XCTAssertTrue(Feature.settings.onHome)
-        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images", "agents", "settings"])
+        XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images", "agents", "memory", "settings"])
     }
 
     func testImageAskTakesThePromptAndLeavesAgendaAlone() {

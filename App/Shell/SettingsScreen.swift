@@ -113,7 +113,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.13. «Busca…» te lo cuenta en una respuesta. Las fuentes se abren en «Busqué en internet».")
+                Text("VESPER Nueva 0.10.14. Memoria guarda una ficha con «Memorizar» y solo la usa si preguntás por ella.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
