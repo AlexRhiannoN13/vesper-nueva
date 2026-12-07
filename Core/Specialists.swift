@@ -46,10 +46,10 @@ struct SpecialistBoard: Codable, Equatable {
         if reply.hasPrefix("Listo") { imagesProven = true }
     }
 
-    mutating func noteSearch(_ reply: String) {
+    mutating func noteSearch(_ reply: String, found: Bool = false) {
         let first = reply.split(separator: "\n").first.map(String.init) ?? reply
         searchLast = String(first.prefix(180))
-        if reply.hasPrefix("Listo") { searchProven = true }
+        if found || reply.hasPrefix("Listo") { searchProven = true }
     }
 
     static func load(_ defaults: UserDefaults) -> SpecialistBoard {

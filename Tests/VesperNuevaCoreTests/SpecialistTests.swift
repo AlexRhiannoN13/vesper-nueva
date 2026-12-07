@@ -50,7 +50,7 @@ final class SpecialistTests: XCTestCase {
         XCTAssertEqual(board?.braveOn, false)
     }
 
-    func testSearchAskAndReport() {
+    func testSearchAskAndReport() throws {
         XCTAssertEqual(SearchAsk.extract("Busca el precio del dólar"), "el precio del dólar")
         XCTAssertEqual(SearchAsk.extract("Buscá quién ganó"), "quién ganó")
         XCTAssertEqual(SearchAsk.extract("por favor buscar recetas de pizza"), "recetas de pizza")
@@ -61,5 +61,30 @@ final class SpecialistTests: XCTestCase {
         XCTAssertTrue(report.hasPrefix("Listo"))
         XCTAssertTrue(report.contains("<https://ejemplo.test/dolar>"))
         XCTAssertFalse(SearchReport.text(query: "nada", via: "el modo gratis", hits: []).hasPrefix("Listo"))
+        var zone = TimeZone(identifier: "America/Argentina/Buenos_Aires") ?? .current
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 12)) ?? Date()
+        let hits = [
+            SearchHit(title: "Final del Clausura", url: "https://tn.com.ar/deportes/2026/12/07/river-final", line: "El partido se disputará el sábado 12 de diciembre, en horario a confirmar, en La Plata."),
+            SearchHit(title: "Nota vieja de TyC", url: "https://www.tycsports.com/river-plate/final-id774381.html", line: "Será el sábado 12 de noviembre en el estadio de La Plata.")
+        ]
+        let brief = SearchBriefBuilder.make(query: "cuando juega River la final", via: "Brave", hits: hits, now: now, timeZone: zone, name: "Alex")
+        XCTAssertNil(brief.sources[0].warning)
+        XCTAssertTrue(brief.sources[1].warning?.contains("noviembre") == true)
+        XCTAssertTrue(brief.spoken.contains("12 de diciembre"))
+        XCTAssertTrue(brief.spoken.hasPrefix("Alex,"))
+        XCTAssertFalse(brief.spoken.contains("http"))
+        XCTAssertFalse(brief.spoken.contains("1."))
+        XCTAssertTrue(brief.instruction.contains("No enumeres"))
+        XCTAssertTrue(brief.instruction.contains("No usar"))
+        XCTAssertEqual(SearchSpeak.plain("El sábado.\nhttps://tn.com.ar/x"), "El sábado.")
+        XCTAssertEqual(SearchSpeak.plain("1. Uno\n2. Dos"), "")
+        let old = #"{"id":"a","role":"assistant","text":"hola","at":"2026-12-07T15:00:00Z"}"#.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let message = try decoder.decode(ChatMessage.self, from: old)
+        XCTAssertEqual(message.text, "hola")
+        XCTAssertNil(message.sources)
     }
 }

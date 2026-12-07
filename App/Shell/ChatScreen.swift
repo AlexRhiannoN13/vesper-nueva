@@ -32,6 +32,7 @@ struct ChatScreen: View {
     @State private var pendingFiles: [OutgoingFile] = []
     @State private var showConversation = false
     @State private var openPhoto: String?
+    @State private var openSources: Set<String> = []
     @AppStorage("vesper.summary.shape") private var summaryShape = SummaryShape.paragraphs.rawValue
     @AppStorage("vesper.summary.maxWords") private var summaryMaxWords = 0
 
@@ -426,6 +427,9 @@ struct ChatScreen: View {
                     .foregroundStyle(VK.text)
                     .chatTextSelection(enabled: !choosing)
                     .fixedSize(horizontal: false, vertical: true)
+                if let sources = m.sources, !sources.isEmpty, !choosing {
+                    sourceDrawer(m.id, sources)
+                }
                 if !streaming && !choosing {
                     HStack(spacing: VK.Space.m) {
                         if let stats = m.stats {
@@ -462,6 +466,39 @@ struct ChatScreen: View {
             .frame(maxWidth: 520, alignment: .leading)
             .vkSurface(accent: VK.venus, radius: 22)
             Spacer(minLength: 28)
+        }
+    }
+
+    private func sourceDrawer(_ id: String, _ sources: [SearchSource]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                if openSources.contains(id) { openSources.remove(id) } else { openSources.insert(id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe")
+                    Text("Busqué en internet")
+                    Image(systemName: openSources.contains(id) ? "chevron.up" : "chevron.down")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(VK.muted)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(openSources.contains(id) ? "Cerrar las fuentes" : "Busqué en internet")
+            if openSources.contains(id) {
+                ForEach(sources) { source in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(source.title).font(.caption).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                        if let warning = source.warning {
+                            Text(warning).font(.caption2).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let url = URL(string: source.url) {
+                            Link(destination: url) {
+                                Text(source.url).font(.caption2).foregroundStyle(VK.venusText).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

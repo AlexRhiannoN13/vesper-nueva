@@ -136,7 +136,7 @@ struct SearchAgentCard: View {
 
     var body: some View {
         VKCard(title: "Búsqueda", symbol: "magnifyingglass", accent: VK.accent(Feature.agents.accentHex),
-               caption: "En el chat, «Busca…» lo hace la app. Brave usa tu clave y sale a internet. Apagado, usa Wikipedia y DuckDuckGo, sin clave.") {
+               caption: "En el chat, «Busca…» lo investiga la app. VESPER te lo cuenta en una respuesta, y las fuentes quedan en «Busqué en internet». Brave usa tu clave. Apagado, usa Wikipedia y DuckDuckGo.") {
             HStack {
                 Text(app.board.searchBadge)
                     .font(.subheadline.weight(.semibold))

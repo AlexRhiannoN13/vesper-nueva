@@ -62,6 +62,8 @@ final class AppModel: ObservableObject {
     @Published var board: SpecialistBoard {
         didSet { board.save(.standard) }
     }
+    /// Una búsqueda que Gemma está contestando. Las fuentes ya están en el mensaje.
+    private var pendingSearch: (replyID: String, spoken: String)?
     @Published private(set) var busy = false
     /// Id del mensaje de VESPER que se está escribiendo y lo que ya se puede mostrar.
     @Published private(set) var streamingID: String?
@@ -373,9 +375,25 @@ final class AppModel: ObservableObject {
                 return
             }
             let brave = board.braveOn
+            let spokenName = interface.chatName
             Task {
-                let reply = await SearchRunner.run(query: query, brave: brave)
-                self.postTool(text: text, reply: reply, photos: nil, record: { self.board.noteSearch($0) })
+                let fetch = await SearchRunner.run(query: query, brave: brave)
+                if let failure = fetch.failure {
+                    self.postTool(text: text, reply: failure, photos: nil, record: { self.board.noteSearch($0) })
+                    return
+                }
+                let zone = TimeZone.current
+                let brief = SearchBriefBuilder.make(query: query, via: fetch.via, hits: fetch.hits, now: Date(), timeZone: zone, name: spokenName)
+                guard let entry = self.activeModel else {
+                    self.postTool(text: text, reply: brief.spoken, photos: nil, sources: brief.sources, record: { self.board.noteSearch($0, found: true) })
+                    return
+                }
+                self.archive.append(ChatMessage(role: .user, text: text))
+                let replyID = self.archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name, interruption: Interruption(reason: "app_cerrada", duringThought: true), sources: brief.sources))
+                self.pendingSearch = (replyID, brief.spoken)
+                self.saveChats()
+                let clock = ClockLine.block(now: Date(), timeZone: zone)
+                self.run(replyID: replyID, userID: nil, entry: entry, clock: clock, prefill: nil, confirmed: "", images: [], reserveTokens: 0, searchNote: brief.instruction, answerCap: 280)
             }
             return
         }
@@ -438,9 +456,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func postTool(text: String, reply: String, photos: [String]?, record: ((String) -> Void)?) {
+    private func postTool(text: String, reply: String, photos: [String]?, sources: [SearchSource]? = nil, record: ((String) -> Void)?) {
         archive.append(ChatMessage(role: .user, text: text))
-        archive.append(ChatMessage(role: .assistant, text: reply, photos: photos))
+        archive.append(ChatMessage(role: .assistant, text: reply, photos: photos, sources: sources))
         record?(reply)
         saveChats()
         busy = false
@@ -497,7 +515,8 @@ final class AppModel: ObservableObject {
     }
 
     private func run(replyID: String, userID: String?, entry: ModelEntry, clock: String,
-                     prefill: String?, confirmed: String, images: [VisionBitmap], reserveTokens: Int) {
+                     prefill: String?, confirmed: String, images: [VisionBitmap], reserveTokens: Int,
+                     searchNote: String? = nil, answerCap: Int? = nil) {
         let flag = CancelFlag()
         cancel = flag
         busy = true
@@ -513,7 +532,10 @@ final class AppModel: ObservableObject {
         let s = settings
         let path = path(of: entry)
         let base = Persona.systemPrompt(customNote: s.customNote)
-        let system = conversationOpen ? base + "\n" + Farewell.instruction : base
+        var system = conversationOpen ? base + "\n" + Farewell.instruction : base
+        if let searchNote { system += "\n\n" + searchNote }
+        let thinking = searchNote == nil && s.thinking
+        let maxTokens = answerCap ?? s.maxOutputTokens
 
         Task {
             do {
@@ -541,9 +563,9 @@ final class AppModel: ObservableObject {
                     }
                 }
                 let history = archive.active?.promptHistory ?? []
-                let params = GenerationParams(maxTokens: s.maxOutputTokens, temperature: Float(s.temperature))
+                let params = GenerationParams(maxTokens: maxTokens, temperature: Float(s.temperature))
                 let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params,
-                                                                    thinking: s.thinking, clock: clock, prefill: prefill, images: images,
+                                                                    thinking: thinking, clock: clock, prefill: prefill, images: images,
                                                                     reserveTokens: reserveTokens, cancel: flag) { progress in
                     Task { @MainActor in self.receive(progress) }
                 }
@@ -552,6 +574,20 @@ final class AppModel: ObservableObject {
                 let e = error as? VesperError ?? VesperError("error", error.localizedDescription)
                 let loadFailed = engineState == .loading
                 let partial = streamingText
+                if self.pendingSearch?.replyID == replyID {
+                    if e.code == "cancelado", SearchSpeak.plain(partial).isEmpty {
+                        self.archive.update(replyID) { $0.role = .notice; $0.text = "Detuviste la respuesta antes de que VESPER escribiera algo."; $0.interruption = nil }
+                        self.endReply()
+                        return
+                    }
+                    let spoken = self.pendingSearch?.spoken ?? ""
+                    let cleaned = SearchSpeak.plain(partial)
+                    let text = cleaned.isEmpty ? spoken : cleaned
+                    self.archive.update(replyID) { $0.role = .assistant; $0.text = text; $0.interruption = nil }
+                    if !text.isEmpty { self.board.noteSearch(text, found: true) }
+                    self.endReply()
+                    return
+                }
                 if e.code == "segundo_plano" {
                     // Se cortó por pasar a segundo plano: lo escrito queda confirmado y se puede retomar.
                     markInterrupted(replyID, text: partial, reason: "segundo_plano")
@@ -618,9 +654,13 @@ final class AppModel: ObservableObject {
         // El texto final sale del crudo COMPLETO del motor; si quedara vacío, se conserva lo que ya se mostró.
         let parsed = ReplySanitizer.parse(outcome.raw, streaming: false)
         farewellMarked = Farewell.containsMark(outcome.raw)
-        let visible = confirmedPrefix.isEmpty
+        var visible = confirmedPrefix.isEmpty
             ? ReplySanitizer.finalVisible(raw: outcome.raw, lastStreamed: streamingText)
             : ResumeMerge.combine(confirmed: confirmedPrefix, continuationRaw: outcome.raw, streaming: false)
+        if pendingSearch?.replyID == id {
+            let cleaned = SearchSpeak.plain(visible)
+            visible = cleaned.isEmpty ? (pendingSearch?.spoken ?? visible) : cleaned
+        }
         let stats = ReplyStats(promptTokens: outcome.promptTokens, generatedTokens: outcome.generatedTokens,
                                tokensPerSecond: outcome.tokensPerSecond, finish: outcome.finish,
                                thinking: outcome.thinking, thinkingTokens: outcome.thinkingTokens,
@@ -631,6 +671,7 @@ final class AppModel: ObservableObject {
             archive.update(id) { $0.stats = stats }
         } else if !visible.isEmpty {
             archive.update(id) { $0.text = visible; $0.stats = stats; $0.interruption = nil }
+            if pendingSearch?.replyID == id { board.noteSearch(visible, found: true) }
             // Leer sola: solo el texto visible ya limpio, solo con el chat en pantalla y la app activa.
             if voice.autoRead, chatVisible, appActive, !conversationOpen, outcome.finish != "cancelled" {
                 if speech.speak(id: id, visibleText: visible, voiceID: voice.readVoiceID, rate: voice.rate) {
@@ -652,6 +693,10 @@ final class AppModel: ObservableObject {
             }
             archive.update(id) { $0.role = .notice; $0.text = why; $0.stats = stats; $0.interruption = nil }
         }
+        if pendingSearch?.replyID == id, visible.isEmpty, outcome.finish != "cancelled", let spoken = pendingSearch?.spoken {
+            archive.update(id) { $0.role = .assistant; $0.text = spoken; $0.interruption = nil }
+            board.noteSearch(spoken, found: true)
+        }
         if !visible.isEmpty, let index = archive.active?.messages.firstIndex(where: { $0.id == id }), index > 0 {
             let user = archive.active?.messages[index - 1]
             if user?.role == .user, let shape = user?.summaryShape.flatMap(SummaryShape.init(rawValue:)) {
@@ -671,6 +716,7 @@ final class AppModel: ObservableObject {
         streamingID = nil
         streamingText = ""
         confirmedPrefix = ""
+        pendingSearch = nil
         liveStarted = nil
         liveInThought = false
         cancel = nil

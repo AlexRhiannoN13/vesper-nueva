@@ -35,24 +35,35 @@ enum BraveKey {
     }
 }
 
+struct SearchFetch {
+    var failure: String?
+    var via: String
+    var hits: [SearchHit]
+
+    static func stop(_ message: String) -> SearchFetch { SearchFetch(failure: message, via: "", hits: []) }
+    static func found(via: String, hits: [SearchHit]) -> SearchFetch { SearchFetch(failure: nil, via: via, hits: Array(hits.prefix(5))) }
+}
+
 /// Brave si el switch está prendido y hay clave. Si no, Wikipedia y DuckDuckGo, sin clave.
 enum SearchRunner {
-    static func run(query: String, brave: Bool) async -> String {
+    static func run(query: String, brave: Bool) async -> SearchFetch {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !SecretGuard.isSecret(clean) else { return "No quedó. Eso parece una clave: no la mando a internet." }
+        guard !SecretGuard.isSecret(clean) else { return .stop("No quedó. Eso parece una clave: no la mando a internet.") }
         if brave {
             guard let key = BraveKey.token else {
-                return "No quedó. Brave está prendido y falta la clave. Cargala en Agentes, o apagá Brave para el modo gratis."
+                return .stop("No quedó. Brave está prendido y falta la clave. Cargala en Agentes, o apagá Brave para el modo gratis.")
             }
             switch await braveSearch(clean, key: key) {
-            case .hits(let hits): return SearchReport.text(query: clean, via: "Brave", hits: hits)
-            case .empty: return "No quedó. Brave no encontró resultados para «\(clean)»."
-            case .failed(let message): return "No quedó. \(message)"
+            case .hits(let hits): return .found(via: "Brave", hits: hits)
+            case .empty: return .stop("No quedó. Brave no encontró resultados para «\(clean)».")
+            case .failed(let message): return .stop("No quedó. \(message)")
             }
         }
         let free = await freeSearch(clean)
-        if free.hits.isEmpty, free.failed { return "No quedó. No pude llegar a Wikipedia ni a DuckDuckGo." }
-        return SearchReport.text(query: clean, via: "el modo gratis", hits: free.hits)
+        if free.hits.isEmpty {
+            return .stop(free.failed ? "No quedó. No pude llegar a Wikipedia ni a DuckDuckGo." : "No quedó. No encontré resultados para «\(clean)».")
+        }
+        return .found(via: "el modo gratis", hits: free.hits)
     }
 
     private enum Outcome { case hits([SearchHit]), empty, failed(String) }

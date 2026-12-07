@@ -113,7 +113,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.12. «Busca…» usa Brave si está prendido, o Wikipedia y DuckDuckGo.")
+                Text("VESPER Nueva 0.10.13. «Busca…» te lo cuenta en una respuesta. Las fuentes se abren en «Busqué en internet».")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

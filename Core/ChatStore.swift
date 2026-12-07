@@ -82,6 +82,50 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     /// Formato pedido para el resumen, si había un archivo. Nil si no se pidió.
     var summaryShape: String? = nil
     var summaryWords: Int? = nil
+    /// Fuentes de una búsqueda. No se leen en voz alta ni se mandan al modelo como lista.
+    var sources: [SearchSource]? = nil
+}
+
+extension ChatMessage {
+    private enum CodingKeys: String, CodingKey {
+        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        role = try c.decode(Role.self, forKey: .role)
+        text = try c.decode(String.self, forKey: .text)
+        at = try c.decodeIfPresent(Date.self, forKey: .at) ?? Date()
+        stats = try c.decodeIfPresent(ReplyStats.self, forKey: .stats)
+        modelName = try c.decodeIfPresent(String.self, forKey: .modelName)
+        interruption = try c.decodeIfPresent(Interruption.self, forKey: .interruption)
+        attachment = try c.decodeIfPresent(ChatAttachment.self, forKey: .attachment)
+        attachmentBody = try c.decodeIfPresent(String.self, forKey: .attachmentBody)
+        photos = try c.decodeIfPresent([String].self, forKey: .photos)
+        files = try c.decodeIfPresent([ChatFile].self, forKey: .files)
+        summaryShape = try c.decodeIfPresent(String.self, forKey: .summaryShape)
+        summaryWords = try c.decodeIfPresent(Int.self, forKey: .summaryWords)
+        sources = try c.decodeIfPresent([SearchSource].self, forKey: .sources)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(role, forKey: .role)
+        try c.encode(text, forKey: .text)
+        try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(stats, forKey: .stats)
+        try c.encodeIfPresent(modelName, forKey: .modelName)
+        try c.encodeIfPresent(interruption, forKey: .interruption)
+        try c.encodeIfPresent(attachment, forKey: .attachment)
+        try c.encodeIfPresent(attachmentBody, forKey: .attachmentBody)
+        try c.encodeIfPresent(photos, forKey: .photos)
+        try c.encodeIfPresent(files, forKey: .files)
+        try c.encodeIfPresent(summaryShape, forKey: .summaryShape)
+        try c.encodeIfPresent(summaryWords, forKey: .summaryWords)
+        try c.encodeIfPresent(sources, forKey: .sources)
+    }
 }
 
 struct ChatThread: Codable, Equatable, Identifiable {
