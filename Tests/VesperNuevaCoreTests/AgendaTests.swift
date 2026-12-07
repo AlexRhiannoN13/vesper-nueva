@@ -48,6 +48,66 @@ final class AgendaTests: XCTestCase {
         XCTAssertEqual(draft.ends!.timeIntervalSince(draft.when!), 3600, accuracy: 1)
     }
 
+    func testMoveShiftsTheWholeEvent() {
+        let reading = Agenda.parse("pasá la reunión de las 15 a las 16", now: now, timeZone: zone)
+        guard case .ready(let draft) = reading else { return XCTFail("\(reading)") }
+        XCTAssertEqual(draft.kind, .event)
+        XCTAssertTrue(draft.editing)
+        XCTAssertEqual(Agenda.hourMinute(draft.shiftFrom!, timeZone: zone), "15:00")
+        XCTAssertEqual(Agenda.hourMinute(draft.when!, timeZone: zone), "16:00")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 15, minute: 0))!
+        let end = calendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 16, minute: 0))!
+        let moved = AgendaEdit.shifted(start: start, end: end, to: draft.when!)
+        XCTAssertEqual(Agenda.hourMinute(moved.start, timeZone: zone), "16:00")
+        XCTAssertEqual(Agenda.hourMinute(moved.end, timeZone: zone), "17:00")
+        let note = Agenda.receiptMoved(title: "Reunión", start: moved.start, end: moved.end, timeZone: zone)
+        XCTAssertTrue(note.contains("16:00"))
+        XCTAssertTrue(note.contains("17:00"))
+        XCTAssertTrue(note.contains("duración quedó igual"))
+    }
+
+    func testCreateRangeIsStartAndEnd() {
+        let reading = Agenda.parse("agendame una reunión mañana de las 15 a las 16", now: now, timeZone: zone)
+        guard case .ready(let draft) = reading else { return XCTFail("\(reading)") }
+        XCTAssertFalse(draft.editing)
+        XCTAssertEqual(Agenda.whenLine(draft.when!, timeZone: zone), "lunes 7 de diciembre, 15:00")
+        XCTAssertEqual(Agenda.whenLine(draft.ends!, timeZone: zone), "lunes 7 de diciembre, 16:00")
+    }
+
+    func testReminderKeepsAlertAndUrgencyApart() {
+        let plain = Agenda.parse("recordame comprar leche", now: now, timeZone: zone)
+        guard case .ready(let milk) = plain else { return XCTFail("\(plain)") }
+        XCTAssertFalse(milk.alert)
+        XCTAssertFalse(milk.urgent)
+        XCTAssertNil(milk.when)
+
+        let timed = Agenda.parse("recordame llamar a mamá a las 18", now: now, timeZone: zone)
+        guard case .ready(let call) = timed else { return XCTFail("\(timed)") }
+        XCTAssertTrue(call.alert)
+        XCTAssertFalse(call.urgent)
+        XCTAssertEqual(Agenda.hourMinute(call.when!, timeZone: zone), "18:00")
+
+        let urgent = Agenda.parse("haceme un recordatorio urgente de pagar la luz", now: now, timeZone: zone)
+        guard case .ready(let bill) = urgent else { return XCTFail("\(urgent)") }
+        XCTAssertTrue(bill.urgent)
+        XCTAssertFalse(bill.alert)
+        XCTAssertNil(bill.when)
+        XCTAssertTrue(Agenda.receipt(done: bill, timeZone: zone).contains("sin alerta"))
+        XCTAssertTrue(Agenda.receipt(done: bill, timeZone: zone).contains("no dijiste a qué hora"))
+
+        let both = Agenda.parse("recordatorio urgente a las 9 llamar al médico", now: now, timeZone: zone)
+        guard case .ready(let doctor) = both else { return XCTFail("\(both)") }
+        XCTAssertTrue(doctor.urgent)
+        XCTAssertTrue(doctor.alert)
+        XCTAssertEqual(Agenda.hourMinute(doctor.when!, timeZone: zone), "09:00")
+
+        guard case .incomplete(.reminder, "falta a qué hora avisar") = Agenda.parse("recordame con alarma comprar leche", now: now, timeZone: zone) else {
+            return XCTFail("la alarma sin hora tiene que preguntar")
+        }
+    }
+
     func testStoryIsNotAnAlarm() {
         XCTAssertEqual(Agenda.parse("le dije chau a mi vieja", now: now, timeZone: zone), .none)
         XCTAssertEqual(Agenda.parse("qué hora es", now: now, timeZone: zone), .none)

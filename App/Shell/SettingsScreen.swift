@@ -102,7 +102,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.1. La alarma suena aunque el iPhone esté en silencio. Calendario y recordatorios igual. La flecha chica de arriba a la izquierda aparece al bajar.")
+                Text("VESPER Nueva 0.10.2. Mover una reunión conserva la duración. Un recordatorio puede tener alerta, ser urgente, o las dos. La flecha de arriba a la izquierda aparece al bajar.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

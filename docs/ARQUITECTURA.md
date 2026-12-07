@@ -30,6 +30,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 9. **0.9.8, paso 9.** Conversación. No corta al oír «chau». Cierra solo si el último mensaje de quien habla es corto y es una despedida, y VESPER también se despidió (una marca ⟦c⟧ al final, que no se muestra ni se lee; si falta pero los dos se despidieron, igual vale). Recién cuando termina de decirlo abre el micrófono y espera 3 segundos. Si hay voz, sigue la misma charla. Si no, corta. «Le dije chau a mi vieja» no es una despedida. El dictado del campo sigue sin mandar solo. Todo en el iPhone.
 10. **0.10.0, paso 10.** Agenda. Si el pedido es claro, la app pone la alarma, el evento en Calendario o el recordatorio, y VESPER solo confirma el recibo. Si falta un dato, pregunta y no dice que ya lo hizo. En Configuración, al bajar, una flecha chica arriba a la izquierda vuelve sin tener que subir. Sin memoria todavía.
 11. **0.10.1.** La alarma suena de verdad (AlarmKit), aunque el iPhone esté en silencio y aunque VESPER esté abierta. Si el iPhone no deja esa alarma, queda un aviso y el recibo lo dice. Calendario y Recordatorios no cambian.
+12. **0.10.2.** Mover una reunión (de las 15 a las 16) desplaza el evento y conserva la duración: queda 16:00–17:00, no 15:00–16:00. Un recordatorio puede ir sin alerta, con alerta a la hora, o urgente; urgente sin hora no inventa una alarma. La flecha de Configuración usa el desplazamiento real del scroll.
 11. Pendiente: memoria.
 
 ## Motor

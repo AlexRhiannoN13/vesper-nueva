@@ -22,8 +22,21 @@ enum AgendaRunner {
             return Agenda.receipt(incomplete: kind, missing: missing)
         case .ready(let draft):
             do {
-                let rings = try await execute(draft, timeZone: timeZone)
-                return Agenda.receipt(done: draft, timeZone: timeZone, rings: rings)
+                switch draft.kind {
+                case .alarm:
+                    let rings = try await scheduleAlarm(draft)
+                    return Agenda.receipt(done: draft, timeZone: timeZone, rings: rings)
+                case .reminder:
+                    let updated = try await saveReminder(draft, timeZone: timeZone)
+                    return Agenda.receipt(done: draft, timeZone: timeZone, updated: updated)
+                case .event:
+                    if draft.editing {
+                        let moved = try await moveEvent(draft, timeZone: timeZone)
+                        return Agenda.receiptMoved(title: moved.title, start: moved.start, end: moved.end, timeZone: timeZone)
+                    }
+                    try await saveEvent(draft)
+                    return Agenda.receipt(done: draft, timeZone: timeZone)
+                }
             } catch let error as AgendaFailure {
                 return Agenda.receipt(failed: error.message)
             } catch {
@@ -53,15 +66,6 @@ enum AgendaRunner {
         let store = EKEventStore()
         _ = try? await store.requestFullAccessToEvents()
         _ = try? await store.requestFullAccessToReminders()
-    }
-
-    private static func execute(_ draft: AgendaDraft, timeZone: TimeZone) async throws -> Bool {
-        switch draft.kind {
-        case .alarm: return try await scheduleAlarm(draft)
-        case .reminder: try await saveReminder(draft, timeZone: timeZone)
-        case .event: try await saveEvent(draft)
-        }
-        return false
     }
 
     /// Verdadero si quedó una alarma que suena. Falso si solo quedó un aviso.
@@ -134,21 +138,84 @@ enum AgendaRunner {
         try store.save(event, span: .thisEvent)
     }
 
-    private static func saveReminder(_ draft: AgendaDraft, timeZone: TimeZone) async throws {
+    private static func saveReminder(_ draft: AgendaDraft, timeZone: TimeZone) async throws -> Bool {
         let store = EKEventStore()
         let granted = try await store.requestFullAccessToReminders()
         guard granted else { throw AgendaFailure("el iPhone no dejó usar Recordatorios. Se cambia en Ajustes › VESPER") }
         guard let calendar = store.defaultCalendarForNewReminders() else { throw AgendaFailure("no hay una lista de recordatorios") }
-        let reminder = EKReminder(eventStore: store)
-        reminder.calendar = calendar
+        let existing = draft.editing ? try await findReminder(draft.title, store: store) : nil
+        let reminder = existing ?? EKReminder(eventStore: store)
+        if existing == nil { reminder.calendar = calendar }
         reminder.title = draft.title
+        var zone = Calendar(identifier: .gregorian)
+        zone.timeZone = timeZone
         if let when = draft.when {
-            var parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
+            var parts = zone.dateComponents([.year, .month, .day, .hour, .minute], from: when)
             parts.timeZone = timeZone
             reminder.dueDateComponents = parts
-            reminder.addAlarm(EKAlarm(absoluteDate: when))
         }
+        if draft.alert {
+            guard draft.when != nil || reminder.dueDateComponents?.date != nil else {
+                throw AgendaFailure("ese recordatorio no tiene hora. Decime a qué hora avisar")
+            }
+            reminder.alarms = [EKAlarm(relativeOffset: 0)]
+        } else if existing == nil {
+            reminder.alarms = []
+        }
+        reminder.priority = draft.urgent ? 1 : (existing == nil ? 0 : reminder.priority)
         try store.save(reminder, commit: true)
+        return existing != nil
+    }
+
+    private static func moveEvent(_ draft: AgendaDraft, timeZone: TimeZone) async throws -> (title: String, start: Date, end: Date) {
+        let store = EKEventStore()
+        let granted = try await store.requestFullAccessToEvents()
+        guard granted else { throw AgendaFailure("el iPhone no dejó usar el Calendario. Se cambia en Ajustes › VESPER") }
+        guard let to = draft.when else { throw AgendaFailure("falta la hora") }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let windowStart = calendar.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+        let windowEnd = calendar.date(byAdding: .day, value: 120, to: Date()) ?? Date()
+        let events = store.events(matching: store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: nil))
+        let needle = fold(draft.title)
+        let matches = events.filter { event in
+            if let from = draft.shiftFrom {
+                let sameClock = calendar.component(.hour, from: event.startDate) == calendar.component(.hour, from: from)
+                    && calendar.component(.minute, from: event.startDate) == calendar.component(.minute, from: from)
+                if !sameClock { return false }
+                if draft.pinDay { return calendar.isDate(event.startDate, inSameDayAs: from) }
+                return true
+            }
+            return fold(event.title).contains(needle)
+        }
+        guard let event = matches.sorted(by: { $0.startDate < $1.startDate }).first(where: { $0.endDate > Date().addingTimeInterval(-3600) }) ?? matches.first else {
+            throw AgendaFailure("no encontré esa reunión para moverla")
+        }
+        let daySource = draft.pinDay ? to : event.startDate
+        var parts = calendar.dateComponents([.year, .month, .day], from: daySource)
+        parts.hour = calendar.component(.hour, from: to)
+        parts.minute = calendar.component(.minute, from: to)
+        guard let newStart = calendar.date(from: parts) else { throw AgendaFailure("no pude calcular la hora") }
+        let pair = AgendaEdit.shifted(start: event.startDate, end: event.endDate, to: newStart)
+        event.startDate = pair.start
+        event.endDate = pair.end
+        try store.save(event, span: .thisEvent)
+        return (event.title.isEmpty ? draft.title : event.title, pair.start, pair.end)
+    }
+
+    private static func findReminder(_ title: String, store: EKEventStore) async throws -> EKReminder? {
+        let needle = fold(title)
+        guard !needle.isEmpty else { return nil }
+        let list: [EKReminder] = try await withCheckedThrowingContinuation { continuation in
+            store.fetchReminders(matching: store.predicateForReminders(in: nil)) { found in
+                continuation.resume(returning: found ?? [])
+            }
+        }
+        return list.first { !$0.isCompleted && fold($0.title).contains(needle) }
+    }
+
+    private static func fold(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
     }
 
     private static func eventPermit() -> AgendaPermit {

@@ -19,6 +19,36 @@ struct AgendaDraft: Equatable {
     /// Nil solo en un recordatorio sin hora.
     var when: Date?
     var ends: Date?
+    /// Hora en la que está ahora, si hay que mover un evento.
+    var shiftFrom: Date?
+    /// El día lo dijo la persona (hoy, mañana, un día). Si no, el evento se mueve dentro de su mismo día.
+    var pinDay: Bool
+    /// Toca uno que ya existe (mover una reunión, o ponerle alerta a un recordatorio).
+    var editing: Bool
+    /// Aviso a la hora. No es lo mismo que urgente.
+    var alert: Bool
+    /// Prioridad alta. Sin hora, no se convierte en alarma.
+    var urgent: Bool
+
+    init(kind: AgendaKind, title: String, when: Date?, ends: Date?, shiftFrom: Date? = nil, pinDay: Bool = false, editing: Bool = false, alert: Bool = false, urgent: Bool = false) {
+        self.kind = kind
+        self.title = title
+        self.when = when
+        self.ends = ends
+        self.shiftFrom = shiftFrom
+        self.pinDay = pinDay
+        self.editing = editing
+        self.alert = alert
+        self.urgent = urgent
+    }
+}
+
+/// Mover un evento conserva la duración: 15:00–16:00 pasado a las 16:00 queda 16:00–17:00.
+enum AgendaEdit {
+    static func shifted(start: Date, end: Date, to newStart: Date) -> (start: Date, end: Date) {
+        let duration = max(0, end.timeIntervalSince(start))
+        return (newStart, newStart.addingTimeInterval(duration))
+    }
 }
 
 enum AgendaReading: Equatable {
@@ -42,22 +72,39 @@ enum Agenda {
 
         let when = moment(in: folded, now: now, calendar: calendar)
         let title = title(from: words, kind: kind)
+        let namedDay = folded.contains("hoy") || folded.contains("manana") || weekday(in: folded) != nil
+        let editing = isShift(words) || touchesExisting(words)
+        let urgent = words.contains { ["urgente", "urgencia", "prioritario", "prioridad"].contains($0) }
+        let alert = wantsAlert(folded, words: words, kind: kind, hasWhen: when != nil)
 
         switch kind {
         case .alarm:
             guard let when else { return .incomplete(.alarm, "falta la hora") }
             return .ready(AgendaDraft(kind: .alarm, title: title.isEmpty ? "Alarma" : title, when: when, ends: nil))
         case .reminder:
+            if alert, when == nil { return .incomplete(.reminder, "falta a qué hora avisar") }
             if title.isEmpty { return .incomplete(.reminder, "falta qué hay que recordar") }
-            return .ready(AgendaDraft(kind: .reminder, title: title, when: when, ends: nil))
+            return .ready(AgendaDraft(kind: .reminder, title: title, when: when, ends: nil, editing: editing, alert: alert, urgent: urgent))
         case .event:
+            if editing {
+                let times = clocks(in: folded)
+                if times.isEmpty { return .incomplete(.event, "falta a qué hora pasarla") }
+                let destination = date(at: times.last!, in: folded, now: now, calendar: calendar)
+                let origin = times.count >= 2 ? date(at: times[0], in: folded, now: now, calendar: calendar) : nil
+                guard let destination else { return .incomplete(.event, "falta a qué hora pasarla") }
+                let name = title.isEmpty ? "Reunión" : title
+                return .ready(AgendaDraft(kind: .event, title: name, when: destination, ends: nil, shiftFrom: origin, pinDay: namedDay, editing: true))
+            }
+            let times = clocks(in: folded)
+            let when = times.first.flatMap { date(at: $0, in: folded, now: now, calendar: calendar) } ?? moment(in: folded, now: now, calendar: calendar)
             guard let when else { return .incomplete(.event, "falta el día o la hora") }
             if title.isEmpty { return .incomplete(.event, "falta el nombre") }
-            return .ready(AgendaDraft(kind: .event, title: title, when: when, ends: calendar.date(byAdding: .hour, value: 1, to: when)))
+            let end = rangeEnd(in: folded, start: when, now: now, calendar: calendar) ?? calendar.date(byAdding: .hour, value: 1, to: when)
+            return .ready(AgendaDraft(kind: .event, title: title, when: when, ends: end))
         }
     }
 
-    static func receipt(done draft: AgendaDraft, timeZone: TimeZone, rings: Bool = false) -> String {
+    static func receipt(done draft: AgendaDraft, timeZone: TimeZone, rings: Bool = false, updated: Bool = false) -> String {
         let when = draft.when.map { whenLine($0, timeZone: timeZone) }
         let line: String
         switch draft.kind {
@@ -68,14 +115,30 @@ enum Agenda {
                 line = "La app puso solo un aviso de VESPER (no suena si el iPhone está en silencio, y no es la del Reloj) para el \(when ?? "momento pedido"): «\(draft.title)»."
             }
         case .reminder:
-            if let when {
-                line = "La app guardó un recordatorio: «\(draft.title)», para el \(when)."
+            var text = updated ? "La app actualizó el recordatorio" : "La app guardó un recordatorio"
+            text += ": «\(draft.title)»"
+            if draft.urgent { text += ", marcado urgente" }
+            if draft.alert, let when {
+                text += ", con una alerta el \(when)."
             } else {
-                line = "La app guardó un recordatorio sin hora: «\(draft.title)»."
+                text += ", sin alerta."
+                if draft.urgent { text += " No le puse alarma porque no dijiste a qué hora avisar." }
             }
+            line = text
         case .event:
-            line = "La app creó un evento en el Calendario: «\(draft.title)», el \(when ?? "momento pedido"), una hora."
+            if draft.editing {
+                line = "La app movió «\(draft.title)» a \(when ?? "la hora pedida") y conservó la duración. No lo dejó empezando a la hora vieja."
+            } else {
+                let end = draft.ends.map { whenLine($0, timeZone: timeZone) }
+                line = "La app creó un evento en el Calendario: «\(draft.title)», de \(when ?? "el momento pedido") a \(end ?? "una hora después")."
+            }
         }
+        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No inventes otra hora ni digas que usaste otra app."
+    }
+
+    static func receiptMoved(title: String, start: Date, end: Date, timeZone: TimeZone) -> String {
+        let line = "La app movió «\(title)» a \(whenLine(start, timeZone: timeZone)) y termina a las \(hourMinute(end, timeZone: timeZone)). La duración quedó igual."
+        return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No inventes otra hora ni digas que usaste otra app."
         return "Pedido de agenda (lo resolvió la app, no vos): \(line) Confirmalo en una frase, con ese dato. No inventes otra hora ni digas que usaste otra app."
     }
 
@@ -96,6 +159,14 @@ enum Agenda {
         return f.string(from: date).lowercased()
     }
 
+    static func hourMinute(_ date: Date, timeZone: TimeZone) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_AR")
+        f.timeZone = timeZone
+        f.dateFormat = "HH:mm"
+        return f.string(from: date)
+    }
+
     // MARK: Lectura
 
     private static let commands: Set<String> = [
@@ -105,19 +176,42 @@ enum Agenda {
     ]
 
     private static func asks(_ words: [String]) -> Bool {
-        let head = words.prefix(6)
+        let head = words.prefix(8)
         if head.contains(where: { commands.contains($0) }) { return true }
+        if isShift(words) || touchesExisting(words) { return true }
         if let first = words.first, ["alarma", "recordatorio", "calendario"].contains(first) { return true }
         return false
     }
 
     private static func kind(in words: [String]) -> AgendaKind? {
-        for word in words {
-            if word == "recordame" || word == "recordatorio" || word == "recorda" || word == "acordame" { return .reminder }
-            if word == "alarma" || word == "despertame" || word == "desperta" { return .alarm }
-            if word == "calendario" || word == "agendame" || word == "reunion" || word == "evento" { return .event }
-        }
+        let reminder = words.contains { ["recordame", "recordatorio", "recorda", "acordame"].contains($0) }
+        let alarm = words.contains { ["alarma", "despertame", "desperta"].contains($0) }
+        let event = words.contains { ["calendario", "agendame", "reunion", "evento", "turno"].contains($0) }
+        if reminder { return .reminder }
+        if alarm { return .alarm }
+        if event { return .event }
         return nil
+    }
+
+    private static let shiftWords: Set<String> = [
+        "pasa", "pasala", "pasalo", "pasame", "cambia", "cambiala", "cambialo", "cambiame",
+        "mueve", "movela", "movelo", "moveme", "corre", "correla", "correlo", "reprograma", "adelanta", "atrasa"
+    ]
+
+    private static func isShift(_ words: [String]) -> Bool {
+        words.contains { shiftWords.contains($0) }
+    }
+
+    private static func touchesExisting(_ words: [String]) -> Bool {
+        words.contains { ["agregale", "sumale", "marcalo", "marcala", "pasale"].contains($0) }
+    }
+
+    private static func wantsAlert(_ folded: String, words: [String], kind: AgendaKind, hasWhen: Bool) -> Bool {
+        guard kind == .reminder else { return false }
+        if folded.contains("sin alarma") || folded.contains("sin aviso") || folded.contains("sin alerta") { return false }
+        let asked = words.contains { ["alarma", "aviso", "avisame", "avisa", "notificacion", "notificame", "alerta", "alertame"].contains($0) }
+        if asked { return true }
+        return hasWhen
     }
 
     private static func moment(in folded: String, now: Date, calendar: Calendar) -> Date? {
@@ -158,6 +252,47 @@ enum Agenda {
         return (hour, minute)
     }
 
+    private static func clocks(in folded: String) -> [(hour: Int, minute: Int)] {
+        guard let regex = try? NSRegularExpression(pattern: #"las (\d{1,2})(?:[:.](\d{2}))?(?: de la (manana|tarde|noche))?"#) else { return [] }
+        let range = NSRange(folded.startIndex..., in: folded)
+        var found: [(Int, Int)] = []
+        regex.enumerateMatches(in: folded, range: range) { match, _, _ in
+            guard let match else { return }
+            func group(_ index: Int) -> String? {
+                let hit = match.range(at: index)
+                guard hit.location != NSNotFound, let span = Range(hit, in: folded) else { return nil }
+                return String(folded[span])
+            }
+            guard let raw = group(1), var hour = Int(raw), hour <= 23 else { return }
+            let minute = Int(group(2) ?? "") ?? 0
+            guard minute <= 59 else { return }
+            switch group(3) {
+            case "tarde" where hour < 12: hour += 12
+            case "noche" where hour < 12: hour = hour == 12 ? 0 : hour + 12
+            case "manana" where hour == 12: hour = 0
+            default: break
+            }
+            if hour <= 23 { found.append((hour, minute)) }
+        }
+        return found
+    }
+
+    private static func date(at clock: (hour: Int, minute: Int), in folded: String, now: Date, calendar: Calendar) -> Date? {
+        let day = dayStart(in: folded, now: now, calendar: calendar)
+        var parts = calendar.dateComponents([.year, .month, .day], from: day)
+        parts.hour = clock.hour
+        parts.minute = clock.minute
+        return calendar.date(from: parts)
+    }
+
+    /// «de las 15 a las 16» al crear: la segunda hora es el fin, no un desplazamiento.
+    private static func rangeEnd(in folded: String, start: Date, now: Date, calendar: Calendar) -> Date? {
+        let times = clocks(in: folded)
+        guard times.count >= 2, let end = date(at: times[1], in: folded, now: now, calendar: calendar) else { return nil }
+        if end > start { return end }
+        return calendar.date(byAdding: .day, value: 1, to: end)
+    }
+
     private static func dayStart(in folded: String, now: Date, calendar: Calendar) -> Date {
         let start = calendar.startOfDay(for: now)
         if folded.contains("pasado manana") { return calendar.date(byAdding: .day, value: 2, to: start) ?? start }
@@ -185,11 +320,13 @@ enum Agenda {
         return nil
     }
 
-    private static let drop: Set<String> = commands.union([
-        "alarma", "recordatorio", "calendario", "reunion", "evento", "a", "las", "en", "minutos", "minuto",
+    private static let drop: Set<String> = commands.union(shiftWords).union([
+        "agregale", "sumale", "marcalo", "marcala", "pasale",
+        "alarma", "recordatorio", "calendario", "reunion", "evento", "turno", "a", "las", "en", "minutos", "minuto",
         "hora", "horas", "una", "un", "de", "la", "el", "los", "manana", "hoy", "pasado", "lunes", "martes",
         "miercoles", "jueves", "viernes", "sabado", "domingo", "tarde", "noche", "media", "para", "que",
-        "me", "mi", "por", "favor", "vesper"
+        "me", "mi", "por", "favor", "vesper", "urgente", "urgencia", "prioritario", "prioridad",
+        "aviso", "avisame", "avisa", "alerta", "alertame", "notificacion", "notificame", "sin"
     ])
 
     private static func title(from words: [String], kind: AgendaKind) -> String {

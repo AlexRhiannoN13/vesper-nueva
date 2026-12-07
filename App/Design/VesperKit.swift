@@ -303,6 +303,7 @@ struct VKScreen<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     @State private var shown = false
     @State private var backFloated = false
+    @State private var restOffset: CGFloat?
 
     var body: some View {
         ZStack {
@@ -317,37 +318,28 @@ struct VKScreen<Content: View>: View {
                 .padding(.bottom, VK.Space.xl)
                 .opacity(shown ? 1 : 0)
                 .offset(y: shown ? 0 : 14)
-                .background {
-                    GeometryReader { geo in
-                        Color.clear.preference(key: VKScrollMinY.self, value: geo.frame(in: .named("vkScreen")).minY)
-                    }
-                }
             }
-            .coordinateSpace(name: "vkScreen")
             .scrollIndicators(.hidden)
             .vkKeyboardDismiss()
-            .onPreferenceChange(VKScrollMinY.self) { y in
-                let away = y < -88
-                if away != backFloated {
-                    withAnimation(.easeOut(duration: 0.2)) { backFloated = away }
-                }
-            }
+            .modifier(VKScrollAway(rest: $restOffset, away: $backFloated))
         }
         .vkStatusScrim()
         .overlay(alignment: .topLeading) {
             if backFloated {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
-                        .font(.footnote.weight(.semibold))
+                        .font(.footnote.weight(.bold))
                         .foregroundStyle(VK.text)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(VK.mine.opacity(0.94)))
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(VK.mine.opacity(0.96)))
+                        .overlay(Circle().strokeBorder(VK.text.opacity(0.18), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, VK.Space.m)
-                .padding(.top, 6)
+                .padding(.top, 4)
                 .accessibilityLabel("Volver")
                 .transition(.opacity)
+                .zIndex(2)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -390,9 +382,27 @@ struct VKScreen<Content: View>: View {
     }
 }
 
-private struct VKScrollMinY: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+private struct VKScrollAway: ViewModifier {
+    @Binding var rest: CGFloat?
+    @Binding var away: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y
+            } action: { _, y in
+                if rest == nil { rest = y }
+                let base = rest ?? y
+                let shown = y - base > 64
+                if shown != away {
+                    withAnimation(.easeOut(duration: 0.2)) { away = shown }
+                }
+            }
+        } else {
+            content
+        }
+    }
 }
 
 // MARK: - Teclado y barra de estado
