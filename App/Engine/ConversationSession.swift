@@ -24,6 +24,9 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private var gotText = false
     private var silence: DispatchWorkItem?
     private var draftChangedAt = Date()
+    /// Ya se está abriendo el micrófono: el que espera, habla cuando esté listo.
+    private var earStarting = false
+    private var earWaiters: [() -> Void] = []
 
     override init() {
         super.init()
@@ -51,6 +54,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         alive = false
         ignoreSynthEnd = true
         generation += 1
+        earStarting = false
+        earWaiters.removeAll()
         let halt = onHalt
         onSend = nil
         onHalt = nil
@@ -87,26 +92,33 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     // MARK: Micrófono
 
-    private func startRecognizer(alongsideSpeech: Bool) {
-        guard alive else { return }
-        if engine?.isRunning == true { return }
+    private func startRecognizer(alongsideSpeech: Bool, then: (() -> Void)? = nil) {
+        guard alive else { then?(); return }
+        if engine?.isRunning == true {
+            if alongsideSpeech { forceSpeaker() }
+            then?()
+            return
+        }
+        if let then { earWaiters.append(then) }
+        if earStarting { return }
+        earStarting = true
         generation += 1
         let mine = generation
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
-                guard let self, self.alive, self.generation == mine else { return }
+                guard let self, self.alive, self.generation == mine else { self?.releaseEar(speak: true); return }
                 guard status == .authorized else {
                     self.fail("Para conversar, permití «Reconocimiento de voz» para VESPER en Ajustes › VESPER.")
                     return
                 }
                 AVAudioApplication.requestRecordPermission { granted in
                     DispatchQueue.main.async {
-                        guard self.alive, self.generation == mine else { return }
+                        guard self.alive, self.generation == mine else { self.releaseEar(speak: true); return }
                         guard granted else {
                             self.fail("Para conversar, permití el micrófono para VESPER en Ajustes › VESPER.")
                             return
                         }
-                        self.openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: alongsideSpeech)
+                        self.openEar(generation: mine, alongsideSpeech: alongsideSpeech, voiceProcessing: false)
                     }
                 }
             }
@@ -160,6 +172,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             self.engine = engine
             self.request = request
             gotText = false
+            forceSpeaker()
+            releaseEar(speak: true)
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 let text = result?.bestTranscription.formattedString ?? ""
                 let final = result?.isFinal ?? false
@@ -180,6 +194,19 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
             fail("No se pudo empezar a escuchar. Probá de nuevo.")
         }
+    }
+
+    /// Suelta a quien esperaba el micrófono para poder leer en voz alta.
+    private func releaseEar(speak: Bool) {
+        earStarting = false
+        let waiters = earWaiters
+        earWaiters.removeAll()
+        if speak { forceSpeaker() }
+        waiters.forEach { $0() }
+    }
+
+    private func forceSpeaker() {
+        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker)
     }
 
     /// El formato del micrófono. La cancelación de eco a veces lo deja en cero: en ese caso se escucha igual, como el dictado.
@@ -276,17 +303,30 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         ignoreSynthEnd = true
         stopSynth()
         ignoreSynthEnd = false
-        do { try configureSession(alongsideSpeech: snapshot.mode == .interrupt) } catch {
-            message = "No se pudo leer la respuesta."
-            reduce(.readFinished)
-            return
+        let interrupt = snapshot.mode == .interrupt
+        let say = { [weak self] in
+            guard let self, self.alive else { return }
+            if self.engine?.isRunning != true {
+                do { try self.configureSession(alongsideSpeech: interrupt) } catch {
+                    self.message = "No se pudo leer la respuesta."
+                    self.reduce(.readFinished)
+                    return
+                }
+            }
+            self.forceSpeaker()
+            let utterance = AVSpeechUtterance(string: clean)
+            utterance.voice = voice
+            utterance.volume = 1
+            utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, self.rate)))
+            self.utterance = utterance
+            self.synth.speak(utterance)
+            self.forceSpeaker()
         }
-        let utterance = AVSpeechUtterance(string: clean)
-        utterance.voice = voice
-        utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, rate)))
-        self.utterance = utterance
-        synth.speak(utterance)
-        if snapshot.mode == .interrupt { startRecognizer(alongsideSpeech: true) }
+        if interrupt {
+            startRecognizer(alongsideSpeech: true, then: say)
+        } else {
+            say()
+        }
     }
 
     private func stopSynth() {
@@ -297,7 +337,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private func configureSession(alongsideSpeech: Bool) throws {
         let session = AVAudioSession.sharedInstance()
         if alongsideSpeech {
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
+            // No usar voiceChat: manda la voz al auricular y la cancelación de eco se la come.
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
         } else if snapshot.phase == .speaking {
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         } else {
@@ -309,6 +350,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private func fail(_ text: String) {
         message = text
         stopRecognizer(deactivate: true)
+        releaseEar(speak: true)
     }
 
     private static func power(_ buffer: AVAudioPCMBuffer) -> Float {
