@@ -354,11 +354,6 @@ struct VKScreen<Content: View>: View {
         .onAppear { withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) { shown = true } }
     }
 
-    private struct VKScrollMinY: PreferenceKey {
-        static var defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-    }
-
     private var hero: some View {
         VStack(alignment: .leading, spacing: VK.Space.m) {
             HStack {
@@ -393,6 +388,11 @@ struct VKScreen<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .vkSurface(accent: accent, radius: VK.Radius.card)
     }
+}
+
+private struct VKScrollMinY: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 // MARK: - Teclado y barra de estado
