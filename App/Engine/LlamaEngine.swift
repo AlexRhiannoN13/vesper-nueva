@@ -38,6 +38,8 @@ struct LoadedModel: Sendable, Equatable {
     /// Ruta del mmproj con el que se cargó, si la visión quedó lista.
     var projector: String? = nil
     var vision: Bool = false
+    /// Qwen 3.5: el pensamiento se cierra aparte. Gemma no lo usa.
+    var qwen35: Bool = false
 }
 
 /// Lo que se ve mientras genera (todo contado por el motor).
@@ -172,7 +174,8 @@ actor LlamaEngine {
                     }
                 }
                 let info = LoadedModel(path: path, name: name, family: family, contextSize: real, requestedContext: contextSize,
-                                       gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport, projector: sees ? projector : nil, vision: sees)
+                                       gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport, projector: sees ? projector : nil, vision: sees,
+                                       qwen35: QwenThink.matches(name: m.metaValue(forKey: "general.name") ?? name, fileName: (path as NSString).lastPathComponent))
                 loaded = info
                 return info
             }
@@ -183,13 +186,13 @@ actor LlamaEngine {
     // MARK: Prompt
 
     private func render(_ messages: [PromptMessage], model: LlamaModel, family: PromptFamily,
-                        thinking: Bool, clock: String?, prefill: String?) -> String {
+                        thinking: Bool, clock: String?, prefill: String?, qwen35: Bool = false) -> String {
         switch family {
         case .gemma4(let edge):
             return Gemma4Template.render(messages, edge: edge, thinking: thinking, clock: clock, prefill: prefill)
         case .native:
             // Otros modelos: la plantilla del GGUF. El reloj va al final del sistema y el prefijo de «Retomar» después
-            // del comienzo del turno del asistente.
+            // del comienzo del turno del asistente. En Qwen 3.5, con Pensar apagado, el <think> queda cerrado.
             var list = messages
             if let clock, let first = list.first, first.role == .system {
                 list[0] = PromptMessage(role: .system, content: first.content + "\n\n" + clock)
@@ -198,7 +201,8 @@ actor LlamaEngine {
                 let role: LlamaChatMessage.Role = m.role == .system ? .system : (m.role == .assistant ? .assistant : .user)
                 return LlamaChatMessage(role: role, content: Gemma4Template.neutralize(m.content))
             }
-            return model.applyChatTemplate(to: mapped, addAssistant: true) + (prefill.map(Gemma4Template.neutralize) ?? "")
+            let rendered = model.applyChatTemplate(to: mapped, addAssistant: true) + (prefill.map(Gemma4Template.neutralize) ?? "")
+            return qwen35 && !thinking ? QwenThink.suppress(rendered) : rendered
         }
     }
 
@@ -221,21 +225,24 @@ actor LlamaEngine {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
         }
         let started = Date()
-        let think = thinking && loaded.thinking.isSupported
+        let think = (thinking && loaded.thinking.isSupported) || (thinking && loaded.qwen35)
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
         // Las fotos se suman después del fit. Si la charla usa el lugar entero, el mensaje se pasa y termina en «contexto lleno».
         let room = images.isEmpty ? plan.promptBudget : VisionRoom.textBudget(promptBudget: plan.promptBudget, imageTokens: reserveTokens)
         let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: room) {
-            self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model).count
+            self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35), model: model).count
         }
 
         var promptCount = 0
         var reused = 0
+        var openedThink = false
         if !images.isEmpty {
             promptCount = try prefillVision(images, messages: messages, model: model, context: context, loaded: loaded,
                                             thinking: think, clock: clock, prefill: prefill, cancel: cancel)
         } else {
-            let tokens = tokenize(render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill), model: model)
+            let rendered = render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35)
+            openedThink = loaded.qwen35 && think && QwenThink.opensThought(rendered)
+            let tokens = tokenize(rendered, model: model)
             guard !tokens.isEmpty else { throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.") }
             guard tokens.count < loaded.contextSize - 8 else {
                 throw VesperError("contexto_lleno", "El mensaje no entra en el contexto. Abrí un chat nuevo o subí el contexto en Configuración.")
@@ -262,11 +269,12 @@ actor LlamaEngine {
                                            grammarConfig: nil, repetitionPenaltyConfig: nil)
         let sampler = try LlamaSampler(config: sampling, model: model)
         var decoder = UTF8StreamDecoder()
-        var meter = ThinkingMeter()
-        var raw = ""
+        var meter = ThinkingMeter(startsInThought: openedThink)
+        var raw = openedThink ? "<think>\n" : ""
         var generated = 0
         var finish = "length"
         var capped = false
+        let closeToken = loaded.qwen35 ? QwenThink.close : "<channel|>"
         func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
         do {
             while true {
@@ -286,11 +294,11 @@ actor LlamaEngine {
                 if !ComputeGate.shared.gpuAllowed { finish = "background"; break }
                 if processed.count >= loaded.contextSize - 1 { finish = "context"; break }
                 if think && meter.inThought && meter.thinkingTokens >= plan.thinking {
-                    // El pensamiento llegó a su tope: se cierra con el token real de Gemma 4 y sigue la respuesta.
-                    let close = model.tokenize(text: "<channel|>", addBos: false, special: true)
+                    // Gemma cierra con <channel|>. Qwen 3.5 cierra con </think>. Después sigue la respuesta.
+                    let close = model.tokenize(text: closeToken, addBos: false, special: true)
                     try feed(close, context: context, batch: batch, cancel: cancel)
-                    raw += "<channel|>"
-                    meter.forceClose()
+                    raw += closeToken
+                    meter.forceClose(token: closeToken)
                     capped = true
                     continue
                 }
@@ -359,13 +367,13 @@ actor LlamaEngine {
                 perImage.append(Int(mtmd_input_chunk_get_n_tokens(chunk)))
             }
         }
-        let think = thinking && loaded.thinking.isSupported
+        let think = (thinking && loaded.thinking.isSupported) || (thinking && loaded.qwen35)
         let budget = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget
         var turn = history
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { turn.append(PromptMessage(role: .user, content: trimmed)) }
         let gate = VisionGate.assess(system: system, history: turn, perImage: perImage, budget: budget) { messages in
-            self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+            self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil, qwen35: loaded.qwen35), model: model).count
         }
         return ImageCount(perImage: perImage, imageTokens: gate.imageTokens, textTokens: gate.textTokens, budget: gate.budget)
     }
@@ -374,16 +382,16 @@ actor LlamaEngine {
     func clipFiles(_ files: [OutgoingFile], prompt: String, formatLine: String?, earlier: [PromptMessage], system: String,
                    thinking: Bool, clock: String?, maxOutput: Int, reserveTokens: Int) -> (files: [OutgoingFile], report: String?) {
         guard let model, let loaded else { return (files, nil) }
-        let think = thinking && loaded.thinking.isSupported
+        let think = (thinking && loaded.thinking.isSupported) || (thinking && loaded.qwen35)
         let budget = VisionRoom.textBudget(promptBudget: GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget, imageTokens: reserveTokens)
         func count(_ current: [OutgoingFile]) -> Int {
             let content = AttachmentCompose.modelText(prompt: prompt, files: current, photoCount: 0, formatLine: formatLine)
             var history = earlier
             if !content.isEmpty { history.append(PromptMessage(role: .user, content: content)) }
             let (messages, _) = PromptBuilder.fit(system: system, history: history, budget: budget) {
-                self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+                self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil, qwen35: loaded.qwen35), model: model).count
             }
-            return self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil), model: model).count
+            return self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil, qwen35: loaded.qwen35), model: model).count
         }
         func taken(_ keep: Int) -> [OutgoingFile] {
             var left = keep
@@ -441,7 +449,7 @@ actor LlamaEngine {
             throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.")
         }
         msgs[last].content = VisionMark.withImages(msgs[last].content, count: images.count)
-        let rendered = VisionMark.insert(render(msgs, model: model, family: loaded.family, thinking: thinking, clock: clock, prefill: prefill),
+        let rendered = VisionMark.insert(render(msgs, model: model, family: loaded.family, thinking: thinking, clock: clock, prefill: prefill, qwen35: loaded.qwen35),
                                          marker: String(cString: mtmd_get_marker(vision)))
         context.clearKVCache()
         processed = []

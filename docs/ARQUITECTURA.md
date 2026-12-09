@@ -43,6 +43,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 22. **0.10.12.** Agente Búsqueda. «Busca…» lo hace la app. Brave, con la clave en el Llavero y un switch. Apagado, Wikipedia y DuckDuckGo, sin clave. «Listo» solo si hay enlaces reales. El modelo no inventa resultados.
 23. **0.10.13.** La búsqueda contrasta fechas y aparta la nota que no coincide. Gemma contesta en prosa, sin listar. Abajo, «Busqué en internet» abre las fuentes y el aviso de la que quedó desfasada. Agenda e Imágenes no cambian.
 24. **0.10.14.** Solapa Memoria. «Memorizar» o «Memorizá algo de Mora» guarda una ficha en ese grupo y no pisa las anteriores. También se crea a mano. En la charla entra solo el pedazo que pega con la pregunta. El switch apaga lectura y escritura sin borrar. Agenda, búsqueda e imágenes no cambian.
+25. **0.10.15.** Solo Qwen 3.5. Con Pensar apagado, el `<think>` queda cerrado en el prompt y responde directo. Prendido, el tope se cierra con `</think>`, no con el de Gemma. Gemma no cambia.
 11. Pendiente: memoria.
 
 ## Motor

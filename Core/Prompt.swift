@@ -128,6 +128,29 @@ enum ThinkingSupport: Equatable, Sendable {
     }
 }
 
+/// Qwen 3.5 abre `<think>` solo, aunque Pensar esté apagado. No se usa en Gemma.
+enum QwenThink {
+    static let close = "</think>"
+
+    static func matches(name: String?, fileName: String?) -> Bool {
+        let hay = [name, fileName].compactMap { $0?.lowercased() }.joined(separator: " ")
+        return hay.contains("qwen3.5") || hay.contains("qwen-3.5")
+    }
+
+    /// Pensar apagado: el bloque queda cerrado y el modelo escribe la respuesta.
+    static func suppress(_ prompt: String) -> String {
+        let end = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if end.hasSuffix(close) { return prompt }
+        if end.hasSuffix("<think>") { return prompt + "\n" + close + "\n" }
+        return prompt + "<think>\n" + close + "\n"
+    }
+
+    /// La plantilla dejó el pensamiento abierto: lo que sigue es pensamiento, no la respuesta.
+    static func opensThought(_ prompt: String) -> Bool {
+        prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("<think>")
+    }
+}
+
 /// Presupuesto de salida. Con pensamiento, la respuesta conserva SIEMPRE su máximo (`maxAnswer`): el pensamiento
 /// tiene su propio tope aparte. Si el pensamiento llega a su tope sin cerrarse, el motor lo cierra (`<channel|>`)
 /// y sigue con la respuesta.

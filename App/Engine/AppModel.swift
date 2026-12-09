@@ -152,6 +152,9 @@ final class AppModel: ObservableObject {
         guard let info = loadedInfo, info.path == path(of: entry) else {
             return ("Se comprueba al cargar el modelo (lee su plantilla de chat).", nil)
         }
+        if info.qwen35 {
+            return ("\(info.name): con Pensar apagado responde directo. Prendido, piensa y después escribe.", true)
+        }
         switch info.thinking {
         case .supported: return ("\(info.name) lo admite (plantilla con <|think|>).", true)
         case .unsupported(let why): return ("\(info.name) no lo admite: \(why)", false)

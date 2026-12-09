@@ -84,8 +84,12 @@ struct ThinkingMeter {
     private(set) var firstVisibleMs: Int?
     private var raw = ""
     private var pendingMarker = false
+    private let openedInPrompt: Bool
 
-    init(startsInThought: Bool = false) { inThought = startsInThought }
+    init(startsInThought: Bool = false) {
+        inThought = startsInThought
+        openedInPrompt = startsInThought
+    }
 
     /// - Parameters: piece = texto del token (con marcadores especiales), elapsedMs = desde que empezó el motor.
     mutating func add(piece: String, elapsedMs: Int) {
@@ -93,7 +97,7 @@ struct ThinkingMeter {
         raw += piece
         let was = inThought
         if piece.contains(">") || pendingMarker || piece.contains("<") || (was && piece.contains("\n")) || tokens == 1 {
-            let r = ReplySanitizer.parse(raw, streaming: true)
+            let r = ReplySanitizer.parse(raw, streaming: true, startsInThought: openedInPrompt)
             inThought = r.thoughtOpen
             pendingMarker = piece.contains("<") && !piece.contains(">")
             if firstVisibleMs == nil && !r.visible.isEmpty { firstVisibleMs = elapsedMs }
@@ -104,7 +108,7 @@ struct ThinkingMeter {
     }
 
     /// Tokens que van al cierre del pensamiento cuando llega a su tope.
-    mutating func forceClose() { inThought = false; raw += "<channel|>" }
+    mutating func forceClose(token: String = "<channel|>") { inThought = false; raw += token }
 
     var answerTokens: Int { tokens - thinkingTokens }
 }
