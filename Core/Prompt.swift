@@ -128,13 +128,13 @@ enum ThinkingSupport: Equatable, Sendable {
     }
 }
 
-/// Qwen 3.5 abre `<think>` solo, aunque Pensar esté apagado. No se usa en Gemma.
+/// Qwen 3.5 y 3.8 abren `<think>` solos, aunque Pensar esté apagado. No se usa en Gemma.
 enum QwenThink {
     static let close = "</think>"
 
     static func matches(name: String?, fileName: String?) -> Bool {
         let hay = [name, fileName].compactMap { $0?.lowercased() }.joined(separator: " ")
-        return hay.contains("qwen3.5") || hay.contains("qwen-3.5")
+        return hay.contains("qwen3.5") || hay.contains("qwen-3.5") || hay.contains("qwen3.8") || hay.contains("qwen-3.8")
     }
 
     /// Pensar apagado: el bloque queda cerrado y el modelo escribe la respuesta.

@@ -38,7 +38,7 @@ struct LoadedModel: Sendable, Equatable {
     /// Ruta del mmproj con el que se cargó, si la visión quedó lista.
     var projector: String? = nil
     var vision: Bool = false
-    /// Qwen 3.5: el pensamiento se cierra aparte. Gemma no lo usa.
+    /// Qwen 3.5 y 3.8: el pensamiento se cierra aparte. Gemma no lo usa.
     var qwen35: Bool = false
 }
 
@@ -192,7 +192,7 @@ actor LlamaEngine {
             return Gemma4Template.render(messages, edge: edge, thinking: thinking, clock: clock, prefill: prefill)
         case .native:
             // Otros modelos: la plantilla del GGUF. El reloj va al final del sistema y el prefijo de «Retomar» después
-            // del comienzo del turno del asistente. En Qwen 3.5, con Pensar apagado, el <think> queda cerrado.
+            // del comienzo del turno del asistente. En Qwen 3.5 y 3.8, con Pensar apagado, el <think> queda cerrado.
             var list = messages
             if let clock, let first = list.first, first.role == .system {
                 list[0] = PromptMessage(role: .system, content: first.content + "\n\n" + clock)
@@ -294,7 +294,7 @@ actor LlamaEngine {
                 if !ComputeGate.shared.gpuAllowed { finish = "background"; break }
                 if processed.count >= loaded.contextSize - 1 { finish = "context"; break }
                 if think && meter.inThought && meter.thinkingTokens >= plan.thinking {
-                    // Gemma cierra con <channel|>. Qwen 3.5 cierra con </think>. Después sigue la respuesta.
+                    // Gemma cierra con <channel|>. Qwen 3.5 y 3.8 cierran con </think>. Después sigue la respuesta.
                     let close = model.tokenize(text: closeToken, addBos: false, special: true)
                     try feed(close, context: context, batch: batch, cancel: cancel)
                     raw += closeToken

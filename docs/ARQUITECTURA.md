@@ -44,6 +44,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 23. **0.10.13.** La búsqueda contrasta fechas y aparta la nota que no coincide. Gemma contesta en prosa, sin listar. Abajo, «Busqué en internet» abre las fuentes y el aviso de la que quedó desfasada. Agenda e Imágenes no cambian.
 24. **0.10.14.** Solapa Memoria. «Memorizar» o «Memorizá algo de Mora» guarda una ficha en ese grupo y no pisa las anteriores. También se crea a mano. En la charla entra solo el pedazo que pega con la pregunta. El switch apaga lectura y escritura sin borrar. Agenda, búsqueda e imágenes no cambian.
 25. **0.10.15.** Solo Qwen 3.5. Con Pensar apagado, el `<think>` queda cerrado en el prompt y responde directo. Prendido, el tope se cierra con `</think>`, no con el de Gemma. Gemma no cambia.
+26. **0.10.16.** El mismo cierre vale para Qwen 3.8 (el 9B Q4_K_M). El 3.5 y Gemma no cambian.
 11. Pendiente: memoria.
 
 ## Motor

@@ -113,7 +113,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.15. En Qwen 3.5, con Pensar apagado responde directo.")
+                Text("VESPER Nueva 0.10.16. En Qwen 3.5 y 3.8, con Pensar apagado responde directo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
