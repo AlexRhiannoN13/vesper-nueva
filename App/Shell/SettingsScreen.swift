@@ -103,6 +103,7 @@ struct SettingsScreen: View {
 
             VKCard(title: "Diagnóstico", symbol: "stethoscope", accent: VK.muted,
                    caption: "Solo metadatos de esta sesión: tokens, tok/s, códigos de error y nombre del modelo. Nunca el texto de las charlas.") {
+                GenerationMonitor()
                 if app.diag.events.isEmpty {
                     Text("Sin eventos en esta sesión.").font(.footnote).foregroundStyle(VK.muted)
                 } else {
@@ -113,7 +114,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.16. En Qwen 3.5 y 3.8, con Pensar apagado responde directo.")
+                Text("VESPER Nueva 0.10.17. En Qwen 3.5 y 3.8, con Pensar apagado responde directo.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -77,6 +77,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var importing: String?
     @Published var notice: String?
     @Published private(set) var diag = DiagLog()
+    @Published var measureGenerations = false
+    @Published private(set) var measurements: [GenerationMetrics] = []
 
     let speech = SpeechReader()
     let dictation = Dictation()
@@ -590,9 +592,13 @@ final class AppModel: ObservableObject {
                 }
                 let history = archive.active?.promptHistory ?? []
                 let params = GenerationParams(maxTokens: maxTokens, temperature: Float(s.temperature))
+                let probe = measureGenerations ? GenerationProbe(memory: memoryNote != nil, search: searchNote != nil) : nil
+                defer {
+                    if let row = probe?.result { measurements.append(row) }
+                }
                 let outcome = try await LlamaEngine.shared.generate(system: system, history: history, params: params,
                                                                     thinking: thinking, clock: clock, prefill: prefill, images: images,
-                                                                    reserveTokens: reserveTokens, cancel: flag) { progress in
+                                                                    reserveTokens: reserveTokens, cancel: flag, probe: probe) { progress in
                     Task { @MainActor in self.receive(progress) }
                 }
                 finishReply(replyID, outcome: outcome, model: entry.name, contextSize: info.contextSize)

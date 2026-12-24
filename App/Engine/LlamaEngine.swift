@@ -220,25 +220,37 @@ actor LlamaEngine {
     ///   - prefill: «Retomar»: texto ya confirmado con el que empieza el turno del modelo.
     func generate(system: String, history: [PromptMessage], params: GenerationParams, thinking: Bool = false,
                   clock: String? = nil, prefill: String? = nil, images: [VisionBitmap] = [], reserveTokens: Int = 0, cancel: CancelFlag,
+                  probe: GenerationProbe? = nil,
                   onProgress: @escaping @Sendable (GenerationProgress) -> Void) throws -> GenerationOutcome {
         guard let model, let context, let batch, let loaded else {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
         }
         let started = Date()
+        let probeStart = probe == nil ? 0 : DispatchTime.now().uptimeNanoseconds
         let think = (thinking && loaded.thinking.isSupported) || (thinking && loaded.qwen35)
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
+        var generated = 0
+        var measuredFinish: String?
+        if let probe {
+            probe.begin(GenerationMetrics(configuredContext: loaded.requestedContext,
+                effectiveContext: loaded.contextSize, memory: probe.memory, search: probe.search,
+                images: !images.isEmpty, thinking: think, answerLimit: think ? plan.answer : params.maxTokens,
+                thinkingLimit: plan.thinking, totalLimit: think ? plan.total : params.maxTokens), started: probeStart)
+        }
+        defer { probe?.finish(generated: generated, reason: measuredFinish ?? "failed") }
         // Las fotos se suman después del fit. Si la charla usa el lugar entero, el mensaje se pasa y termina en «contexto lleno».
         let room = images.isEmpty ? plan.promptBudget : VisionRoom.textBudget(promptBudget: plan.promptBudget, imageTokens: reserveTokens)
         let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: room) {
             self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35), model: model).count
         }
 
+        probe?.fitted(dropped: dropped)
         var promptCount = 0
         var reused = 0
         var openedThink = false
         if !images.isEmpty {
             promptCount = try prefillVision(images, messages: messages, model: model, context: context, loaded: loaded,
-                                            thinking: think, clock: clock, prefill: prefill, cancel: cancel)
+                                            thinking: think, clock: clock, prefill: prefill, cancel: cancel, probe: probe)
         } else {
             let rendered = render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35)
             openedThink = loaded.qwen35 && think && QwenThink.opensThought(rendered)
@@ -259,7 +271,9 @@ actor LlamaEngine {
                 processed = Array(processed.prefix(common))
             }
             reused = processed.count
+            probe?.beginPrefill()
             try feed(Array(tokens[processed.count...]), context: context, batch: batch, cancel: cancel)
+            probe?.didPrefill(tokens: tokens.count, reused: reused)
             promptCount = tokens.count
         }
         let promptDone = Date()
@@ -271,7 +285,6 @@ actor LlamaEngine {
         var decoder = UTF8StreamDecoder()
         var meter = ThinkingMeter(startsInThought: openedThink)
         var raw = openedThink ? "<think>\n" : ""
-        var generated = 0
         var finish = "length"
         var capped = false
         let closeToken = loaded.qwen35 ? QwenThink.close : "<channel|>"
@@ -306,6 +319,7 @@ actor LlamaEngine {
                 if model.isEogToken(token) { finish = "stop"; break }
                 // renderSpecial: true → los marcadores de Gemma 4 llegan como texto y el limpiador los saca
                 // (con false, un pensamiento podría llegar sin marcas y verse como respuesta).
+                if generated == 0 { probe?.firstToken() }
                 let bytes = model.pieceBytes(from: token, renderSpecial: true)
                 try feed([token], context: context, batch: batch, cancel: cancel)
                 generated += 1
@@ -323,6 +337,7 @@ actor LlamaEngine {
         raw += decoder.finish()
         let genSeconds = Date().timeIntervalSince(promptDone)
         let tps = genSeconds > 0.001 ? Double(generated) / genSeconds : 0
+        measuredFinish = finish
         return GenerationOutcome(raw: raw, promptTokens: promptCount, reusedTokens: reused, generatedTokens: generated,
                                  tokensPerSecond: tps.isFinite ? (tps * 10).rounded() / 10 : 0, finish: finish,
                                  droppedMessages: dropped, elapsedMs: elapsed(), thinking: think,
@@ -435,7 +450,7 @@ actor LlamaEngine {
 
     /// Las fotos entran una sola vez, junto con el texto ya armado. Después el muestreo es el de siempre.
     private func prefillVision(_ images: [VisionBitmap], messages: [PromptMessage], model: LlamaModel, context: LlamaContext,
-                               loaded: LoadedModel, thinking: Bool, clock: String?, prefill: String?, cancel: CancelFlag) throws -> Int {
+                               loaded: LoadedModel, thinking: Bool, clock: String?, prefill: String?, cancel: CancelFlag, probe: GenerationProbe?) throws -> Int {
         guard let vision else {
             throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
         }
@@ -489,6 +504,7 @@ actor LlamaEngine {
             throw VesperError("contexto_lleno", AttachmentCompose.visionOverflow(imageCount: images.count, imageTokens: imageTokens, totalTokens: total, contextTokens: loaded.contextSize))
         }
         var nPast: llama_pos = 0
+        probe?.beginPrefill()
         let eval = mtmd_helper_eval_chunks(vision, context.contextPointer, chunks, 0, 0, Int32(batchSize), true, &nPast)
         guard eval == 0 else {
             context.clearKVCache()
@@ -498,6 +514,7 @@ actor LlamaEngine {
             context.clearKVCache()
             throw VesperError("contexto_lleno", AttachmentCompose.visionOverflow(imageCount: images.count, imageTokens: imageTokens, totalTokens: Int(nPast), contextTokens: loaded.contextSize))
         }
+        probe?.didPrefill(tokens: total, reused: 0)
         processed = Array(repeating: -1, count: Int(nPast))
         return Int(nPast)
     }
