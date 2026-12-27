@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreText
 import Foundation
 
 // ¿Encuentra el recuerdo correcto? ¿Se queda callada cuando no hay ninguno? Mide palabras solas, los motores de iOS y un GGUF.
@@ -69,3 +71,73 @@ try await evaluar("solo palabras", gguf: nil, soloPalabras: true)
 try await evaluar("motor de Apple", gguf: nil)
 if let ruta { try await evaluar((ruta as NSString).lastPathComponent, gguf: ruta) }
 print("Modelo de Apple para clasificar: \(AuxiliaryModel.appleStatus().text)")
+
+// MARK: Partes de la app que en Linux no se pueden probar
+
+var fallas = 0
+func comprobar(_ nombre: String, _ bien: Bool, _ detalle: String = "") {
+    print("COMPROBACIÓN \(nombre): \(bien ? "bien" : "FALLA") \(detalle)")
+    if !bien { fallas += 1 }
+}
+
+// Respaldo: abre con su frase, no abre con otra ni si se cambió un byte.
+var charlas = ChatArchive()
+charlas.append(ChatMessage(role: .user, text: "hola ñandú", at: Date(timeIntervalSince1970: 1_790_000_000)))
+let contenido = BackupContent(app: "0.11.0", createdAt: Date(timeIntervalSince1970: 1_790_000_000), archive: charlas, memory: MemoryLibrary())
+let frase = "una frase larga con ñ"
+let sellado = try BackupBox.seal(contenido, passphrase: frase)
+comprobar("respaldo ida y vuelta", (try? BackupBox.open(sellado, passphrase: frase)) == contenido)
+comprobar("respaldo con otra frase", (try? BackupBox.open(sellado, passphrase: "otra frase cualquiera")) == nil)
+var tocado = sellado
+tocado[tocado.count - 5] ^= 1
+comprobar("respaldo alterado", (try? BackupBox.open(tocado, passphrase: frase)) == nil)
+comprobar("respaldo sin texto a la vista", sellado.range(of: Data("ñandú".utf8)) == nil)
+
+// Persistencia real en disco: migrar los JSON, cerrar, reabrir, y abrir con la base rota.
+let raiz = FileManager.default.temporaryDirectory.appendingPathComponent("vn-\(UUID().uuidString)")
+try FileManager.default.createDirectory(at: raiz, withIntermediateDirectories: true)
+try charlas.save(to: raiz.appendingPathComponent("chats.json"))
+do {
+    let primera = ChatPersistence(root: raiz).open()
+    comprobar("migra al abrir", primera.archive.active?.messages.first?.text == "hola ñandú" && primera.notice != nil)
+    let guarda = ChatPersistence(root: raiz)
+    var abierta = guarda.open().archive
+    abierta.append(ChatMessage(role: .assistant, text: "¡hola!"))
+    guarda.flush(abierta)
+    let otra = ChatPersistence(root: raiz).open()
+    comprobar("guarda y reabre", otra.archive.active?.messages.count == 2 && otra.notice == nil)
+}
+try Data("esto no es una base".utf8).write(to: raiz.appendingPathComponent(ChatDatabase.fileName))
+let rota = ChatPersistence(root: raiz).open()
+comprobar("base dañada: recupera la copia", rota.archive.active?.messages.first?.text == "hola ñandú")
+
+// Un PDF que es solo imagen: se dibuja texto, se rasteriza y se mete como foto.
+func paginaEscaneada(_ texto: String) -> URL? {
+    let w = 1240, h = 1754
+    guard let lienzo = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    lienzo.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); lienzo.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    let letra = CTFontCreateWithName("Helvetica" as CFString, 38, nil)
+    for (i, renglon) in texto.components(separatedBy: "\n").enumerated() {
+        let linea = CTLineCreateWithAttributedString(NSAttributedString(string: renglon, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): letra]))
+        lienzo.textPosition = CGPoint(x: 100, y: CGFloat(1600 - i * 70)); CTLineDraw(linea, lienzo)
+    }
+    let url = raiz.appendingPathComponent("escaneado.pdf")
+    var caja = CGRect(x: 0, y: 0, width: 595, height: 842)
+    guard let imagen = lienzo.makeImage(), let pdf = CGContext(url as CFURL, mediaBox: &caja, nil) else { return nil }
+    pdf.beginPDFPage(nil); pdf.draw(imagen, in: caja); pdf.endPDFPage(); pdf.closePDF()
+    return url
+}
+if let url = paginaEscaneada("Factura de luz número 7431\nVence el 14 de marzo de 2027\nTotal a pagar: 25.300 pesos") {
+    let lectura = try? await DocumentReader.read(url) { _, _ in }
+    let cuerpo = lectura?.file.body ?? ""
+    comprobar("PDF escaneado", ["7431", "14 de marzo", "25.300"].allSatisfy(cuerpo.contains), cuerpo.replacingOccurrences(of: "\n", with: " / "))
+}
+
+// Una página real.
+let leidas = await PageReader.read([SearchHit(title: "Buenos Aires", url: "https://es.wikipedia.org/wiki/San_Miguel_(Buenos_Aires)", line: ""), SearchHit(title: "Local", url: "https://192.168.0.1/", line: "")])
+comprobar("lee una página real", (leidas[1]?.paragraphs.count ?? 0) > 5 && leidas[2] == nil, "\(leidas[1]?.paragraphs.count ?? 0) párrafos")
+if let pagina = leidas[1] {
+    let tramos = PassageRanker.pick(query: "¿cuántos habitantes tiene San Miguel?", pages: [(1, pagina)], maxCharacters: 1500)
+    print("   tramo elegido: \(tramos.first?.text.prefix(220) ?? "ninguno")")
+}
+exit(fallas == 0 ? 0 : 1)

@@ -32,10 +32,11 @@ armar motor-ahora "$root" ahora
 mem="$work/memoria"
 mkdir -p "$mem/Sources/Motor"
 cp "$root"/Core/*.swift "$mem/Sources/Motor/"
-cp "$root"/App/Engine/{LlamaEngine,GenerationProbe,EmbeddingEngine,AuxiliaryModel}.swift "$root"/Tools/MotorCheck/comun/DeviceInfo.swift "$root/Tools/MemoriaCheck/main.swift" "$mem/Sources/Motor/"
+cp "$root"/App/Engine/{LlamaEngine,GenerationProbe,EmbeddingEngine,AuxiliaryModel,BackupBox,PageReader,DocumentReader,ChatPersistence}.swift "$root"/Tools/MotorCheck/comun/DeviceInfo.swift "$root/Tools/MemoriaCheck/main.swift" "$mem/Sources/Motor/"
 cp "$work/motor-ahora/Package.swift" "$mem/Package.swift"
 if (cd "$mem" && swift build -c release > "$out/memoria-compila.log" 2>&1); then
-  "$mem/.build/release/Motor" "$models/multilingual-e5-small-q8_0.gguf" 2> "$out/memoria.err" | tee "$out/MEMORIA.txt" || echo "memoria" >> "$out/FALLAS"
+  "$mem/.build/release/Motor" "$models/multilingual-e5-small-q8_0.gguf" 2> "$out/memoria.err" > "$out/MEMORIA.txt" || echo "memoria" >> "$out/FALLAS"
+  cat "$out/MEMORIA.txt"
 else
   grep -E "error:" "$out/memoria-compila.log" | sort -u | head -40; echo "memoria" >> "$out/FALLAS"
 fi

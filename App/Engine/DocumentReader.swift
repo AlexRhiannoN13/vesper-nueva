@@ -78,8 +78,15 @@ enum DocumentReader {
         let bounds = page.bounds(for: .cropBox)
         guard bounds.width > 1, bounds.height > 1 else { return nil }
         let scale = min(200.0 / 72.0, 2400 / max(bounds.width, bounds.height))
-        let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        return page.thumbnail(of: size, for: .cropBox).cgImage
+        let turned = page.rotation % 180 != 0
+        let width = Int((turned ? bounds.height : bounds.width) * scale), height = Int((turned ? bounds.width : bounds.height) * scale)
+        guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        canvas.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        canvas.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        canvas.scaleBy(x: scale, y: scale)
+        page.draw(with: .cropBox, to: canvas)
+        return canvas.makeImage()
     }
 
     private static func thumbnail(_ source: CGImageSource) -> CGImage? {
