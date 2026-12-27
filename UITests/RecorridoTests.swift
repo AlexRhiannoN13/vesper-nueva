@@ -59,7 +59,12 @@ final class RecorridoTests: XCTestCase {
         say("¿A qué le tiene miedo Mora?", step: "recuerdo")
         XCTAssertTrue(app.buttons["Ver los recuerdos que consulté"].exists, "tenía que consultar la ficha")
         say("no me dejes olvidar de pagar la luz mañana a las 10", step: "pedido indirecto")
-        print("PROPUESTA: \(app.buttons["Sí"].exists ? "preguntó antes de guardar" : "contestó sin proponer")")
+let yes = app.buttons["Sí"]
+        XCTAssertTrue(yes.exists, "tenía que preguntar antes de guardar")
+        yes.tap()
+        sleep(5)
+        note("recordatorio confirmado")
+        XCTAssertFalse(app.buttons["Sí"].exists)
         say("ayer saqué una foto hermosa de mi perro", step: "charla común")
 
         back()

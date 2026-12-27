@@ -99,6 +99,7 @@ extension AppModel {
                 }
                 var notes = job.notes
                 if conversationOpen { notes.append(Farewell.instruction) }
+                if let text = job.classify, ToolRouter.worthAsking(text) { notes.append(ActionClaim.instruction) }
                 var remembered = MemoryEngine.Recall.none
                 if let question = job.question, memory.enabled, let thread = archive.active {
                     let visible = Set(thread.messages.dropFirst(thread.summarizedCount).map(\.id))
@@ -145,6 +146,7 @@ extension AppModel {
     /// Si el mensaje huele a pedido y las reglas no lo tomaron, el modelo propone y la app valida.
     private func propose(for text: String, before replyID: String, flag: CancelFlag) async -> ActionProposal? {
         guard smart.proposeTools, ToolRouter.worthAsking(text), let thread = archive.active else { return nil }
+        if board.agendaEnabled, let clear = ToolRouter.direct(text, now: Date(), timeZone: .current) { return clear }
         // La charla anterior sirve de base para no perder la caché; el mensaje va aparte, en el pedido interno.
         var history = thread.promptHistory(before: replyID)
         if history.last?.role == .user { history.removeLast() }
@@ -288,6 +290,10 @@ extension AppModel {
             if user?.role == .user, let shape = user?.summaryShape.flatMap(SummaryShape.init(rawValue:)) {
                 archive.append(ChatMessage(role: .notice, text: SummaryCheck.verdict(visible, shape: shape, maxWords: user?.summaryWords ?? 0)))
             }
+        }
+        if let asked = job.classify, search == nil, ActionClaim.isFalse(visible, to: asked) {
+            archive.append(ChatMessage(role: .notice, text: ActionClaim.correction))
+            diag.record(DiagEvent(kind: .reply, code: "accion_no_hecha", model: job.entry.name))
         }
         // Mensajes viejos que el modelo ya no ve: aviso dentro del chat (no un cartel que se va).
         archive.noteDropped(outcome.droppedMessages, contextSize: contextSize)

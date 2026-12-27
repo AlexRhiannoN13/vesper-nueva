@@ -160,6 +160,29 @@ enum ToolRouter {
         return ActionProposal(kind: kind, payload: request, question: question, askedAt: now.timeIntervalSince1970)
     }
 
+    // MARK: Formas de pedir que no necesitan modelo
+
+    private static let reminderOpenings = [
+        "no me dejes olvidar de ", "no me dejes olvidar ", "no dejes que me olvide de ", "que no me olvide de ", "que no se me olvide ",
+        "que no se me pase ", "no me quiero olvidar de ", "no quiero olvidarme de "
+    ]
+
+    /// «No me dejes olvidar de pagar la luz mañana a las 10» es un pedido claro aunque un modelo chico no lo entienda.
+    /// Igual se pregunta antes. Sin asunto o sin algo que el lector de agenda acepte, no propone nada.
+    static func direct(_ message: String, now: Date, timeZone: TimeZone) -> ActionProposal? {
+        let line = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.count <= 240, !line.contains("?"), !SecretGuard.isSecret(line) else { return nil }
+        let folded = SecretGuard.fold(line)
+        guard folded.count == line.count, let opening = reminderOpenings.first(where: folded.hasPrefix) else { return nil }
+        let rest = clean(String(line.dropFirst(opening.count)))
+        guard RequestShape.words(rest).count >= 2 else { return nil }
+        let request = "recordame " + rest
+        guard case .ready(let draft) = Agenda.parse(request, now: now, timeZone: timeZone), draft.kind == .reminder, !draft.title.isEmpty else { return nil }
+        if let date = draft.when, date <= now { return nil }
+        let moment = draft.when.map { " para el \(Agenda.whenLine($0, timeZone: timeZone))" } ?? ""
+        return ActionProposal(kind: .reminder, payload: request, question: "¿Te guardo el recordatorio «\(short(draft.title))»\(moment)?", askedAt: now.timeIntervalSince1970)
+    }
+
     private static func clean(_ text: String) -> String {
         text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;:¿?¡!«»\"")))
     }
@@ -188,5 +211,34 @@ enum ToolRouter {
         if words.allSatisfy(yes.contains) { return .yes }
         if words[0] == "no" || words[0] == "deja" || words[0] == "cancela", words.allSatisfy({ no.contains($0) || yes.contains($0) || $0 == "hace" || $0 == "falta" }) { return .no }
         return .other
+    }
+}
+
+/// Un modelo, sobre todo uno chico, puede decir «Listo, te lo anoté» sin que haya pasado nada.
+/// La app sabe si hizo algo; si no lo hizo, lo aclara.
+enum ActionClaim {
+    static let instruction = "La app no ejecutó ninguna acción con este mensaje. No digas que guardaste, anotaste, agendaste, programaste, buscaste ni creaste nada."
+    static let correction = "La app no guardó, programó ni buscó nada con este mensaje. Para que lo haga, pedilo directo: «Recordame…», «Poneme una alarma…», «Agendame…», «Memorizá…», «Buscá…»."
+
+    private static let first: Set<String> = [
+        "guardé", "anoté", "agendé", "programé", "agregué", "registré", "memoricé", "activé", "configuré", "busqué", "creé", "agendo", "anoto"
+    ]
+    private static let phrases = ["puse una alarma", "puse la alarma", "puse un recordatorio", "te lo recuerdo", "te lo voy a recordar", "te voy a recordar", "te recordare",
+                                  "queda guardad", "quedo guardad", "queda agendad", "quedo agendad", "queda anotad", "quedo anotad", "recordatorio guardado", "recordatorio creado", "alarma programada"]
+
+    /// Solo se mira cuando el mensaje sonaba a pedido y la app no hizo nada.
+    static func isFalse(_ reply: String, to message: String) -> Bool {
+        guard ToolRouter.worthAsking(message) else { return false }
+        for sentence in reply.lowercased().split(whereSeparator: { ".!\n".contains($0) }) {
+            if sentence.contains("?") { continue }
+            let text = SecretGuard.fold(String(sentence))
+            // Con sus tildes: «guardé» es lo que hizo, «guarde» es un pedido.
+            let words = sentence.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            if words.contains("no") || words.contains("nunca") { continue }
+            if phrases.contains(where: text.contains) { return true }
+            // «Guardé», «Te lo anoté», «Listo, ya agendé»: el verbo va al comienzo de lo que dice.
+            if words.prefix(5).contains(where: first.contains) { return true }
+        }
+        return false
     }
 }

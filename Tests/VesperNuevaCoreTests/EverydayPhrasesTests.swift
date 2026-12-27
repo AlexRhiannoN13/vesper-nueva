@@ -58,6 +58,33 @@ final class ToolRouterTests: XCTestCase {
     private let zone = TimeZone(identifier: "America/Argentina/Buenos_Aires")!
     private let now = Date(timeIntervalSince1970: 1_796_566_800)
 
+    /// Encontrado en el simulador: un modelo de 0.8B no entendía el pedido y decía que lo había guardado.
+    func testClearRemindersDoNotNeedTheModel() throws {
+        for phrase in ["no me dejes olvidar de pagar la luz mañana a las 10", "Que no se me pase pagar la luz mañana a las 10.", "No me quiero olvidar de pagar la luz mañana a las 10"] {
+            let made = try XCTUnwrap(ToolRouter.direct(phrase, now: now, timeZone: zone), phrase)
+            XCTAssertEqual(made.kind, .reminder)
+            XCTAssertEqual(made.state, .pending)
+            XCTAssertTrue(made.question.lowercased().contains("pagar la luz"), made.question)
+            XCTAssertTrue(made.question.contains("10"), made.question)
+            guard case .ready(let draft) = Agenda.parse(made.payload, now: now, timeZone: zone) else { XCTFail(phrase); continue }
+            XCTAssertNotNil(draft.when)
+        }
+        for phrase in ["no me dejes olvidar", "no me quiero olvidar de vos", "¿cómo hago para que no se me pase el arroz?", "ayer me olvidé de pagar la luz", "no me dejes sola"] {
+            XCTAssertNil(ToolRouter.direct(phrase, now: now, timeZone: zone), phrase)
+        }
+    }
+
+    func testFalseClaimsAreCorrected() {
+        let asked = "no me dejes olvidar de pagar la luz mañana a las 10"
+        for reply in ["Listo. Guardé una alerta en Mora.  ¿Qué tal?", "¡Dale! Ya te lo anoté.", "Te lo recuerdo mañana a las 10.", "Perfecto, agendé el pago.", "Puse una alarma para las 10."] {
+            XCTAssertTrue(ActionClaim.isFalse(reply, to: asked), reply)
+        }
+        for reply in ["No guardé nada todavía. ¿Querés que lo haga?", "Decime «Recordame pagar la luz mañana a las 10».", "¿Querés que lo anote?", "Que alguien lo anote ahora.", "Vence el martes."] {
+            XCTAssertFalse(ActionClaim.isFalse(reply, to: asked), reply)
+        }
+        XCTAssertFalse(ActionClaim.isFalse("Guardé silencio y me fui.", to: "contame un cuento de piratas"))
+    }
+
     func testOnlySuspiciousMessagesReachTheModel() {
         XCTAssertTrue(ToolRouter.worthAsking("no me dejes olvidar de llamar al plomero"))
         XCTAssertTrue(ToolRouter.worthAsking("¿a cuánto está el dólar?"))
