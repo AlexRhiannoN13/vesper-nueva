@@ -37,7 +37,7 @@ struct ModelsScreen: View {
             ForEach(app.registry.entries) { entry in modelCard(entry) }
 
             VKCard(title: "Memoria por significado", symbol: "books.vertical", accent: VK.accent(Feature.memory.accentHex),
-                   caption: app.embedder.map { "\($0.name) · \(ByteFormat.short($0.bytes))" } ?? "Usa las frases en español que trae iOS. Opcional: importá un GGUF de embeddings multilingüe con el mismo botón de arriba y la memoria pasa a usarlo.") {
+                   caption: app.embedder.map { "\($0.name) · \(ByteFormat.short($0.bytes))" } ?? "Usa las frases en español que trae iOS. Para que encuentre mejor, importá con el botón de arriba «granite-embedding-278m-multilingual» en GGUF (Q8_0, 303 MB): es el que mejor anduvo en las pruebas.") {
                 if app.embedder != nil {
                     Button(role: .destructive) { app.removeEmbedder() } label: { Label("Volver al de iOS", systemImage: "arrow.uturn.backward") }
                         .buttonStyle(VKButtonStyle())

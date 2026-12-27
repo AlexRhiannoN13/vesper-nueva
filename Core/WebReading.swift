@@ -39,18 +39,30 @@ enum PageText {
             let joined = parts.joined(separator: "\n")
             if plain(joined).count >= 400 { html = joined; break }
         }
+        html = html.replacingOccurrences(of: "</?(?:\(blocks))\\b\(attributes)>", with: "\n", options: [.regularExpression, .caseInsensitive])
         html = html.replacingOccurrences(of: "</?(?:\(blocks))\\b[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])
         var seen: Set<String> = []
         let paragraphs = strip(html).components(separatedBy: "\n").map(squeeze).filter { line in
             guard line.count >= 40 || (line.count >= 20 && line.contains(where: \.isNumber)) else { return false }
-            return seen.insert(line).inserted
+            return !looksLikeCode(line) && seen.insert(line).inserted
         }
         return Page(title: String(title.prefix(160)), paragraphs: paragraphs)
     }
 
     static func plain(_ html: String) -> String { squeeze(strip(html).replacingOccurrences(of: "\n", with: " ")) }
 
-    private static func strip(_ html: String) -> String { entities(html.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)) }
+    /// Los atributos pueden traer un «>» entre comillas (Wikipedia guarda ahí código entero): no cierra la etiqueta.
+    private static let attributes = #"(?:[^>"']++|"[^"]*+"|'[^']*+')*+"#
+
+    private static func strip(_ html: String) -> String {
+        entities(html.replacingOccurrences(of: "</?[a-zA-Z]\(attributes)>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression))
+    }
+
+    /// Restos de plantillas o de código que no son texto para leer.
+    private static func looksLikeCode(_ line: String) -> Bool {
+        ["[[", "{{", "}}", "\\\"", "class=", "</", "/>", "function(", "function ("].contains(where: line.contains)
+    }
 
     private static func squeeze(_ text: String) -> String {
         text.replacingOccurrences(of: #"[ \t\r\x{00A0}\x{200B}]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)

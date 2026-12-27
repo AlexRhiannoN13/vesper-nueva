@@ -167,6 +167,7 @@ let leidas = await PageReader.read([SearchHit(title: "Buenos Aires", url: "https
 comprobar("lee una página real", (leidas[1]?.paragraphs.count ?? 0) > 5 && leidas[2] == nil, "\(leidas[1]?.paragraphs.count ?? 0) párrafos")
 if let pagina = leidas[1] {
     let tramos = PassageRanker.pick(query: "¿cuántos habitantes tiene San Miguel?", pages: [(1, pagina)], maxCharacters: 1500)
-    print("   tramo elegido: \(tramos.first?.text.prefix(220) ?? "ninguno")")
+    comprobar("el tramo contesta y no trae código", tramos.contains { $0.text.contains("habitantes") } && !tramos.contains { $0.text.contains("[[") || $0.text.contains("class=") })
+    print("   tramos elegidos: \(tramos.map { String($0.text.prefix(300)) }.joined(separator: " // "))")
 }
 exit(fallas == 0 ? 0 : 1)

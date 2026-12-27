@@ -21,6 +21,19 @@ final class WebReadingTests: XCTestCase {
         for junk in ["Inicio", "código", "derechos", "color:red", "<"] { XCTAssertFalse(all.contains(junk), junk) }
     }
 
+    /// Encontrado leyendo Wikipedia de verdad en CI: guarda código con «>» adentro de los atributos.
+    func testCodeInsideAttributesIsNotText() {
+        let messy = """
+        <main><p data-mw='{"a":"[[Coordenadas|<span class=\\"x\\">34 grados y muchos números 1234567890</span>]]"}'>San Miguel tiene 326.215 habitantes según el censo de 2022.</p>
+        <p title="mayor > menor">Es la ciudad cabecera del partido homónimo y queda al noroeste del Gran Buenos Aires, a 30 kilómetros de la Capital.</p>
+        <p>[[Archivo:foto.jpg|miniatura|una plantilla rota que quedó en la página 2022]]</p></main>
+        """
+        let page = PageText.extract(html: messy)
+        XCTAssertEqual(page.paragraphs, ["San Miguel tiene 326.215 habitantes según el censo de 2022.",
+                                         "Es la ciudad cabecera del partido homónimo y queda al noroeste del Gran Buenos Aires, a 30 kilómetros de la Capital."])
+        XCTAssertEqual(PageText.plain("un <b title=\"a\">dato</b> con <i roto"), "un dato con <i roto")
+    }
+
     func testPassagesAnswerTheQuestion() {
         let page = PageText.extract(html: html)
         let other = PageText.Page(title: "Receta", paragraphs: ["La salsa se cocina media hora a fuego bajo y se sirve con fideos caseros."])
