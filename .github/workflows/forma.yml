@@ -1,0 +1,36 @@
+name: VESPER Nueva - forma del mensaje
+# Corre con [forma] o [solo forma] en el mensaje del commit. En Linux, con el llama.cpp del mismo commit que usa la app.
+on:
+  push:
+    branches: [vesper-0.11.0]
+permissions:
+  contents: read
+jobs:
+  forma:
+    if: contains(github.event.head_commit.message, 'forma]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compilar llama-server b11985
+        run: |
+          set -euo pipefail
+          c=6d194531e1e5876d5d1a0641ce3ca7dae23f94ad
+          git init -q "$RUNNER_TEMP/l"; cd "$RUNNER_TEMP/l"
+          git fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git "$c"; git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$c"
+          cmake -B b -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF > c.log 2>&1 && cmake --build b -j4 --target llama-server > m.log 2>&1 || { tail -30 c.log m.log; exit 1; }
+      - name: Modelo verificado por SHA-256
+        run: |
+          command -v shasum
+          bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/m" qwen3.5
+      - name: Probar formas
+        run: |
+          set -euo pipefail
+          git show 6671fc9:Core/Prompt.swift > "$RUNNER_TEMP/antes.swift"
+          "$RUNNER_TEMP/l/b/bin/llama-server" -m "$RUNNER_TEMP/m/qwen3.5-0.8b.gguf" --port 8099 -c 4096 -np 1 --jinja > "$RUNNER_TEMP/s.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8099/health > /dev/null && break; sleep 1; done
+          python3 Tools/FormaCheck/forma.py Core/Prompt.swift "$RUNNER_TEMP/antes.swift" || { tail -30 "$RUNNER_TEMP/s.log"; exit 1; }
