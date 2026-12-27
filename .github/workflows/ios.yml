@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           swift --version
-          swift test 2>&1 | tail -n 400
+          swift test 2>&1 | grep -vE "^Test Case .*(started|passed)"
   ipa:
     needs: core
     runs-on: macos-26
