@@ -30,7 +30,7 @@ final class RecorridoTests: XCTestCase {
         chat.tap()
     }
 
-    private func say(_ message: String, wait seconds: TimeInterval = 240, step: String) {
+    private func say(_ message: String, wait seconds: TimeInterval = 400, step: String) {
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Escribile'")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20), "no está el campo de texto")
         field.tap()
@@ -40,7 +40,10 @@ final class RecorridoTests: XCTestCase {
         let start = Date()
         send.tap()
         // Mientras trabaja el botón dice «Detener»; al terminar vuelve a «Conversar».
-        XCTAssertTrue(app.buttons["Conversar"].waitForExistence(timeout: seconds), "no terminó: \(message)")
+        // Se mira de a ratos: con el modelo usando el procesador, preguntar sin parar traba al simulador.
+        var done = false
+        while !done, Date().timeIntervalSince(start) < seconds { sleep(6); done = app.buttons["Conversar"].exists }
+        XCTAssertTrue(done, "no terminó: \(message)")
         print("TIEMPO \(step): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador, CPU)")
         note(step)
     }
