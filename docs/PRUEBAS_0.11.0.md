@@ -14,7 +14,7 @@ Lo que CI no puede comprobar. Conviene crear antes una copia de seguridad del iP
 3. Mirá «KV» y «evaluados»: desde el segundo mensaje, los evaluados tienen que ser pocos, también en el de la ficha.
 4. Exportá el JSON. Si todavía tenés uno de la 0.10.17 con el mismo modelo, comparalos.
 5. Contexto: probá el que sugiere la tarjeta. Si la app se cierra, volvé al anterior y anotá modelo y contexto.
-6. Repetí con E2B, E4B, 12B y Qwen.
+6. Repetí con los que usás: Gemma 4 12B, Qwen 3.5 9B y Qwen 3.8 9B.
 
 ## 3. Memoria
 0. En Modelos, abajo, mirá qué motor usa la memoria. Para probar el que mejor midió, importá «granite-embedding-278m-multilingual» Q8_0 (303 MB).

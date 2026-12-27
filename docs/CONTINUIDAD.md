@@ -14,17 +14,17 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Caché KV | Conectado y compilado; midiendo en CI (`motor.yml`) |
+| 1 | Caché KV | Medido con Gemma 4 12B, Qwen 3.5 9B, Qwen 3.8 9B, Qwen 3.5 0.8B y Gemma 4 E2B, antes y ahora (ver Mediciones) |
 | 2 | Ruteo sin falsos positivos | Listo, con batería de frases en `swift test` |
 | 3 | SQLite | Listo: migración, base dañada y guardado parcial probados |
 | 4 | Textos y SecretGuard | Listo |
 | 5 | Memoria semántica | Medido: Granite 278M encuentra 15 de 16 en la batería que no se usó para ajustar, 0 de 10 de más |
-| 6 | Compactación | Conectado; falta la medición con modelo real |
-| 7 | KV compacta y memoria | Conectado; falta la medición |
+| 6 | Compactación | Medido con modelos reales: después de resumir, el dato del principio se contesta bien |
+| 7 | KV compacta y memoria | Medido; en 4096 la caché compacta ahorra poco, sirve en contextos largos |
 | 8 | Memoria propuesta | Listo |
 | 9 | Voz por frases y eco | Compilado; eco y audio solo se pueden probar en el iPhone |
 | 10 | Separar AppModel | Listo: `AppModel` separado por tema, PDF fuera de la pantalla |
-| 11 | Ruteo estructurado | Conectado; falta la batería con modelo real |
+| 11 | Ruteo estructurado | Medido con modelos reales; las propuestas de más se corrigieron en la validación |
 | 12 | Lectura de páginas y OCR | Listo; lectura real y OCR comprobados en CI |
 | 13 | Copia cifrada | Listo; ida y vuelta, frase equivocada y archivo alterado comprobados en CI |
 | 14 | Permiso de memoria y segundo plano | IPA opcional generado; segundo plano con GPU no lo ofrece iOS en iPhone |
@@ -50,6 +50,8 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 - `[solo motor]` y `[solo simulador]` evitan compilar el IPA. GitHub cancela los trabajos de Mac que esperan mucho en la fila; se vuelven a lanzar con otro commit.
 
 - `[memoria]` o `[solo memoria]`: `memoria.yml`, con los modelos de embeddings, el respaldo, la migración, el OCR y la lectura de una página real.
+- `[solo grandes]`: `grandes.yml`, el motor de la app en Linux con los modelos del iPhone (Gemma 4 12B IQ3_XXS, Qwen 3.5 9B y Qwen 3.8 9B Q4_K_M). No entran en las Mac de CI.
+- `[solo forma]`: `forma.yml`, compara dónde poner la hora y los recuerdos en Qwen.
 - El IPA de Actions dura 7 días, el máximo del repositorio.
 
 ## Encontrado probando, y corregido
@@ -59,6 +61,26 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 - Sin modelo de frases, nombrar un grupo no siempre alcanzaba para traer su ficha; vuelve a alcanzar, como en la 0.10.17.
 - Qwen3-Embedding 0.6B se descartó: lento y trae recuerdos de más.
 
+- Con Qwen, repetir el mismo párrafo al comienzo de cada mensaje lo enredaba y gastaba caché: el día va en el sistema y la hora solo cuando hace falta (`NativePrompt`). El pensamiento apagado se cierra como en su plantilla oficial.
+- «Necesito que me despiertes a las 7» no proponía la alarma, y «ayer saqué una foto» proponía una imagen con Gemma E2B (`ToolRouter.validate`).
+- Los resúmenes copiaban la hora del momento (`SummaryBuilder`).
+
+## Mediciones (CI, no iPhone)
+
+Turnos 2 en adelante del mismo guion. Los de 9B y 12B, en Linux con 4 núcleos; los chicos, en Mac virtual con CPU.
+
+| Modelo | Tokens procesados antes | ahora | Primera palabra antes | ahora | Corrida |
+|---|---|---|---|---|---|
+| Gemma 4 12B IQ3_XXS | 1433 | 857 | 14,2 s | 9,9 s | 52110444233 |
+| Qwen 3.8 9B Q4_K_M | 6105 | 456 | 15,1 s | 1,4 s | 52110444233 |
+| Qwen 3.5 9B Q4_K_M | 5946 | 456 | 22,9 s | 2,2 s | 52110444233 |
+| Qwen 3.5 0.8B Q4_K_M | 3810 | 244 | 52,5 s | 3,4 s | 52102877752 |
+| Gemma 4 E2B Q4_K_M | 1060 | 556 | 54,0 s | 26,4 s | 52102877752 |
+
+## Entrega
+
+IPA de la corrida 52112810077 (commit `0d76a2c`); después solo cambió documentación.
+
 ## Próximo paso
 
-Leer `motor.yml` (cuatro partes), completar el informe y dejar el IPA final.
+Pruebas en el iPhone (`docs/PRUEBAS_0.11.0.md`).
