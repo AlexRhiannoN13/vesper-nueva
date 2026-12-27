@@ -69,7 +69,7 @@ final class ToolRouterTests: XCTestCase {
             guard case .ready(let draft) = Agenda.parse(made.payload, now: now, timeZone: zone) else { XCTFail(phrase); continue }
             XCTAssertNotNil(draft.when)
         }
-        for phrase in ["no me dejes olvidar", "no me quiero olvidar de vos", "¿cómo hago para que no se me pase el arroz?", "ayer me olvidé de pagar la luz", "no me dejes sola"] {
+        for phrase in ["no me dejes olvidar", "no me quiero olvidar de vos", "¿cómo hago para que no se me pase el arroz?", "ayer me olvidé de pagar la luz", "no me dejes sola", "no quiero olvidarme de mi abuela Rosa"] {
             XCTAssertNil(ToolRouter.direct(phrase, now: now, timeZone: zone), phrase)
         }
     }

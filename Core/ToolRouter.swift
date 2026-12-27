@@ -179,6 +179,8 @@ enum ToolRouter {
         let request = "recordame " + rest
         guard case .ready(let draft) = Agenda.parse(request, now: now, timeZone: timeZone), draft.kind == .reminder, !draft.title.isEmpty else { return nil }
         if let date = draft.when, date <= now { return nil }
+        // «No quiero olvidarme de mi abuela» no es un pedido.
+        if draft.when == nil, opening.contains("quiero") { return nil }
         let moment = draft.when.map { " para el \(Agenda.whenLine($0, timeZone: timeZone))" } ?? ""
         return ActionProposal(kind: .reminder, payload: request, question: "¿Te guardo el recordatorio «\(short(draft.title))»\(moment)?", askedAt: now.timeIntervalSince1970)
     }
