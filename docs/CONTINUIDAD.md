@@ -14,20 +14,20 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Caché KV | Motor nuevo escrito; falta compilar y medir |
-| 2 | Ruteo sin falsos positivos | Lógica y batería de frases escritas |
-| 3 | SQLite | Base, migración y pruebas escritas; falta conectar la app |
-| 4 | Textos y SecretGuard | Persona y SecretGuard listos; faltan README y pantallas |
-| 5 | Memoria semántica | Lógica lista; falta el motor de vectores |
-| 6 | Compactación | Lógica lista; falta conectarla |
-| 7 | KV compacta y memoria | Plan de carga listo; falta medir |
-| 8 | Memoria propuesta | Lógica lista; falta la interfaz |
-| 9 | Voz por frases y eco | Cola de frases lista; falta el audio |
-| 10 | Separar AppModel | Pendiente |
-| 11 | Ruteo estructurado | Lógica lista; falta conectarlo |
-| 12 | Lectura de páginas y OCR | Extracción y citas listas; falta el lector |
-| 13 | Copia cifrada | Formato listo; falta cifrado y pantalla |
-| 14 | Permiso de memoria y segundo plano | Investigado; ver decisiones |
+| 1 | Caché KV | Conectado y compilado; midiendo en CI (`motor.yml`) |
+| 2 | Ruteo sin falsos positivos | Listo, con batería de frases en `swift test` |
+| 3 | SQLite | Listo: migración, base dañada y guardado parcial probados |
+| 4 | Textos y SecretGuard | Listo |
+| 5 | Memoria semántica | Conectado; umbrales provisionales hasta tener `MemoriaCheck` |
+| 6 | Compactación | Conectado; falta la medición con modelo real |
+| 7 | KV compacta y memoria | Conectado; falta la medición |
+| 8 | Memoria propuesta | Listo |
+| 9 | Voz por frases y eco | Compilado; eco y audio solo se pueden probar en el iPhone |
+| 10 | Separar AppModel | Listo: `AppModel` separado por tema, PDF fuera de la pantalla |
+| 11 | Ruteo estructurado | Conectado; falta la batería con modelo real |
+| 12 | Lectura de páginas y OCR | Listo; lectura real y OCR se comprueban en `MemoriaCheck` |
+| 13 | Copia cifrada | Listo; ida y vuelta se comprueba en `MemoriaCheck` |
+| 14 | Permiso de memoria y segundo plano | IPA opcional generado; segundo plano con GPU no lo ofrece iOS en iPhone |
 
 ## Decisiones
 
@@ -46,6 +46,9 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 - Trabajo `ipa`: compila la app y publica el IPA sin firmar.
 - Trabajo `motor`: a mano o con `[motor]` en el commit. Corre la 0.10.17 y la 0.11.0 con los mismos modelos y el mismo guion (`Tools/MotorCheck`).
 
+- `simulador.yml` (`[simulador]` o `[solo simulador]`): la app real en el simulador con un modelo real y datos de la 0.10.17.
+- `[solo motor]` y `[solo simulador]` evitan compilar el IPA. GitHub cancela los trabajos de Mac que esperan mucho en la fila; se vuelven a lanzar con otro commit.
+
 ## Próximo paso
 
-Dejar verde `core`, conectar el motor nuevo a la app y medir.
+Leer la salida de `motor.yml`, ajustar `EmbeddingProfile`, cerrar el recorrido del simulador y volver a generar el IPA.
