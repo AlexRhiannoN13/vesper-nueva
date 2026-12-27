@@ -88,6 +88,9 @@ actor EmbeddingEngine {
         let size = m.modelSizeBytes()
         let gemma = (m.metaValue(forKey: "general.architecture") ?? "").contains("gemma")
         if gemma { prefixes = ("task: search result | query: ", "title: none | text: ") }
+        else if (m.metaValue(forKey: "general.architecture") ?? "").contains("qwen") {
+            prefixes = ("Instruct: Dada una pregunta, encontrá el dato guardado que la contesta\nQuery:", "")
+        }
         else if name.contains("e5") { prefixes = ("query: ", "passage: ") }
         else { prefixes = ("", "") }
         var made = name.contains("e5") ? Self.e5Profile : EmbeddingProfile(id: "", floor: 0.45, ceiling: 0.80, duplicate: 0.90)

@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parte: [memoria, qwen, gemma, gemma-variantes]
+        parte: [qwen, gemma, gemma-variantes]
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -30,7 +30,7 @@ jobs:
       - name: Preparar llama.cpp b11985 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
       - name: Bajar modelos de prueba verificados por SHA-256
-        run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos"
+        run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos" "${{ matrix.parte == 'qwen' && 'qwen3.5' || 'gemma' }}"
       - name: Medir
         run: bash Tools/MotorCheck/medir.sh "$RUNNER_TEMP/modelos" "$RUNNER_TEMP/motor" ${{ matrix.parte }}
       - name: Publicar mediciones

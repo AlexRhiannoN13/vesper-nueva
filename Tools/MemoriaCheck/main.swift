@@ -4,7 +4,7 @@ import Foundation
 
 // ¿Encuentra el recuerdo correcto? ¿Se queda callada cuando no hay ninguno? Mide palabras solas, los motores de iOS y un GGUF.
 // Corre con el mismo código que la app (EmbeddingEngine, ChatDatabase, MemoryRecall).
-let ruta = CommandLine.arguments.dropFirst().first
+let rutas = Array(CommandLine.arguments.dropFirst())
 let fichas: [(String, String)] = [
     ("Mora", "Es la sobrina y ahijada. Tiene seis años."), ("Mora", "Le gusta el helado de crema Oreo."), ("Mora", "Le da miedo la oscuridad, duerme con una luz prendida."),
     ("Auto", "El Corsa necesita cambio de aceite cada diez mil kilómetros."), ("Auto", "El seguro lo paga el día 5 por débito automático."),
@@ -53,12 +53,20 @@ func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool = false) async 
         let (hits, todos) = try await buscar(q)
         if hits.first?.chunk.text == fichas[i].1 { primero += 1 }
         if hits.contains(where: { $0.chunk.text == fichas[i].1 }) { entre += 1 } else { fallos.append(q) }
+        if perfil != nil {
+            // Con qué se decide: puesto de la correcta, su parecido, el mejor ajeno, y el promedio y el desvío de todas.
+            let orden = todos.sorted { $0.1 > $1.1 }
+            let puesto = (orden.firstIndex { $0.0.text == fichas[i].1 } ?? 98) + 1
+            let suya = orden.first { $0.0.text == fichas[i].1 }?.1 ?? 0, ajena = orden.first { $0.0.text != fichas[i].1 }?.1 ?? 0
+            print("   dato si|\(q)|\(puesto)|\(suya)|\(ajena)|\(orden.map { String($0.1) }.joined(separator: ","))")
+        }
         for (c, s) in todos { if c.text == fichas[i].1 { buenos.append(s) } else { malos.append(s) } }
     }
     var falsas: [String] = []
     for q in ajenas {
         let (hits, todos) = try await buscar(q)
         if !hits.isEmpty { ruido += 1; falsas.append("\(q) → \(hits[0].chunk.text.prefix(30)) \(String(format: "%.2f", hits[0].score))") }
+        if perfil != nil { print("   dato no|\(q)|0|0|\(todos.map(\.1).max() ?? 0)|\(todos.map(\.1).sorted(by: >).map { String($0) }.joined(separator: ","))") }
         malos += todos.map(\.1)
     }
     func p(_ x: [Float], _ q: Double) -> String { x.isEmpty ? "-" : String(format: "%.3f", x.sorted()[min(x.count - 1, Int(Double(x.count) * q))]) }
@@ -69,7 +77,7 @@ func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool = false) async 
 }
 try await evaluar("solo palabras", gguf: nil, soloPalabras: true)
 try await evaluar("motor de Apple", gguf: nil)
-if let ruta { try await evaluar((ruta as NSString).lastPathComponent, gguf: ruta) }
+for ruta in rutas { try await evaluar((ruta as NSString).lastPathComponent, gguf: ruta) }
 print("Modelo de Apple para clasificar: \(AuxiliaryModel.appleStatus().text)")
 
 // MARK: Partes de la app que en Linux no se pueden probar
