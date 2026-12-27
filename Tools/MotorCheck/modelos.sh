@@ -17,5 +17,4 @@ bajar gemma-4-E2B-it.gguf "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/re
 bajar memoria-multilingual-e5-small-q8_0.gguf "https://huggingface.co/TwinSunsLLC/multilingual-e5-small-gguf/resolve/main/multilingual-e5-small-q8_0.gguf" e011debc1208e31bf7b6aebee2d9fc8bd2ca11694a77ed66ac9d0c9d0a877c93
 # Apache-2.0
 bajar memoria-granite-embedding-278m-multilingual-q8_0.gguf "https://huggingface.co/bartowski/granite-embedding-278m-multilingual-GGUF/resolve/main/granite-embedding-278m-multilingual-Q8_0.gguf" b8b3ebc5f98d179493adf28e6e9e16508766ed85b72cedfbd9bc1540c4905a23
-# Apache-2.0
-bajar memoria-qwen3-embedding-0.6b-q8_0.gguf "https://huggingface.co/Mungert/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-q8_0.gguf" a0e820fb3f8f448d3582862f9161bfaf58a63f89b46353f061e017597655821c
+# Probado y descartado para la memoria: Qwen3-Embedding-0.6B q8_0 (1,2 s por pregunta en CI y 10 de 10 falsas).

@@ -90,7 +90,8 @@ enum MemoryRecall {
         "ese", "esa", "eso", "hay", "fue", "era", "ser", "son", "sos", "soy", "tiene", "tienen", "tengo", "tenes", "sobre", "cuando", "donde", "cual", "quien",
         "cuanto", "cuantos", "algo", "muy", "mas", "menos", "pero", "sino", "ella", "ellos", "vos", "usted", "decime", "contame", "sabes", "acordas",
         "acordarte", "recordas", "dijiste", "dije", "hablamos", "charlamos", "favor", "hola", "vesper", "bien", "todo", "toda", "todos", "hacer", "puede",
-        "puedo", "podes", "quiero", "gusta", "gustan", "gustaba", "favorito", "favorita", "favoritos", "llama", "llamaba"
+        "puedo", "podes", "quiero", "gusta", "gustan", "gustaba", "favorito", "favorita", "favoritos", "llama", "llamaba",
+        "estas", "estoy", "estan", "estaba", "estamos", "dame", "deci", "haceme", "tal", "asi", "ahora", "hoy", "nada", "alguna", "alguno", "algun", "otra", "otro", "tambien", "ideas"
     ]
 
     static func contentWords(_ text: String) -> [String] {

@@ -25,7 +25,28 @@ let preguntas: [(String, Int)] = [
 let ajenas = ["hola, cómo estás", "contame un chiste", "explicame la fotosíntesis", "¿cuánto es 17 por 23?", "traducí good morning", "escribime un poema sobre el mar",
               "¿quién escribió Rayuela?", "dame tres ideas para la cena", "¿qué opinás de la inteligencia artificial?", "resumime la revolución francesa"]
 
-func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool = false) async throws {
+// Segunda batería, escrita después de elegir los umbrales con la primera y sin volver a tocarlos: es la que dice cuánto valen.
+let fichas2: [(String, String)] = [
+    ("Tía Elsa", "Vive en Córdoba y viene en Pascua."), ("Tía Elsa", "Es diabética, los postres van sin azúcar."), ("Bici", "La rueda de atrás pierde aire, falta cambiar la cámara."),
+    ("Banco", "El turno con el oficial de cuentas es el jueves a las once."), ("Gimnasio", "Va martes y jueves a la noche con Tomás."), ("Libros", "Está leyendo Ficciones, de Borges, va por la mitad."),
+    ("Impresora", "Usa cartuchos 664 y a veces hay que reiniciarla."), ("Vecina", "Carmen tiene una copia de las llaves de casa."), ("Jardín", "El limonero se riega una vez por semana."),
+    ("Escuela", "La maestra de Mora se llama Patricia."), ("Café", "Prefiere el cortado con leche descremada."), ("Remera", "Usa talle L y no le gusta el amarillo."),
+    ("Internet", "El técnico dijo que el router va lejos del microondas."), ("Cumple de Nico", "Quiere un juego de mesa cooperativo."), ("Médico", "El oculista pidió repetir el control en agosto."), ("Mudanza", "Las cajas con la vajilla están en el garaje.")
+]
+let preguntas2: [(String, Int)] = [
+    ("¿cuándo nos visita Elsa?", 0), ("¿qué le puedo hornear a la tía?", 1), ("¿por qué se me desinfla la bicicleta?", 2), ("¿a qué hora me atienden en la sucursal?", 3),
+    ("¿con quién entreno?", 4), ("¿qué novela tengo empezada?", 5), ("¿qué tinta compro para imprimir?", 6), ("me quedé afuera del departamento, ¿quién me abre?", 7),
+    ("¿cada cuánto le pongo agua al árbol?", 8), ("¿cómo se llama la docente de la nena?", 9), ("pedime algo en la cafetería como me gusta", 10), ("¿de qué color no me compro ropa?", 11),
+    ("el wifi anda mal, ¿qué me habían dicho?", 12), ("¿qué le compro a Nico?", 13), ("¿cuándo me tengo que revisar la vista?", 14), ("¿dónde guardamos los platos?", 15)
+]
+let ajenas2 = ["buen día", "¿cómo se hace un nudo de corbata?", "decime la capital de Mongolia", "¿qué es un agujero negro?", "corregí esta frase: me fui a el cine", "¿cuántos litros tiene un galón?",
+               "inventá un nombre para un barco pirata", "¿quién ganó el mundial 86?", "explicame qué es la inflación", "gracias, sos muy amable"]
+
+func evaluar(_ etiqueta: String, gguf: String?, soloPalabras: Bool = false) async throws {
+    try await evaluar(etiqueta + ", batería 1", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas, preguntas: preguntas, ajenas: ajenas)
+    try await evaluar(etiqueta + ", batería 2 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas2, preguntas: preguntas2, ajenas: ajenas2)
+}
+func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool, fichas: [(String, String)], preguntas: [(String, Int)], ajenas: [String]) async throws {
     let motor = EmbeddingEngine.shared
     await motor.close()
     let perfil = soloPalabras ? nil : await motor.prepare(gguf: gguf)
