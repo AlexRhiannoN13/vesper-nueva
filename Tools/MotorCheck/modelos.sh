@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Baja los modelos de prueba, fijados por SHA-256. Uso: modelos.sh <carpeta>
+# Baja los modelos de prueba, fijados por SHA-256. Uso: modelos.sh <carpeta> [solo este archivo]
 set -euo pipefail
-dir="$1"; mkdir -p "$dir"
+dir="$1"; only="${2:-}"; mkdir -p "$dir"
 bajar() { # nombre url sha256
+  if [[ -n "$only" && "$only" != "$1" ]]; then return; fi
   curl --fail --location --silent --show-error --retry 3 --output "$dir/$1" "$2"
   local got; got="$(shasum -a 256 "$dir/$1" | cut -d' ' -f1)"
   if [[ "$got" != "$3" ]]; then echo "ERROR: $1 no coincide. Esperado $3, bajado $got"; exit 1; fi

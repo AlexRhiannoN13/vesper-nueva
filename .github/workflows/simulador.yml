@@ -1,0 +1,30 @@
+name: VESPER Nueva - recorrido en el simulador
+# La app de verdad, en el simulador, con un modelo real y datos de la 0.10.17. Corre a mano o con [simulador] en el mensaje del commit.
+on:
+  push:
+    branches: [vesper-0.11.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vesper-nueva-simulador-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  simulador:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'simulador]')
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preparar llama.cpp b11985 verificado por SHA-256
+        run: bash Scripts/prepare-swiftllama.sh
+      - name: Generar proyecto
+        run: brew install xcodegen && xcodegen generate
+      - name: Bajar el modelo chico verificado por SHA-256
+        run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos" qwen3.5-0.8b.gguf
+      - name: Recorrido
+        run: bash Scripts/simulador.sh "$RUNNER_TEMP/modelos/qwen3.5-0.8b.gguf" "$RUNNER_TEMP/sim"

@@ -1,0 +1,95 @@
+import XCTest
+
+/// Recorrido completo en el simulador, con un modelo GGUF real y datos sembrados como los dejaba la 0.10.17.
+/// Corre en CI (Scripts/simulador.sh). Cada paso deja en el registro lo que se ve en pantalla.
+final class RecorridoTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        // Permisos del sistema: se aceptan para que no tapen la pantalla.
+        addUIInterruptionMonitor(withDescription: "permisos") { alert in
+            for name in ["Permitir", "Allow", "OK", "Aceptar"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
+            return false
+        }
+    }
+
+    private func visible() -> [String] { app.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty } }
+    private func note(_ step: String) { print("PANTALLA \(step): " + visible().joined(separator: " ¦ ").prefix(1800)) }
+    private func text(containing part: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
+    private func back() {
+        for button in [app.buttons["Volver"].firstMatch, app.navigationBars.buttons.firstMatch] where button.exists && button.isHittable { button.tap(); return }
+        XCTFail("no hay cómo volver")
+    }
+    private var replies: Int { app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tok/s'")).count }
+
+    private func openChat() {
+        let chat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abrir '")).firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 30), "no apareció el inicio")
+        chat.tap()
+    }
+
+    private func say(_ message: String, wait seconds: TimeInterval = 240, step: String) {
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Escribile'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "no está el campo de texto")
+        field.tap()
+        field.typeText(message)
+        let send = app.buttons["Enviar"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        let start = Date()
+        send.tap()
+        // Mientras trabaja el botón dice «Detener»; al terminar vuelve a «Conversar».
+        XCTAssertTrue(app.buttons["Conversar"].waitForExistence(timeout: seconds), "no terminó: \(message)")
+        print("TIEMPO \(step): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador, CPU)")
+        note(step)
+    }
+
+    func testRecorrido() {
+        app.launch()
+        openChat()
+        XCTAssertTrue(text(containing: "mensaje sembrado por la 0.10.17").waitForExistence(timeout: 20), "no migró la charla vieja")
+        note("charla migrada")
+
+        say("Hola, decime una sola frase corta.", step: "primera respuesta")
+        XCTAssertGreaterThan(replies, 0, "la respuesta tiene que traer sus cifras")
+        say("Ahora decime otra frase corta.", step: "segunda respuesta")
+        say("Memorizar de Mora: le da miedo la oscuridad", wait: 30, step: "memorizar")
+        XCTAssertTrue(text(containing: "Listo").exists)
+        say("¿A qué le tiene miedo Mora?", step: "recuerdo")
+        XCTAssertTrue(app.buttons["Ver los recuerdos que consulté"].exists, "tenía que consultar la ficha")
+        say("no me dejes olvidar de pagar la luz mañana a las 10", step: "pedido indirecto")
+        print("PROPUESTA: \(app.buttons["Sí"].exists ? "preguntó antes de guardar" : "contestó sin proponer")")
+        say("ayer saqué una foto hermosa de mi perro", step: "charla común")
+
+        back()
+        for name in ["Memoria", "Agentes"] {
+            let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            if tile.waitForExistence(timeout: 10) {
+                tile.tap()
+                sleep(2)
+                note(name)
+                back()
+            }
+        }
+        for name in ["Modelos", "Configuración"] {
+            app.buttons["Menú"].tap()
+            let item = app.buttons[name]
+            XCTAssertTrue(item.waitForExistence(timeout: 10), "falta \(name) en el menú")
+            item.tap()
+            sleep(3)
+            note(name)
+            if name == "Configuración" {
+                for _ in 0..<7 { app.swipeUp(velocity: .fast) }
+                note("Configuración, abajo")
+            } else { back() }
+        }
+
+        // Cerrar del todo y volver: tiene que estar todo.
+        app.terminate()
+        app.launch()
+        openChat()
+        XCTAssertTrue(text(containing: "foto hermosa de mi perro").waitForExistence(timeout: 20), "no quedó guardado lo último")
+        note("después de reabrir")
+    }
+}

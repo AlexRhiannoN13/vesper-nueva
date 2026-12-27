@@ -15,7 +15,7 @@ env:
 jobs:
   core:
     # Lógica pura en Linux: es lo más rápido para saber si algo se rompió.
-    if: "!contains(github.event.head_commit.message, '[solo motor]')"
+    if: "!contains(github.event.head_commit.message, '[solo ')"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

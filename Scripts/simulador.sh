@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Compila la app para el simulador, siembra datos de la 0.10.17 y un modelo real, y corre el recorrido.
+# Uso: simulador.sh <modelo.gguf> <carpeta nueva de trabajo>
+set -euo pipefail
+model="$1"; work="$2"; mkdir -p "$work"
+id=com.redskystudios.vespernueva
+udid="$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+found = [(rt, d["name"], d["udid"]) for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds if d["name"].startswith("iPhone")]
+found.sort(key=lambda x: (x[0], "17 Pro Max" in x[1], "Pro" in x[1]))
+print(found[-1][2])')"
+xcrun simctl boot "$udid" || true
+xcrun simctl bootstatus "$udid" -b > /dev/null
+compilar() { xcodebuild -project VesperNueva.xcodeproj -scheme VesperNueva -skipMacroValidation -skipPackagePluginValidation -destination "id=$udid" -derivedDataPath "$work/dd" "$@"; }
+compilar build-for-testing > "$work/build.log" 2>&1 || { grep -E "error:" "$work/build.log" | sort -u | head -40; tail -5 "$work/build.log"; exit 1; }
+xcrun simctl install "$udid" "$(find "$work/dd/Build/Products" -name VesperNueva.app -maxdepth 2 | head -1)"
+data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
+mkdir -p "$data/Models"
+cp "$model" "$data/Models/prueba-modelo.gguf"
+python3 - "$data" "$model" <<'PY'
+import json, os, sys
+data, model = sys.argv[1:]
+m = [{"id": "u1", "role": "user", "text": "Hola, soy un mensaje sembrado por la 0.10.17", "at": "2026-12-20T10:00:00Z"},
+     {"id": "a1", "role": "assistant", "text": "Hola, ¿cómo va?", "at": "2026-12-20T10:00:05Z"}]
+old = [{"id": f"v{i}", "role": "user" if i % 2 == 0 else "assistant", "text": f"mensaje viejo número {i}", "at": "2026-11-20T10:00:00Z"} for i in range(40)]
+json.dump({"threads": [{"id": "t1", "title": "Charla de antes", "createdAt": "2026-12-20T10:00:00Z", "updatedAt": "2026-12-20T10:00:05Z", "messages": m},
+                       {"id": "t0", "title": "Otra más vieja", "createdAt": "2026-11-20T10:00:00Z", "updatedAt": "2026-11-20T10:00:00Z", "messages": old}], "activeID": "t1"},
+          open(f"{data}/chats.json", "w"))
+json.dump({"enabled": True, "groups": []}, open(f"{data}/memory.json", "w"))
+json.dump({"entries": [{"id": "prueba", "name": "Qwen 3.5 0.8B", "fileName": "prueba-modelo.gguf", "bytes": os.path.getsize(model), "architecture": "qwen35", "addedAt": "2026-12-20T10:00:00Z"}],
+           "activeID": "prueba"}, open(f"{data}/models.json", "w"))
+PY
+ajustes="$(printf '{"contextSize":4096,"maxOutputTokens":128,"temperature":0.2,"gpu":true,"customNote":"","thinking":false}' | xxd -p | tr -d '\n')"
+xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.engine.v1 -data "$ajustes"
+for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
+code=0
+compilar test-without-building > "$work/test.log" 2>&1 || code=$?
+grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | sort -u -k1,200 | cut -c1-2000 | head -80
+echo "== Lo que quedó en la base"
+sqlite3 "$data/vesper.sqlite" "SELECT 'charlas', COUNT(*) FROM threads UNION ALL SELECT 'mensajes', COUNT(*) FROM messages UNION ALL SELECT 'fichas', COUNT(*) FROM memory_cards UNION ALL SELECT 'recuerdos', COUNT(*) FROM chunks UNION ALL SELECT 'con vector', COUNT(*) FROM chunks WHERE vector IS NOT NULL;"
+sqlite3 "$data/vesper.sqlite" "SELECT role, substr(replace(text, char(10), ' '), 1, 160) FROM messages WHERE thread_id='t1' ORDER BY position;"
+find "$HOME/Library/Logs/DiagnosticReports" -name 'VesperNueva*' -print -exec head -c 3000 {} \; 2>/dev/null || true
+exit $code

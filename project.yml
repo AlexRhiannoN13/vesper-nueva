@@ -32,3 +32,20 @@ targets:
     dependencies:
       - package: SwiftLlama
         product: SwiftLlama
+    scheme:
+      testTargets:
+        - VesperNuevaUITests
+  VesperNuevaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.redskystudios.vespernueva.uitests
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_STRICT_CONCURRENCY: minimal
+    dependencies:
+      - target: VesperNueva
