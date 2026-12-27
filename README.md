@@ -1,16 +1,26 @@
 # VESPER Nueva
 
-Asistente para iPhone que corre **todo en el dispositivo**: un modelo GGUF (por ejemplo Gemma 4 E4B) vía llama.cpp, sin internet, sin cuentas y sin APIs pagas.
+Asistente para iPhone. La charla, la memoria y la voz corren **en el dispositivo**: un modelo GGUF (por ejemplo Gemma 4 E4B) con llama.cpp, sin cuentas.
 
-Versión 0.10.16, paso 10: conversación por voz en su pantalla, por turnos o interrumpiendo. El dictado del campo no manda solo. En el + hay Pensar+, Imágenes y Archivos. Varias fotos se numeran y no se mandan si no entran en el contexto. PDF y TXT se leen en el iPhone. La solapa Imágenes sigue en el inicio. Paso 3 (0.3.0): «Pensar antes de responder» con el modo real de Gemma 4, «Retomar» respuestas interrumpidas y fecha y hora del iPhone en cada mensaje. Paso 2 (0.2.0): pieles, voz del iPhone (leer en voz alta y dictado sin internet), flechita de la cabecera y arreglo del teclado. Paso 1 (0.1.0): chat de texto con streaming, botón Detener, varias charlas guardadas en el iPhone, importación de modelos desde Archivos y Configuración. Sin memoria, sin adjuntos y sin herramientas todavía; VESPER lo dice con honestidad.
+**Qué usa internet, y solo cuando lo pedís:** la búsqueda (Brave con tu clave, o Wikipedia y DuckDuckGo, y las páginas de los resultados) y las imágenes de FLUX (con tu clave de Cloudflare). Nada más sale del iPhone.
+
+Versión 0.11.0:
+
+- **Charla:** texto, fotos (con mmproj), PDF, TXT, MD, CSV, documentos escaneados y fotos de textos. Lo ya procesado se reutiliza entre mensajes y las charlas largas se resumen en vez de olvidarse.
+- **Memoria:** fichas y charlas anteriores, buscadas por palabras y por significado. Se ve qué se consultó. La app puede proponer una ficha; se guarda solo si aceptás.
+- **Agenda, búsqueda e imágenes:** las ejecuta la app. Si el pedido no es claro, el modelo propone y vos confirmás. La búsqueda lee las páginas y contesta con citas.
+- **Voz:** habla mientras escribe. En «Interrumpir» usa la cancelación de eco del sistema.
+- **Datos:** SQLite local, con migración desde la 0.10.17, y respaldo cifrado a mano.
 
 - Arquitectura y privacidad: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md)
 - Pruebas de aceptación en el iPhone: [paso 1](docs/PRUEBAS_PASO1.md) · [paso 2](docs/PRUEBAS_PASO2.md) · [paso 3](docs/PRUEBAS_PASO3.md) · [paso 4](docs/PRUEBAS_PASO4.md) · [paso 5](docs/PRUEBAS_PASO5.md)
+- Pruebas de la 0.11.0 en el iPhone: [docs/PRUEBAS_0.11.0.md](docs/PRUEBAS_0.11.0.md)
+- Para retomar el trabajo: [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md)
 - Licencias de terceros: [LICENCIAS.md](LICENCIAS.md)
 
 ## Compilar
 
-El CI (GitHub Actions, `macos-26`) corre `swift test`, prepara llama.cpp b11985 verificado por SHA-256 (`Scripts/prepare-swiftllama.sh`), genera el proyecto con XcodeGen y produce un IPA **sin firmar** (artefacto, 7 días).
+El CI (GitHub Actions, `macos-26`) corre `swift test`, prepara llama.cpp b11985 verificado por SHA-256 (`Scripts/prepare-swiftllama.sh`), genera el proyecto con XcodeGen y produce un IPA **sin firmar** (artefacto, 7 días). Un segundo workflow, a mano o con `[motor]` en el commit, compara el motor de la 0.10.17 con el actual usando modelos reales (`Tools/MotorCheck`) y mide la memoria (`Tools/MemoriaCheck`).
 
 Pruebas de lógica en cualquier máquina con Swift 5.9+:
 

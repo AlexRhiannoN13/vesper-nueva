@@ -2,7 +2,7 @@
 
 ## Principio
 
-Todo corre en el iPhone. Sin internet, sin cuentas, sin APIs pagas. Ningún botón decorativo ni función simulada: si algo no existe todavía, la app no lo muestra y VESPER lo dice.
+La charla, la memoria y la voz corren en el iPhone, sin cuentas. Usan internet solo la búsqueda y las imágenes de FLUX, a pedido y con las claves de cada persona si hacen falta. Ningún botón decorativo ni función simulada: si algo no existe todavía, la app no lo muestra y VESPER lo dice.
 
 ## Capas
 
@@ -45,7 +45,8 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 24. **0.10.14.** Solapa Memoria. «Memorizar» o «Memorizá algo de Mora» guarda una ficha en ese grupo y no pisa las anteriores. También se crea a mano. En la charla entra solo el pedazo que pega con la pregunta. El switch apaga lectura y escritura sin borrar. Agenda, búsqueda e imágenes no cambian.
 25. **0.10.15.** Solo Qwen 3.5. Con Pensar apagado, el `<think>` queda cerrado en el prompt y responde directo. Prendido, el tope se cierra con `</think>`, no con el de Gemma. Gemma no cambia.
 26. **0.10.16.** El mismo cierre vale para Qwen 3.8 (el 9B Q4_K_M). El 3.5 y Gemma no cambian.
-11. Pendiente: memoria.
+27. **0.10.17.** Medir generaciones y exportar el diagnóstico.
+28. **0.11.0.** Motor, memoria, datos, voz y búsqueda nuevos. Ver «Cambios de la 0.11.0».
 
 ## Motor
 
@@ -67,7 +68,7 @@ Si de verdad no hubo respuesta, la app lo dice con un aviso propio (no lo invent
 
 ## Privacidad
 
-- **Datos locales, solo en el sandbox de la app:** charlas (`chats.json`), registro de modelos (`models.json`) y modelos (`Models/`, excluidos del backup de iCloud) en Application Support/VESPER-Nueva. Ajustes en UserDefaults.
+- **Datos locales, solo en el sandbox de la app:** charlas, fichas e índice de memoria (`vesper.sqlite`; hasta la 0.10.17, `chats.json` y `memory.json`), registro de modelos (`models.json`) y modelos (`Models/`, excluidos del backup de iCloud) en Application Support/VESPER-Nueva. Ajustes en UserDefaults.
 - **Nada personal en el repositorio:** la persona base de VESPER es pública y genérica. Las personalizaciones privadas se escriben en Configuración → «Indicaciones privadas» y viven solo en el iPhone.
 - **Sin claves en el código.** Si algún paso futuro necesitara una, va al Llavero de iOS o a secretos cifrados de GitHub; nunca al repo.
 - **Diagnóstico solo con metadatos:** tipo de evento, código de error, nombre de modelo saneado, tokens, tok/s y milisegundos. No existe un campo de texto libre; `Redactor` reemplaza lo que no cumpla el formato (pruebas en `DiagnosticsTests`).
@@ -175,3 +176,55 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 
 ### Versión
 0.4.0 (build 4). Protocolo en el iPhone: `docs/PRUEBAS_PASO4.md`.
+
+## Cambios de la 0.11.0
+
+### Quién hace qué
+| Archivo | Tarea |
+|---|---|
+| `AppModel.swift` | Estado publicado. Sin lógica de trabajo. |
+| `AppModel+Models` | Importar, elegir y cargar modelos. |
+| `AppModel+Chats` | Abrir, cambiar y borrar charlas. |
+| `AppModel+Requests` | Reglas directas, herramientas y propuestas. |
+| `AppModel+Replies` | Armar y generar una respuesta. |
+| `AppModel+Idle` | Índice, resumen y adelanto con la app quieta. |
+| `AppModel+Data` | Respaldo y ciclo de vida. |
+| `ChatPersistence` | Única puerta a la base, en su cola. |
+| `MemoryEngine`, `EmbeddingEngine` | Recordar y vectores. |
+| `AuxiliaryModel` | Clasificar y proponer: modelo de Apple o GGUF con gramática. |
+| `PageReader`, `DocumentReader` | Páginas web y archivos (con OCR). |
+| `DuplexAudio` | Hablar y escuchar con cancelación de eco. |
+
+### Caché del motor
+- Lo que cambia en cada mensaje (hora, recuerdos, indicaciones de búsqueda, despedida) va pegado al último mensaje (`TurnContext`). El comienzo queda igual y se reutiliza.
+- Pensar ya no se apaga solo con memoria o búsqueda: cambiaba el primer turno y tiraba toda la caché.
+- Gemma 4 tiene ventana deslizante y Qwen 3.5 un estado que no se puede deshacer. En los dos casos se guarda un punto antes del mensaje nuevo y se vuelve a él (`PrefixReuse`, `LlamaEngine.rewind`). Si no se puede volver de forma segura, se procesa de nuevo.
+- Con la app quieta, la última respuesta queda procesada tal como va a entrar en el próximo mensaje (`settle`). Se corta apenas se escribe.
+- Los pedidos internos (`auxiliary`) se apoyan en la charla y al terminar vuelven atrás.
+- `LoadPlan` mira la memoria libre antes de crear el contexto: primero baja a caché q8_0 y después achica el contexto.
+
+### Datos
+- `vesper.sqlite` (WAL). Se escribe solo lo que cambió (`ArchiveDiff`). El texto de los archivos va en su tabla. Las charlas que no están abiertas no ocupan memoria.
+- Migración: una transacción, se relee todo y se compara; si algo no coincide, no se escribe nada. `chats.json` y `memory.json` quedan de copia hasta que la persona los borre. Si se vuelve a la 0.10.17 y se escribe ahí, al regresar se suman esos mensajes.
+- Si la base no abre, la sesión se guarda en archivos aparte y se suma después.
+
+### Memoria
+- Cada ficha y cada intercambio es una unidad del índice, con texto completo (FTS5) y vector. `MemoryRecall.rank` mezcla ambos y descarta lo que no viene al caso.
+- Vectores: GGUF de embeddings si se importó uno; si no, las frases en español de iOS; si no, el modelo de contexto de iOS; si no, solo palabras.
+- Consolidar nunca redacta: une oraciones que ya existen o deja la ficha nueva. La vieja se puede recuperar.
+
+### Resumen
+- Antes de llenar el contexto, la parte vieja pasa a un resumen que escribe el modelo. La app agrega textuales las frases con nombres y números que el resumen no trajo (`KeyFacts`). Los mensajes originales no se tocan.
+
+### Ruteo
+1. Reglas directas, solo para pedidos claros. 2. Si el mensaje huele a pedido, el modelo devuelve un JSON de forma fija. 3. La app comprueba que cada dato esté en el mensaje, vuelve a leer la hora con el lector de siempre y pregunta. Nada se ejecuta sin un sí.
+
+### Web
+- Solo https a nombres públicos, sin cookies ni JavaScript, con tope de 2 MB y 9 segundos; las redirecciones pasan por el mismo control. El texto entra marcado como dato. La app borra las citas que no apuntan a una fuente.
+
+### Respaldo
+- AES-256-GCM, clave por PBKDF2-SHA256 con 600.000 vueltas y sal al azar. Restaurar suma; no pisa.
+
+### Lo que iOS no da
+- **GPU en segundo plano:** iOS 26 la ofrece solo donde `BGTaskScheduler.supportedResources` incluye `.gpu`; las pruebas publicadas en iPhone 15 Pro y 16 Pro dieron que no. Por eso la pantalla no se apaga mientras responde y sigue «Retomar».
+- **Más memoria (`increased-memory-limit`):** depende de con qué se firme. El IPA principal va sin el permiso para que instale con cualquier firma.

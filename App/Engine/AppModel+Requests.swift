@@ -211,11 +211,11 @@ extension AppModel {
             archive.update(id) { $0.sources = brief.sources; $0.modelName = entry.name }
             pendingSearch = (id, brief.spoken, Set(brief.sources.compactMap(\.number)))
             saveChats()
-            var job = ReplyJob(replyID: id, entry: entry)
-            job.notes = [brief.instruction]
-            job.evidence = brief.evidence
-            job.answerCap = max(280, min(settings.maxOutputTokens, 640))
-            run(job)
+            var reply = ReplyJob(replyID: id, entry: entry)
+            reply.notes = [brief.instruction]
+            reply.evidence = brief.evidence
+            reply.answerCap = max(280, min(settings.maxOutputTokens, 640))
+            run(reply)
         }
     }
 
