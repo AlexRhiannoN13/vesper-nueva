@@ -146,6 +146,12 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         guard alive else { return }
         closeAfterSpeech = false
         pendingBye = nil
+        if snapshot.phase == .speaking {
+            // Falló a mitad de camino: termina la frase que ya estaba diciendo y vuelve a escuchar.
+            queue.close("")
+            pump()
+            return
+        }
         reduce(.replyEmpty)
     }
 
