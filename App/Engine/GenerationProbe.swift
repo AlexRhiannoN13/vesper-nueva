@@ -68,10 +68,18 @@ final class GenerationProbe: @unchecked Sendable {
 
     func beginPrefill() { prefill = DispatchTime.now().uptimeNanoseconds }
 
-    func didPrefill(tokens: Int, reused: Int) {
+    func note(precision: KVPrecision, settled: Bool) {
+        queue.sync {
+            metrics?.kvPrecision = precision == .full ? "f16" : "q8_0"
+            metrics?.settledBefore = settled
+        }
+    }
+
+    func didPrefill(tokens: Int, reused: Int, restored: Bool = false) {
         let elapsed = DispatchTime.now().uptimeNanoseconds - prefill
         queue.sync {
             metrics?.prefilled(tokens: tokens, reused: reused, milliseconds: Double(elapsed) / 1e6)
+            metrics?.checkpointRestored = restored
             sample(during: true)
         }
         decode = DispatchTime.now().uptimeNanoseconds

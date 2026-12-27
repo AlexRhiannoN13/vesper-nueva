@@ -141,14 +141,15 @@ final class DatabaseTests: XCTestCase {
 
     func testBackupMergeDoesNotOverwrite() throws {
         let db = try open(folder())
-        try db.apply(ArchiveDiff.changes(from: ChatArchive(), to: sample()))
+        let original = sample()
+        try db.apply(ArchiveDiff.changes(from: ChatArchive(), to: original))
         var library = MemoryLibrary()
         _ = library.admit(group: "Mora", title: "A", body: "Juega Zelda.")
         try db.saveMemory(library)
         var other = MemoryLibrary()
         _ = other.admit(group: "mora", title: "A", body: "juega zelda.")
         _ = other.admit(group: "Mora", title: "B", body: "Vive en Quilmes.")
-        var incoming = sample()
+        var incoming = original
         incoming.append(ChatMessage(role: .user, text: "no debería pisar"))
         var extra = ChatArchive()
         extra.append(ChatMessage(id: "u1", role: .user, text: "otra charla con un id repetido"))

@@ -53,7 +53,7 @@ enum PageText {
     private static func strip(_ html: String) -> String { entities(html.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)) }
 
     private static func squeeze(_ text: String) -> String {
-        text.replacingOccurrences(of: #"[ \t\r\u{00A0}\u{200B}]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        text.replacingOccurrences(of: #"[ \t\r\x{00A0}\x{200B}]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static let named: [String: String] = [

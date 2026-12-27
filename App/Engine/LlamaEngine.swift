@@ -4,6 +4,8 @@ import llama
 
 // Motor GGUF. Adaptado de ASTRA R0.10 (LlamaEngine.swift: carga con GPU/CPU, contexto con tamaños de respaldo,
 // reutilización del prefijo ya procesado, lotes de 256, decodificador UTF-8, freno al ir a segundo plano).
+// 0.11: la caché sobrevive a la hora, los recuerdos y las búsquedas; puntos guardados para Gemma (ventana) y Qwen 3.5 (recurrente);
+// memoria de la charla compacta cuando hace falta; pedidos internos que no la ensucian.
 // Sacado: LoRA, visión, MLX, ChatML/Qwen propio, presupuesto de razonamiento y el modo CPU en segundo plano.
 
 /// Cancelación compartida entre la pantalla y el motor.
@@ -40,6 +42,23 @@ struct LoadedModel: Sendable, Equatable {
     var vision: Bool = false
     /// Qwen 3.5 y 3.8: el pensamiento se cierra aparte. Gemma no lo usa.
     var qwen35: Bool = false
+    /// Cómo quedó la caché de la charla en esta carga.
+    var precision: KVPrecision = .full
+    var batch: Int = 256
+    /// El modelo no puede deshacer lo procesado token a token: se usan puntos guardados.
+    var usesCheckpoints: Bool = false
+    /// Estimado de la memoria de la charla, en bytes.
+    var estimatedKV: Int64 = 0
+    /// Contexto más grande que entraría cómodo, si se pudo calcular.
+    var suggestedContext: Int? = nil
+}
+
+/// Lo que cambia cómo se carga. Todo tiene un valor de fábrica que mira la memoria real del iPhone.
+struct EngineTuning: Equatable, Sendable {
+    /// `nil` = automático: precisión completa si entra, compacta si no.
+    var precision: KVPrecision? = nil
+    /// Ventana deslizante entera (como la 0.10.17). Gasta mucha más memoria en Gemma; queda para comparar.
+    var fullWindow: Bool = false
 }
 
 /// Lo que se ve mientras genera (todo contado por el motor).
@@ -55,6 +74,11 @@ struct GenerationParams: Sendable {
     var temperature: Float
     var topP: Float = EngineSettings.topP
     var topK: Int32 = EngineSettings.topK
+    var minP: Float = 0.02
+    /// Frena repeticiones largas dentro de la respuesta (DRY). No castiga palabras sueltas.
+    var antiRepeat: Bool = true
+    /// Semilla fija solo para medir.
+    var seed: UInt32? = nil
 }
 
 struct GenerationOutcome: Sendable {
@@ -63,7 +87,7 @@ struct GenerationOutcome: Sendable {
     var reusedTokens: Int
     var generatedTokens: Int
     var tokensPerSecond: Double
-    /// stop | length | cancelled | context | background
+    /// stop | length | cancelled | context | background | repeticion
     var finish: String
     var droppedMessages: Int
     var elapsedMs: Int
@@ -72,6 +96,47 @@ struct GenerationOutcome: Sendable {
     var thinkingTokens: Int = 0
     var firstVisibleMs: Int? = nil
     var thinkingCapped: Bool = false
+    /// Cuánto del lugar para el prompt se usó: decide si conviene compactar.
+    var promptBudget: Int = 0
+}
+
+/// Cadena de muestreo propia: el envoltorio no expone min-p ni DRY.
+final class SamplerChain {
+    private let chain: UnsafeMutablePointer<llama_sampler>
+
+    init(model: LlamaModel, params: GenerationParams, grammar: String? = nil) throws {
+        guard let vocab = llama_model_get_vocab(model.modelPointer),
+              let created = llama_sampler_chain_init(llama_sampler_chain_default_params()) else {
+            throw VesperError("muestreo_fallido", "No se pudo preparar el muestreo del modelo.")
+        }
+        chain = created
+        if let grammar {
+            guard let rules = llama_sampler_init_grammar(vocab, grammar, "root") else {
+                llama_sampler_free(created)
+                throw VesperError("gramatica_invalida", "El motor no aceptó la gramática interna.")
+            }
+            llama_sampler_chain_add(chain, rules)
+        }
+        if params.antiRepeat, grammar == nil {
+            let marks = ["\n", ":", "\"", "*"].map { strdup($0) }
+            defer { marks.forEach { free($0) } }
+            var pointers = marks.map { UnsafePointer<CChar>($0) }
+            llama_sampler_chain_add(chain, llama_sampler_init_dry(vocab, 0.5, 1.75, 8, 1024, &pointers, pointers.count))
+        }
+        if params.temperature <= 0 {
+            llama_sampler_chain_add(chain, llama_sampler_init_greedy())
+        } else {
+            llama_sampler_chain_add(chain, llama_sampler_init_top_k(params.topK))
+            llama_sampler_chain_add(chain, llama_sampler_init_top_p(params.topP, 1))
+            if params.minP > 0 { llama_sampler_chain_add(chain, llama_sampler_init_min_p(params.minP, 1)) }
+            llama_sampler_chain_add(chain, llama_sampler_init_temp(params.temperature))
+            llama_sampler_chain_add(chain, llama_sampler_init_dist(params.seed ?? UInt32.random(in: 1...UInt32.max)))
+        }
+    }
+
+    deinit { llama_sampler_free(chain) }
+
+    func sample(_ context: LlamaContext) -> llama_token { llama_sampler_sample(chain, context.contextPointer, -1) }
 }
 
 actor LlamaEngine {
@@ -83,7 +148,16 @@ actor LlamaEngine {
     private var processed: [llama_token] = []
     private var loaded: LoadedModel?
     private var vision: OpaquePointer?
-    private let batchSize = 256
+    private var batchSize = 256
+    /// Puntos guardados de la parte que no se puede recortar (ventana deslizante o estado recurrente).
+    private struct Checkpoint { var count: Int; var data: Data }
+    private var checkpoints: [Checkpoint] = []
+    private var window = 0
+    private var recurrent = false
+    private var restoredCheckpoint = false
+    private var tuning = EngineTuning()
+    /// Lo que quedó procesado de antemano después de la última respuesta.
+    private var settled = 0
 
     var current: LoadedModel? { loaded }
 
@@ -94,17 +168,20 @@ actor LlamaEngine {
         context = nil
         model = nil
         processed = []
+        checkpoints = []
+        settled = 0
         loaded = nil
     }
 
     /// Carga el GGUF (o no hace nada si ya está cargado con los mismos parámetros).
     @discardableResult
-    func load(path: String, name: String, contextSize: Int, gpu: Bool, projector: String? = nil) throws -> LoadedModel {
+    func load(path: String, name: String, contextSize: Int, gpu: Bool, projector: String? = nil, tuning: EngineTuning = EngineTuning()) throws -> LoadedModel {
         if let loaded, loaded.path == path, loaded.requestedGPU == gpu, loaded.requestedContext == contextSize,
-           loaded.projector == projector, context != nil {
+           loaded.projector == projector, tuning == self.tuning, context != nil {
             return loaded
         }
         unload()
+        self.tuning = tuning
         guard FileManager.default.fileExists(atPath: path) else {
             throw VesperError("archivo_ausente", "El archivo del modelo ya no está. Importalo de nuevo en Modelos.")
         }
@@ -127,15 +204,32 @@ actor LlamaEngine {
             m.tokenize(text: $0, addBos: false, special: true).count == 1
         }
         let trained = Int(m.trainedContextSize())
-        let first = trained > 0 ? min(contextSize, trained) : contextSize
-        var sizes = [first]
-        if first > 4096 { sizes.append(4096) }
-        if first > 2048 { sizes.append(2048) }
-        for size in sizes {
+        window = Int(max(0, llama_model_n_swa(m.modelPointer)))
+        recurrent = llama_model_is_recurrent(m.modelPointer) || llama_model_is_hybrid(m.modelPointer)
+        // La memoria libre se mira con el modelo ya mapeado: es lo que queda de verdad para la charla.
+        let bytes = Int64((try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? 0)
+        let shape = Self.shape(of: m, window: window)
+        let physical = DeviceInfo.physicalMemory
+        let big = physical >= 7_500_000_000
+        let room = min(DeviceInfo.availableMemory(), physical * 8 / 10 - bytes)
+        let plan = LoadPlan.choose(shape: shape, requested: contextSize, trained: trained, available: room > 0 ? room : nil,
+                                   preference: tuning.precision, bigDevice: big)
+        let suggested = room > 0 ? LoadPlan.suggestion(shape: shape, trained: trained, available: room, choices: EngineSettings.contextChoices, bigDevice: big) : nil
+        batchSize = plan.batch
+        var attempts: [(size: Int, precision: KVPrecision)] = [(plan.context, plan.precision)]
+        if plan.precision == .full { attempts.append((plan.context, .compact)) } else { attempts.append((plan.context, .full)) }
+        for size in [4096, 2048] where size < plan.context { attempts.append((size, .compact)); attempts.append((size, .full)) }
+        for attempt in attempts {
+            let size = attempt.size
             var params = llama_context_default_params()
             params.n_ctx = UInt32(size)
             params.n_batch = UInt32(batchSize)
             params.n_ubatch = UInt32(batchSize)
+            params.swa_full = tuning.fullWindow
+            if attempt.precision == .compact {
+                params.type_k = GGML_TYPE_Q8_0
+                params.type_v = GGML_TYPE_Q8_0
+            }
             #if targetEnvironment(simulator)
             let useGPU = false
             #else
@@ -158,7 +252,7 @@ actor LlamaEngine {
                 context = created
                 batch = LlamaBatch(initialSize: Int32(batchSize))
                 let real = Int(created.contextSize())
-                var note = real != contextSize ? "Pediste \(contextSize) de contexto; entró \(real)." : nil
+                var note = real < min(contextSize, trained > 0 ? trained : contextSize) ? "Pediste \(contextSize) de contexto; entró \(real)." : nil
                 var sees = false
                 if let projector, FileManager.default.fileExists(atPath: projector) {
                     var params = mtmd_context_params_default()
@@ -175,12 +269,29 @@ actor LlamaEngine {
                 }
                 let info = LoadedModel(path: path, name: name, family: family, contextSize: real, requestedContext: contextSize,
                                        gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport, projector: sees ? projector : nil, vision: sees,
-                                       qwen35: QwenThink.matches(name: m.metaValue(forKey: "general.name") ?? name, fileName: (path as NSString).lastPathComponent))
+                                       qwen35: QwenThink.matches(name: m.metaValue(forKey: "general.name") ?? name, fileName: (path as NSString).lastPathComponent),
+                                       precision: attempt.precision, batch: batchSize,
+                                       usesCheckpoints: recurrent || (window > 0 && !tuning.fullWindow),
+                                       estimatedKV: LoadPlan.kvBytes(shape, context: real, precision: attempt.precision, batch: batchSize),
+                                       suggestedContext: suggested)
                 loaded = info
                 return info
             }
         }
         throw VesperError("contexto_fallido", "El modelo cargó pero no entró la memoria de la charla, ni con 2048 tokens. Probá un contexto menor o un modelo más chico.")
+    }
+
+    /// Datos del GGUF para estimar la memoria de la charla. En Gemma 4 las capas no son todas iguales: es una aproximación.
+    private static func shape(of model: LlamaModel, window: Int) -> ModelShape {
+        let arch = model.metaValue(forKey: "general.architecture") ?? ""
+        func number(_ key: String) -> Int? { model.metaValue(forKey: "\(arch).\(key)").flatMap(Int.init) }
+        let layers = Int(model.nLayer())
+        let heads = max(1, Int(model.nHead()))
+        let head = number("attention.key_length") ?? Int(model.nEmbed()) / heads
+        let shared = number("attention.shared_kv_layers") ?? 0
+        let windowed = window > 0 ? (layers - shared) * 5 / 6 : 0
+        return ModelShape(fileBytes: 0, layers: layers, kvPerLayer: max(1, Int(model.nHeadKV())) * head,
+                          windowLayers: windowed, window: window, sharedLayers: shared)
     }
 
     // MARK: Prompt
@@ -191,18 +302,27 @@ actor LlamaEngine {
         case .gemma4(let edge):
             return Gemma4Template.render(messages, edge: edge, thinking: thinking, clock: clock, prefill: prefill)
         case .native:
-            // Otros modelos: la plantilla del GGUF. El reloj va al final del sistema y el prefijo de «Retomar» después
-            // del comienzo del turno del asistente. En Qwen 3.5 y 3.8, con Pensar apagado, el <think> queda cerrado.
-            var list = messages
-            if let clock, let first = list.first, first.role == .system {
-                list[0] = PromptMessage(role: .system, content: first.content + "\n\n" + clock)
-            }
-            let mapped = list.map { m -> LlamaChatMessage in
-                let role: LlamaChatMessage.Role = m.role == .system ? .system : (m.role == .assistant ? .assistant : .user)
-                return LlamaChatMessage(role: role, content: Gemma4Template.neutralize(m.content))
-            }
-            let rendered = model.applyChatTemplate(to: mapped, addAssistant: true) + (prefill.map(Gemma4Template.neutralize) ?? "")
+            // Otros modelos: la plantilla del GGUF. Lo de este turno va adentro del último mensaje, no en el primer sistema:
+            // así lo ya procesado de la charla sigue sirviendo. En Qwen 3.5 y 3.8, con Pensar apagado, el <think> queda cerrado.
+            let rendered = native(messages, model: model, block: clock, open: true) + (prefill.map(Gemma4Template.neutralize) ?? "")
             return qwen35 && !thinking ? QwenThink.suppress(rendered) : rendered
+        }
+    }
+
+    private func native(_ messages: [PromptMessage], model: LlamaModel, block: String?, open: Bool) -> String {
+        let mapped = NativePrompt.arrange(messages, block: block).map { m -> LlamaChatMessage in
+            let role: LlamaChatMessage.Role = m.role == .system ? .system : (m.role == .assistant ? .assistant : .user)
+            return LlamaChatMessage(role: role, content: Gemma4Template.neutralize(m.content))
+        }
+        return model.applyChatTemplate(to: mapped, addAssistant: open)
+    }
+
+    /// Los turnos que van a estar iguales en el próximo mensaje: sin la hora, sin notas y sin abrir el turno del modelo.
+    private func stable(_ messages: [PromptMessage], model: LlamaModel, loaded: LoadedModel, thinking: Bool) -> [llama_token] {
+        guard !messages.isEmpty else { return [] }
+        switch loaded.family {
+        case .gemma4: return tokenize(Gemma4Template.turns(messages, thinking: thinking), model: model)
+        case .native: return tokenize(native(messages, model: model, block: nil, open: false), model: model)
         }
     }
 
@@ -212,22 +332,167 @@ actor LlamaEngine {
         return model.tokenize(text: text, addBos: needsBos, special: true)
     }
 
+    // MARK: Caché de la charla
+
+    private func forget(_ context: LlamaContext) {
+        context.clearKVCache()
+        processed = []
+        checkpoints = []
+        settled = 0
+    }
+
+    private func saveCheckpoint(_ context: LlamaContext) {
+        guard loaded?.usesCheckpoints == true, !processed.isEmpty, checkpoints.last?.count != processed.count else { return }
+        let flags = llama_state_seq_flags(LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)
+        let size = llama_state_seq_get_size_ext(context.contextPointer, 0, flags)
+        guard size > 0, size < 700_000_000 else { return }
+        var data = Data(count: size)
+        let written = data.withUnsafeMutableBytes { raw in
+            llama_state_seq_get_data_ext(context.contextPointer, raw.bindMemory(to: UInt8.self).baseAddress, size, 0, flags)
+        }
+        guard written == size else { return }
+        checkpoints.removeAll { $0.count >= processed.count }
+        checkpoints.append(Checkpoint(count: processed.count, data: data))
+        // Dos alcanzan: el del turno anterior y el de ahora. Si son pesados, uno.
+        let limit = size > 220_000_000 ? 1 : 2
+        if checkpoints.count > limit { checkpoints.removeFirst(checkpoints.count - limit) }
+    }
+
+    /// Deja la caché en los primeros `target` tokens, o en menos si no se puede. Nunca deja un estado a medias.
+    private func rewind(to target: Int, context: LlamaContext) {
+        guard target < processed.count else { return }
+        if target <= 0 { forget(context); return }
+        let memory = llama_get_memory(context.contextPointer)
+        let minimum = Int(llama_memory_seq_pos_min(memory, 0))
+        let slides = tuning.fullWindow ? 0 : window
+        if PrefixReuse.canTrim(to: target, processed: processed.count, minimum: minimum, window: slides, recurrent: recurrent),
+           context.clearKVCacheFromPosition(Int32(target)) {
+            processed.removeLast(processed.count - target)
+            checkpoints.removeAll { $0.count > target }
+            return
+        }
+        guard let count = PrefixReuse.checkpoint(checkpoints.map(\.count), common: target),
+              let saved = checkpoints.first(where: { $0.count == count }) else { forget(context); return }
+        let flags = llama_state_seq_flags(LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)
+        let read = saved.data.withUnsafeBytes { raw in
+            llama_state_seq_set_data_ext(context.contextPointer, raw.bindMemory(to: UInt8.self).baseAddress, saved.data.count, 0, flags)
+        }
+        guard read == saved.data.count, context.clearKVCacheFromPosition(Int32(count)) else { forget(context); return }
+        processed.removeLast(processed.count - count)
+        checkpoints.removeAll { $0.count > count }
+        restoredCheckpoint = true
+    }
+
+    /// Lleva la caché a `tokens`, reutilizando el comienzo igual. Devuelve cuántos no hubo que procesar.
+    private func sync(_ tokens: [llama_token], stable: Int, context: LlamaContext, batch: LlamaBatch, cancel: CancelFlag,
+                      reused: ((Int) -> Void)? = nil) throws -> Int {
+        restoredCheckpoint = false
+        var common = PrefixReuse.common(processed, tokens)
+        // Hace falta procesar al menos un token para tener de dónde muestrear.
+        if common == tokens.count { common -= 1 }
+        rewind(to: common, context: context)
+        let kept = processed.count
+        reused?(kept)
+        if loaded?.usesCheckpoints == true, stable > processed.count, stable < tokens.count {
+            try feed(Array(tokens[processed.count..<stable]), context: context, batch: batch, cancel: cancel)
+            saveCheckpoint(context)
+        }
+        try feed(Array(tokens[processed.count...]), context: context, batch: batch, cancel: cancel)
+        return kept
+    }
+
+    /// Con la app quieta, deja procesada la charla tal como va a empezar el próximo mensaje. Se corta apenas se escribe otro.
+    @discardableResult
+    func settle(_ prompt: ChatPrompt, maxOutput: Int, thinking: Bool, cancel: CancelFlag) -> Int {
+        guard let model, let context, let batch, let loaded, !cancel.isCancelled, ComputeGate.shared.gpuAllowed else { return 0 }
+        let think = thinks(thinking, loaded)
+        let budget = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget
+        let (messages, dropped) = PromptBuilder.fit(system: prompt.system, pinned: prompt.pinned, history: prompt.history, budget: budget) {
+            self.stable($0, model: model, loaded: loaded, thinking: think).count
+        }
+        // Si ya se están cayendo mensajes, el próximo prompt va a empezar distinto: no tiene sentido adelantarse.
+        guard dropped == 0 else { return 0 }
+        let tokens = stable(messages, model: model, loaded: loaded, thinking: think)
+        guard !tokens.isEmpty, tokens.count < loaded.contextSize - 8 else { return 0 }
+        let common = PrefixReuse.common(processed, tokens)
+        if common == tokens.count, processed.count == common { settled = common; return 0 }
+        rewind(to: common, context: context)
+        let before = processed.count
+        do { try feed(Array(tokens[processed.count...]), context: context, batch: batch, cancel: cancel) } catch { return processed.count - before }
+        saveCheckpoint(context)
+        settled = processed.count
+        return processed.count - before
+    }
+
+    private func thinks(_ wanted: Bool, _ loaded: LoadedModel) -> Bool { wanted && (loaded.thinking.isSupported || loaded.qwen35) }
+
+    /// Cuántos tokens ocupa cada mensaje del historial, y cuántos el sistema con el resumen. Para decidir si se compacta.
+    func measure(_ prompt: ChatPrompt, maxOutput: Int, thinking: Bool) -> (each: [Int], fixed: Int, budget: Int)? {
+        guard let model, let loaded else { return nil }
+        let think = thinks(thinking, loaded)
+        let head = [PromptMessage(role: .system, content: prompt.system)] + prompt.pinned
+        let each = prompt.history.map { tokenize(Gemma4Template.neutralize($0.content), model: model).count + 8 }
+        return (each, stable(head, model: model, loaded: loaded, thinking: think).count,
+                GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget)
+    }
+
+    /// Pedido interno (clasificar, resumir). Se apoya en lo que ya está procesado y al terminar vuelve atrás:
+    /// la caché de la charla queda como estaba.
+    /// - Parameter base: la charla. `nil` = el pedido no la necesita y se arma aparte (pierde la caché).
+    func auxiliary(base: ChatPrompt?, instructions: String, input: String, grammar: String?, maxTokens: Int, thinking: Bool,
+                   cancel: CancelFlag) throws -> String {
+        guard let model, let context, let batch, let loaded else { throw VesperError("sin_modelo", "No hay un modelo cargado.") }
+        let think = thinks(thinking, loaded)
+        let budget = max(256, loaded.contextSize - maxTokens - 32)
+        let ask = PromptMessage(role: .user, content: input)
+        let system = base?.system ?? instructions
+        let block = base == nil ? nil : instructions
+        func build(_ messages: [PromptMessage]) -> String {
+            // Con Pensar prendido el modelo abriría un pensamiento: el prefijo vacío lo salta.
+            render(messages, model: model, family: loaded.family, thinking: think, clock: block, prefill: think && !loaded.qwen35 ? "" : nil, qwen35: false)
+                + (loaded.qwen35 ? "<think>\n\n</think>\n\n" : "")
+        }
+        let (messages, _) = PromptBuilder.fit(system: system, pinned: base?.pinned ?? [], history: (base?.history ?? []) + [ask], budget: budget) {
+            self.tokenize(build($0), model: model).count
+        }
+        let tokens = tokenize(build(messages), model: model)
+        guard !tokens.isEmpty, tokens.count < loaded.contextSize - 8 else { throw VesperError("contexto_lleno", "El pedido interno no entró.") }
+        let fixed = PrefixReuse.common(stable(Array(messages.dropLast()), model: model, loaded: loaded, thinking: think), tokens)
+        defer { rewind(to: min(fixed, processed.count), context: context) }
+        _ = try sync(tokens, stable: fixed, context: context, batch: batch, cancel: cancel)
+        let sampler = try SamplerChain(model: model, params: GenerationParams(maxTokens: maxTokens, temperature: 0, antiRepeat: grammar == nil), grammar: grammar)
+        var decoder = UTF8StreamDecoder()
+        var raw = ""
+        for _ in 0..<maxTokens {
+            if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
+            if !ComputeGate.shared.gpuAllowed { throw VesperError("segundo_plano", "La app pasó a segundo plano.") }
+            if processed.count >= loaded.contextSize - 1 { break }
+            let token = sampler.sample(context)
+            if model.isEogToken(token) { break }
+            raw += decoder.append(model.pieceBytes(from: token, renderSpecial: true))
+            if ReplySanitizer.parse(raw, streaming: true).ended { break }
+            try feed([token], context: context, batch: batch, cancel: cancel)
+        }
+        return raw + decoder.finish()
+    }
+
     // MARK: Generación
 
     /// - Parameters:
+    ///   - prompt: sistema, resumen, historial y lo que la app agrega solo para este turno.
     ///   - thinking: se pidió «Pensar antes de responder» (se usa solo si el modelo lo admite).
-    ///   - clock: turno de sistema con fecha y hora, calculado al enviar.
-    ///   - prefill: «Retomar»: texto ya confirmado con el que empieza el turno del modelo.
-    func generate(system: String, history: [PromptMessage], params: GenerationParams, thinking: Bool = false,
-                  clock: String? = nil, prefill: String? = nil, images: [VisionBitmap] = [], reserveTokens: Int = 0, cancel: CancelFlag,
+    func generate(_ prompt: ChatPrompt, params: GenerationParams, thinking: Bool = false,
+                  images: [VisionBitmap] = [], reserveTokens: Int = 0, cancel: CancelFlag,
                   probe: GenerationProbe? = nil,
                   onProgress: @escaping @Sendable (GenerationProgress) -> Void) throws -> GenerationOutcome {
         guard let model, let context, let batch, let loaded else {
             throw VesperError("sin_modelo", "No hay un modelo cargado.")
         }
+        let clock = prompt.turn.block
+        let prefill = prompt.prefill
         let started = Date()
         let probeStart = probe == nil ? 0 : DispatchTime.now().uptimeNanoseconds
-        let think = (thinking && loaded.thinking.isSupported) || (thinking && loaded.qwen35)
+        let think = thinks(thinking, loaded)
         let plan = GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: params.maxTokens, thinking: think)
         var generated = 0
         var measuredFinish: String?
@@ -240,53 +505,52 @@ actor LlamaEngine {
         defer { probe?.finish(generated: generated, reason: measuredFinish ?? "failed") }
         // Las fotos se suman después del fit. Si la charla usa el lugar entero, el mensaje se pasa y termina en «contexto lleno».
         let room = images.isEmpty ? plan.promptBudget : VisionRoom.textBudget(promptBudget: plan.promptBudget, imageTokens: reserveTokens)
-        let (messages, dropped) = PromptBuilder.fit(system: system, history: history, budget: room) {
-            self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35), model: model).count
+        let (messages, dropped) = PromptBuilder.fit(system: prompt.system, pinned: prompt.pinned, history: prompt.history, budget: room) {
+            self.tokenize(self.render(prompt.turn.dressing($0), model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35), model: model).count
         }
 
+        let dressed = prompt.turn.dressing(messages)
         probe?.fitted(dropped: dropped)
+        probe?.note(precision: loaded.precision, settled: settled > 0 && settled <= processed.count)
         var promptCount = 0
         var reused = 0
         var openedThink = false
         if !images.isEmpty {
-            promptCount = try prefillVision(images, messages: messages, model: model, context: context, loaded: loaded,
+            promptCount = try prefillVision(images, messages: dressed, model: model, context: context, loaded: loaded,
                                             thinking: think, clock: clock, prefill: prefill, cancel: cancel, probe: probe)
         } else {
-            let rendered = render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35)
+            let rendered = render(dressed, model: model, family: loaded.family, thinking: think, clock: clock, prefill: prefill, qwen35: loaded.qwen35)
             openedThink = loaded.qwen35 && think && QwenThink.opensThought(rendered)
             let tokens = tokenize(rendered, model: model)
             guard !tokens.isEmpty else { throw VesperError("prompt_vacio", "No se pudo armar el mensaje para el modelo.") }
             guard tokens.count < loaded.contextSize - 8 else {
                 throw VesperError("contexto_lleno", "El mensaje no entra en el contexto. Abrí un chat nuevo o subí el contexto en Configuración.")
             }
-            var common = 0
-            let shared = min(processed.count, tokens.count)
-            while common < shared && processed[common] == tokens[common] { common += 1 }
-            if common == tokens.count { common -= 1 }
-            if common < processed.count {
-                if common <= 0 || !context.clearKVCacheFromPosition(Int32(common)) {
-                    context.clearKVCache()
-                    common = 0
-                }
-                processed = Array(processed.prefix(common))
-            }
-            reused = processed.count
+            let fixed = PrefixReuse.common(stable(Array(messages.dropLast()), model: model, loaded: loaded, thinking: think), tokens)
             probe?.beginPrefill()
-            try feed(Array(tokens[processed.count...]), context: context, batch: batch, cancel: cancel)
-            probe?.didPrefill(tokens: tokens.count, reused: reused)
+            reused = try sync(tokens, stable: fixed, context: context, batch: batch, cancel: cancel)
+            settled = 0
+            probe?.didPrefill(tokens: tokens.count, reused: reused, restored: restoredCheckpoint)
             promptCount = tokens.count
         }
         let promptDone = Date()
 
-        let sampling = LlamaSamplingConfig(temperature: params.temperature, seed: UInt32.random(in: 1...UInt32.max),
-                                           topP: params.topP, topK: params.topK, minKeep: 1,
-                                           grammarConfig: nil, repetitionPenaltyConfig: nil)
-        let sampler = try LlamaSampler(config: sampling, model: model)
+        let sampler = try SamplerChain(model: model, params: params)
         var decoder = UTF8StreamDecoder()
         var meter = ThinkingMeter(startsInThought: openedThink)
         var raw = openedThink ? "<think>\n" : ""
         var finish = "length"
         var capped = false
+        // La pantalla no necesita más de unas 20 actualizaciones por segundo.
+        var lastShown = DispatchTime.now().uptimeNanoseconds
+        var pendingShow = false
+        func show(force: Bool = false) {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard force || now - lastShown >= 50_000_000 else { pendingShow = true; return }
+            lastShown = now
+            pendingShow = false
+            onProgress(GenerationProgress(raw: raw, generated: generated, thinkingTokens: meter.thinkingTokens, inThought: meter.inThought))
+        }
         let closeToken = loaded.qwen35 ? QwenThink.close : "<channel|>"
         func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
         do {
@@ -315,7 +579,7 @@ actor LlamaEngine {
                     capped = true
                     continue
                 }
-                let token = sampler.sample(context: context)
+                let token = sampler.sample(context)
                 if model.isEogToken(token) { finish = "stop"; break }
                 // renderSpecial: true → los marcadores de Gemma 4 llegan como texto y el limpiador los saca
                 // (con false, un pensamiento podría llegar sin marcas y verse como respuesta).
@@ -327,7 +591,8 @@ actor LlamaEngine {
                 meter.add(piece: piece, elapsedMs: elapsed())
                 if !piece.isEmpty {
                     raw += piece
-                    onProgress(GenerationProgress(raw: raw, generated: generated, thinkingTokens: meter.thinkingTokens, inThought: meter.inThought))
+                    show()
+                    if generated % 48 == 0, !meter.inThought, RepetitionGuard.isLooping(raw) { finish = "repeticion"; break }
                     if piece.contains(">"), ReplySanitizer.parse(raw, streaming: true).ended { finish = "stop"; break }
                 }
             }
@@ -335,17 +600,19 @@ actor LlamaEngine {
             finish = "cancelled"
         }
         raw += decoder.finish()
+        if pendingShow { show(force: true) }
         let genSeconds = Date().timeIntervalSince(promptDone)
         let tps = genSeconds > 0.001 ? Double(generated) / genSeconds : 0
         measuredFinish = finish
         return GenerationOutcome(raw: raw, promptTokens: promptCount, reusedTokens: reused, generatedTokens: generated,
                                  tokensPerSecond: tps.isFinite ? (tps * 10).rounded() / 10 : 0, finish: finish,
                                  droppedMessages: dropped, elapsedMs: elapsed(), thinking: think,
-                                 thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped)
+                                 thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped,
+                                 promptBudget: plan.promptBudget)
     }
 
     /// Cuenta los tokens de cada foto con el mmproj y los del sistema, la charla y el texto, sin generar y sin borrar la charla.
-    func countImages(_ images: [VisionBitmap], system: String, history: [PromptMessage], text: String, clock: String?, maxOutput: Int, thinking: Bool) throws -> ImageCount {
+    func countImages(_ images: [VisionBitmap], system: String, summary: String? = nil, history: [PromptMessage], text: String, clock: String?, maxOutput: Int, thinking: Bool) throws -> ImageCount {
         guard let vision, let model, let loaded else {
             throw VesperError("sin_vision", "Este modelo no tiene mmproj. No se pueden adjuntar fotos.")
         }
@@ -387,7 +654,7 @@ actor LlamaEngine {
         var turn = history
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { turn.append(PromptMessage(role: .user, content: trimmed)) }
-        let gate = VisionGate.assess(system: system, history: turn, perImage: perImage, budget: budget) { messages in
+        let gate = VisionGate.assess(system: [system, summary].compactMap { $0 }.joined(separator: "\n\n"), history: turn, perImage: perImage, budget: budget) { messages in
             self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil, qwen35: loaded.qwen35), model: model).count
         }
         return ImageCount(perImage: perImage, imageTokens: gate.imageTokens, textTokens: gate.textTokens, budget: gate.budget)
@@ -395,7 +662,7 @@ actor LlamaEngine {
 
     /// Deja de cada archivo solo lo que entra, reservando los tokens que ya ocupan las fotos.
     func clipFiles(_ files: [OutgoingFile], prompt: String, formatLine: String?, earlier: [PromptMessage], system: String,
-                   thinking: Bool, clock: String?, maxOutput: Int, reserveTokens: Int) -> (files: [OutgoingFile], report: String?) {
+                   thinking: Bool, clock: String?, maxOutput: Int, reserveTokens: Int, summary: String? = nil) -> (files: [OutgoingFile], report: String?) {
         guard let model, let loaded else { return (files, nil) }
         let think = (thinking && loaded.thinking.isSupported) || (thinking && loaded.qwen35)
         let budget = VisionRoom.textBudget(promptBudget: GenerationBudget.plan(contextSize: loaded.contextSize, maxAnswer: maxOutput, thinking: think).promptBudget, imageTokens: reserveTokens)
@@ -403,7 +670,8 @@ actor LlamaEngine {
             let content = AttachmentCompose.modelText(prompt: prompt, files: current, photoCount: 0, formatLine: formatLine)
             var history = earlier
             if !content.isEmpty { history.append(PromptMessage(role: .user, content: content)) }
-            let (messages, _) = PromptBuilder.fit(system: system, history: history, budget: budget) {
+            let pinned = summary.map { [PromptMessage(role: .system, content: $0)] } ?? []
+            let (messages, _) = PromptBuilder.fit(system: system, pinned: pinned, history: history, budget: budget) {
                 self.tokenize(self.render($0, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil, qwen35: loaded.qwen35), model: model).count
             }
             return self.tokenize(self.render(messages, model: model, family: loaded.family, thinking: think, clock: clock, prefill: nil, qwen35: loaded.qwen35), model: model).count
@@ -466,8 +734,6 @@ actor LlamaEngine {
         msgs[last].content = VisionMark.withImages(msgs[last].content, count: images.count)
         let rendered = VisionMark.insert(render(msgs, model: model, family: loaded.family, thinking: thinking, clock: clock, prefill: prefill, qwen35: loaded.qwen35),
                                          marker: String(cString: mtmd_get_marker(vision)))
-        context.clearKVCache()
-        processed = []
         guard let chunks = mtmd_input_chunks_init() else {
             throw VesperError("vision_fallida", "No se pudo preparar la foto para el modelo.")
         }
@@ -503,19 +769,42 @@ actor LlamaEngine {
         guard total > 0, total < loaded.contextSize - 8 else {
             throw VesperError("contexto_lleno", AttachmentCompose.visionOverflow(imageCount: images.count, imageTokens: imageTokens, totalTokens: total, contextTokens: loaded.contextSize))
         }
-        var nPast: llama_pos = 0
         probe?.beginPrefill()
-        let eval = mtmd_helper_eval_chunks(vision, context.contextPointer, chunks, 0, 0, Int32(batchSize), true, &nPast)
-        guard eval == 0 else {
-            context.clearKVCache()
-            throw VesperError("vision_fallida", "No se pudo ver la foto. Puede faltar memoria o el mmproj no es el de este modelo.")
+        // Lo que hay antes de la primera foto es la charla de siempre: si ya estaba procesado, se reutiliza.
+        var firstChunk = 0
+        var kept = 0
+        if count > 1, let opening = mtmd_input_chunks_get(chunks, 0), mtmd_input_chunk_get_type(opening) == MTMD_INPUT_CHUNK_TYPE_TEXT {
+            var size = 0
+            if let list = mtmd_input_chunk_get_tokens_text(opening, &size), size > 1 {
+                let tokens = Array(UnsafeBufferPointer(start: list, count: size))
+                let fixed = PrefixReuse.common(stable(Array(messages.dropLast()), model: model, loaded: loaded, thinking: thinking), tokens)
+                kept = try sync(tokens, stable: fixed, context: context, batch: LlamaBatch(initialSize: Int32(batchSize)), cancel: cancel)
+                firstChunk = 1
+            }
+        }
+        if firstChunk == 0 { forget(context) }
+        settled = 0
+        var nPast = llama_pos(processed.count)
+        for index in firstChunk..<Int(count) {
+            if cancel.isCancelled { forget(context); throw VesperError("cancelado", "Detenido.") }
+            guard ComputeGate.shared.gpuAllowed else {
+                forget(context)
+                throw VesperError("segundo_plano", "La respuesta se cortó porque la app pasó a segundo plano.")
+            }
+            guard let chunk = mtmd_input_chunks_get(chunks, index) else { continue }
+            let eval = mtmd_helper_eval_chunk_single(vision, context.contextPointer, chunk, nPast, 0, Int32(batchSize), index == Int(count) - 1, &nPast)
+            guard eval == 0 else {
+                forget(context)
+                throw VesperError("vision_fallida", "No se pudo ver la foto. Puede faltar memoria o el mmproj no es el de este modelo.")
+            }
         }
         guard nPast > 0, Int(nPast) < loaded.contextSize - 8 else {
-            context.clearKVCache()
+            forget(context)
             throw VesperError("contexto_lleno", AttachmentCompose.visionOverflow(imageCount: images.count, imageTokens: imageTokens, totalTokens: Int(nPast), contextTokens: loaded.contextSize))
         }
-        probe?.didPrefill(tokens: total, reused: 0)
-        processed = Array(repeating: -1, count: Int(nPast))
+        probe?.didPrefill(tokens: total, reused: kept, restored: restoredCheckpoint)
+        // Las posiciones de las fotos no son texto: -1 nunca coincide con un token.
+        processed += Array(repeating: -1, count: max(0, Int(nPast) - processed.count))
         return Int(nPast)
     }
 
@@ -532,8 +821,7 @@ actor LlamaEngine {
             do {
                 try context.decode(batch: batch)
             } catch {
-                context.clearKVCache()
-                processed = []
+                forget(context)
                 if !ComputeGate.shared.gpuAllowed {
                     throw VesperError("segundo_plano", "La respuesta se cortó porque la app pasó a segundo plano.")
                 }

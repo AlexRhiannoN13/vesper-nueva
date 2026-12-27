@@ -306,7 +306,9 @@ enum Agenda {
         // Al principio y como orden. «¿Qué pasa con la reunión de las 8?» no mueve nada.
         let lead = RequestShape.lead(words)
         guard let first = lead.first, shiftWords.contains(first), !RequestShape.tellsThePast(words) else { return false }
-        return lead.count > 1 && lead[1] != "que"
+        guard lead.count > 1, lead[1] != "que" else { return false }
+        // «Corre el rumor», «pasa el tiempo», «cambia el humor»: el verbo cuenta algo, no pide nada.
+        return !lead.dropFirst().prefix(2).contains { ["rumor", "rumores", "riesgo", "peligro", "tiempo", "viento", "vida", "humor", "clima", "gente"].contains($0) }
     }
 
     private static func touchesExisting(_ words: [String]) -> Bool {
