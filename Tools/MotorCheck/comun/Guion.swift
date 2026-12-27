@@ -17,7 +17,7 @@ enum Guion {
         Paso(texto: "¿Qué día es hoy?", espera: ["26 de diciembre", "sábado"]),
         Paso(texto: "¿Cuál es la capital de Francia?", espera: ["parís", "paris"]),
         Paso(texto: "Traducí al inglés: buenos días.", espera: ["good morning"]),
-        Paso(texto: "¿Y qué hora es?", espera: ["15:5", "3:5", "15.5"])
+        Paso(texto: "¿Y qué hora es?", espera: ["12:5", "12.5"])
     ]
     static func acierta(_ i: Int, _ respuesta: String) -> Bool { pasos[i].espera.contains { $0.isEmpty ? !respuesta.isEmpty : respuesta.lowercased().contains($0) } }
     static let maxTokens = 48

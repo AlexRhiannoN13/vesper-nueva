@@ -74,6 +74,18 @@ final class ToolRouterTests: XCTestCase {
         }
     }
 
+    /// Medido con Gemma 4 E2B y Qwen 3.8 9B: lo que respondieron de verdad en CI.
+    func testWhatRealModelsAnswered() {
+        func made(_ json: String, _ message: String) -> ActionProposal? { ToolRouter.validate(ToolDecision.parse(json)!, message: message, now: now, timeZone: zone) }
+        for what in ["despertarme", "despertar", ""] {
+            let alarm = made(#"{"accion":"alarma","que":"\#(what)","cuando":"mañana a las 7","seguro":true}"#, "necesito que me despiertes mañana a las 7")
+            XCTAssertEqual(alarm?.kind, .alarm, what)
+        }
+        XCTAssertNil(made(#"{"accion":"imagen","que":"foto hermosa de mi perro","cuando":"","seguro":true}"#, "ayer saqué una foto hermosa de mi perro"))
+        XCTAssertEqual(made(#"{"accion":"imagen","que":"un gato astronauta","cuando":"","seguro":true}"#, "quiero ver un dibujo de un gato astronauta")?.kind, .image)
+        XCTAssertFalse(ToolRouter.worthAsking("¿cómo pinta el finde?"))
+    }
+
     func testFalseClaimsAreCorrected() {
         let asked = "no me dejes olvidar de pagar la luz mañana a las 10"
         for reply in ["Listo. Guardé una alerta en Mora.  ¿Qué tal?", "¡Dale! Ya te lo anoté.", "Te lo recuerdo mañana a las 10.", "Perfecto, agendé el pago.", "Puse una alarma para las 10."] {

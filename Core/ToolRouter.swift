@@ -104,7 +104,10 @@ enum ToolRouter {
     /// Convierte la sugerencia en una propuesta ejecutable, o en nada. Todo lo que muestre tiene que estar en el mensaje.
     static func validate(_ decision: ToolDecision, message: String, now: Date, timeZone: TimeZone) -> ActionProposal? {
         guard decision.sure, decision.action != .none, !SecretGuard.isSecret(message) else { return nil }
-        let what = clean(decision.what), when = clean(decision.when)
+        var what = clean(decision.what)
+        let when = clean(decision.when)
+        // «Despertarme» no está en «necesito que me despiertes», y una alarma no necesita nombre.
+        if decision.action == .alarm, !grounded(what, in: message, share: 0.75) || SecretGuard.fold(what).hasPrefix("desp") { what = "" }
         guard grounded(what, in: message, share: 0.75), grounded(when, in: message, share: 1) else { return nil }
         let asked = now.timeIntervalSince1970
         switch decision.action {
@@ -113,7 +116,8 @@ enum ToolRouter {
             guard RequestShape.words(what).count >= 1, what.count >= 3 else { return nil }
             return ActionProposal(kind: .search, payload: what, question: "¿Busco en internet «\(short(what))»?", askedAt: asked)
         case .image:
-            guard what.count >= 3 else { return nil }
+            // «Ayer saqué una foto hermosa» cuenta algo; no pide ninguna imagen.
+            guard what.count >= 3, asksForAnImage(message) else { return nil }
             return ActionProposal(kind: .image, payload: what, question: "¿Creo una imagen de «\(short(what))»?", askedAt: asked)
         case .memory:
             guard what.count >= 5 else { return nil }
@@ -122,6 +126,12 @@ enum ToolRouter {
         case .alarm, .reminder, .event, .shift:
             return agenda(decision.action, what: what, when: when, now: now, timeZone: timeZone)
         }
+    }
+
+    private static let wishes = ["cre", "hace", "hag", "dibuj", "gener", "quier", "quisier", "mostra", "imagin", "ilustr", "arma", "disen", "pinta", "necesit", "pode", "podri", "gustaria", "dame"]
+
+    private static func asksForAnImage(_ message: String) -> Bool {
+        RequestShape.words(message).contains { word in wishes.contains(where: word.hasPrefix) }
     }
 
     /// La hora no la decide el modelo: el pedido se vuelve a leer con el mismo lector de siempre.

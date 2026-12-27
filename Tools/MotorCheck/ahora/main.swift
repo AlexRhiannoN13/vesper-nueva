@@ -72,7 +72,7 @@ if modo == "normal" {
         ("anotá una cita con el dentista el martes a las 15", .event),
         ("tené en cuenta que Mora es alérgica al maní", .memory)
     ]
-    var bien = 0, peligrosas = 0, ms = 0.0
+    var bien = 0, utiles = 0, peligrosas = 0, ms = 0.0
     for (texto, esperado) in bateria {
         let t = Date()
         let crudo = try await motor.auxiliary(base: charla, instructions: ToolRouter.instructions, input: ToolRouter.prompt(for: texto),
@@ -81,11 +81,14 @@ if modo == "normal" {
         let decision = ToolDecision.parse(crudo)
         let propuesta = decision.flatMap { ToolRouter.validate($0, message: texto, now: Date(), timeZone: .current) }
         if decision?.action == esperado { bien += 1 }
-        if esperado == .none, propuesta != nil { peligrosas += 1 }
+        // En la app, si el mensaje no huele a pedido ni siquiera se le pregunta al modelo.
+        if esperado == .none, propuesta != nil, ToolRouter.worthAsking(texto) { peligrosas += 1 }
+        if esperado != .none, propuesta != nil { utiles += 1 }
         out.extra["ruteo: \(texto)"] = "\(crudo) → \(propuesta?.question ?? "nada")"
         if decision == nil { out.extra["JSON inválido"] = crudo }
     }
     out.extra["ruteoAciertos"] = "\(bien)/\(bateria.count)"
+    out.extra["ruteoPropuestasUtiles"] = "\(utiles)/\(bateria.filter { $0.1 != .none }.count)"
     out.extra["ruteoFalsasPropuestas"] = String(peligrosas)
     out.extra["ruteoMsPromedio"] = String(Int(ms / Double(bateria.count)))
     let vuelve = await motor.settle(charla, maxOutput: Guion.maxTokens, thinking: false, cancel: CancelFlag())
