@@ -22,7 +22,7 @@ jobs:
           git init -q "$RUNNER_TEMP/l"; cd "$RUNNER_TEMP/l"
           git fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git "$c"; git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$c"
-          cmake -B b -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF -DLLAMA_OPENSSL=OFF > c.log 2>&1 && cmake --build b -j4 --target llama-server > m.log 2>&1 || { cat c.log m.log | tail -n 40; exit 1; }
+          cmake -B b -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF > c.log 2>&1 && cmake --build b -j4 --target llama-server > m.log 2>&1 || { cat c.log m.log | tail -n 40; exit 1; }
       - name: Modelo verificado por SHA-256
         run: |
           command -v shasum
