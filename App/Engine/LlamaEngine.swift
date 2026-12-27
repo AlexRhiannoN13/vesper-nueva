@@ -118,9 +118,10 @@ final class SamplerChain {
             llama_sampler_chain_add(chain, rules)
         }
         if params.antiRepeat, grammar == nil {
-            let marks = ["\n", ":", "\"", "*"].map { strdup($0) }
+            let texts: [String] = ["\n", ":", "\"", "*"]
+            let marks: [UnsafeMutablePointer<CChar>?] = texts.map { (text: String) in strdup(text) }
             defer { marks.forEach { free($0) } }
-            var pointers = marks.map { UnsafePointer<CChar>($0) }
+            var pointers: [UnsafePointer<CChar>?] = marks.map { UnsafePointer($0) }
             llama_sampler_chain_add(chain, llama_sampler_init_dry(vocab, 0.5, 1.75, 8, 1024, &pointers, pointers.count))
         }
         if params.temperature <= 0 {
