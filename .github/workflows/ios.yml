@@ -1,22 +1,42 @@
 name: VESPER Nueva - IPA sin firmar
-# Solo corre con push a main o a mano. Nunca con pull requests de terceros.
+# Corre con push a main, a la rama 0.11.0 o a mano. Nunca con pull requests de terceros.
 on:
   push:
-    branches: [main]
+    branches: [main, vesper-0.11.0]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: vesper-nueva-${{ github.ref }}
   cancel-in-progress: false
+env:
+  APP_VERSION: "0.11.0"
+  APP_BUILD: "38"
+  LINEA_BASE: 6671fc9
 jobs:
+  core:
+    # Lógica pura en Linux: es lo más rápido para saber si algo se rompió.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # actions/checkout v4.2.2 fijado por SHA
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: SQLite del sistema
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
+      - name: Pruebas de lógica
+        run: |
+          set -euo pipefail
+          swift --version
+          swift test 2>&1 | tail -n 400
   ipa:
+    needs: core
     runs-on: macos-26
     timeout-minutes: 50
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      # actions/checkout v4.2.2 fijado por SHA
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -43,36 +63,19 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/vnbuild" \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/build.log"
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1 || {
+              grep -E "error:|fatal error|Undefined symbol|ld: " "$RUNNER_TEMP/build.log" | sort -u | head -80
+              tail -n 15 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -E "App/.*warning:|Core/.*warning:" "$RUNNER_TEMP/build.log" | sort -u | head -40 || true
       - name: Validar y empaquetar IPA
         shell: bash
-        run: |
-          set -euo pipefail
-          app="$RUNNER_TEMP/vnbuild/Build/Products/Release-iphoneos/VesperNueva.app"
-          test -d "$app"
-          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
-          test -f "$app/$exe"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "com.redskystudios.vespernueva"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "0.10.17"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "37"
-          mic=$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Info.plist")
-          voz=$(/usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$app/Info.plist")
-          printf '%s' "$mic" | grep -q "convers"
-          printf '%s' "$voz" | grep -q "convers"
-          test -f "$app/AppIcon60x60@2x.png"
-          if find "$app" -name '*.gguf' | grep -q .; then echo "ERROR: hay un modelo dentro de la app"; exit 1; fi
-          mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
-          cd "$RUNNER_TEMP/ipa"
-          /usr/bin/zip -qry "$GITHUB_WORKSPACE/VESPER_NUEVA_0_10_17_SIN_FIRMAR.ipa" Payload
-          /usr/bin/unzip -t "$GITHUB_WORKSPACE/VESPER_NUEVA_0_10_17_SIN_FIRMAR.ipa" > /dev/null
-          ls -l "$GITHUB_WORKSPACE/VESPER_NUEVA_0_10_17_SIN_FIRMAR.ipa"
+        run: bash Scripts/empaquetar-ipa.sh "$RUNNER_TEMP/vnbuild/Build/Products/Release-iphoneos/VesperNueva.app" "$RUNNER_TEMP/ipa" "$GITHUB_WORKSPACE"
       # actions/upload-artifact v4.6.2 fijado por SHA
       - name: Publicar IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VESPER-NUEVA-0.10.17-IPA
-          path: VESPER_NUEVA_0_10_17_SIN_FIRMAR.ipa
+          name: VESPER-NUEVA-${{ env.APP_VERSION }}-IPA
+          path: VESPER_NUEVA_*.ipa
           if-no-files-found: error
           retention-days: 7
       - name: Guardar log si falla
@@ -83,3 +86,29 @@ jobs:
           path: ${{ runner.temp }}/build.log
           if-no-files-found: ignore
           retention-days: 7
+  motor:
+    # Motor real con modelos reales, antes (0.10.17) y después. Baja GB: solo a mano o con [motor] en el commit.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[motor]')
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar llama.cpp b11985 verificado por SHA-256
+        run: bash Scripts/prepare-swiftllama.sh
+      - name: Bajar modelos de prueba verificados por SHA-256
+        run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos"
+      - name: Medir
+        run: bash Tools/MotorCheck/medir.sh "$RUNNER_TEMP/modelos" "$RUNNER_TEMP/motor"
+      - name: Publicar mediciones
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MOTOR-ANTES-Y-DESPUES
+          path: ${{ runner.temp }}/motor/salida
+          if-no-files-found: ignore
+          retention-days: 30
