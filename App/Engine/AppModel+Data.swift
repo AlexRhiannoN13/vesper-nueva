@@ -43,8 +43,7 @@ extension AppModel {
         if let id = streamingID, toolJob == nil { markInterrupted(id, text: streamingText, reason: "segundo_plano") }
         // iOS da unos segundos para terminar de escribir en la base.
         let app = UIApplication.shared
-        var token = UIBackgroundTaskIdentifier.invalid
-        token = app.beginBackgroundTask { app.endBackgroundTask(token) }
+        let token = app.beginBackgroundTask()
         store.flush(archive)
         app.endBackgroundTask(token)
     }

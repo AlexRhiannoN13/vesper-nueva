@@ -54,4 +54,6 @@ done
 correr motor-ahora gemma-4-E2B-it.gguf gemma-4-E2B-it-ahora-ventana-entera ventana-entera
 correr motor-ahora gemma-4-E2B-it.gguf gemma-4-E2B-it-ahora-gpu gpu
 python3 "$root/Tools/MotorCheck/tabla.py" "$out" | tee "$out/RESULTADOS.md"
+# Todo lo medido queda también en el registro de la corrida.
+for f in "$out"/*.json; do echo "=== $(basename "$f")"; cat "$f"; echo; done
 if [[ -f "$out/FALLAS" ]] && grep -v gpu "$out/FALLAS" | grep -q .; then exit 1; fi

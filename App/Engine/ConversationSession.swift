@@ -526,6 +526,13 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         barge?.cancel()
         barge = nil
         generation += 1
+        if earStarting {
+            // Se corta un arranque a medias: quien esperaba el micrófono para hablar sigue igual, sin él.
+            earStarting = false
+            let waiters = earWaiters
+            earWaiters.removeAll()
+            DispatchQueue.main.async { waiters.forEach { $0() } }
+        }
         task?.cancel(); task = nil
         request?.endAudio(); request = nil
         if let engine {
@@ -628,7 +635,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         let session = AVAudioSession.sharedInstance()
         if alongsideSpeech {
             // No usar voiceChat: manda la voz al auricular y la cancelación de eco se la come.
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetooth])
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetoothHFP])
         } else if snapshot.phase == .speaking {
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         } else {

@@ -25,7 +25,7 @@ final class DuplexAudio {
     /// Abre todo. Si este iPhone o esta salida de audio no lo permite, tira error y se usa el camino de siempre.
     func start(onMicrophone: @escaping (AVAudioPCMBuffer) -> Void) throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true, options: .notifyOthersOnDeactivation)
         let input = engine.inputNode
         // Antes de armar nada: cambia el formato de la entrada y de la salida.
@@ -108,6 +108,8 @@ final class DuplexAudio {
 
     func stop() {
         hush()
+        onLost = nil
+        onVoiceLevel = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         player.stop()
