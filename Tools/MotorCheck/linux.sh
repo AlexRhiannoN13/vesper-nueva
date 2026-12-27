@@ -19,7 +19,7 @@ armar() { # nombre, raíz del código, carpeta con main.swift
   mkdir -p "$pkg/Sources/Motor" "$pkg/Sources/SwiftLlama" "$pkg/Sources/llama"
   cp "$2"/Core/*.swift "$2/App/Engine/LlamaEngine.swift" "$2/App/Engine/GenerationProbe.swift" "$pkg/Sources/Motor/"
   cp "$root/Tools/MotorCheck/$3"/*.swift "$root"/Tools/MotorCheck/comun/*.swift "$pkg/Sources/Motor/"
-  for f in LlamaBackend LlamaBatch LlamaChatMessage LlamaContext LlamaContextUsage LlamaError LlamaMemory LlamaModel LlamaLoraAdapter; do cp "$work/envoltura/Sources/SwiftLlama/$f.swift" "$pkg/Sources/SwiftLlama/"; done
+  for f in LlamaBackend LlamaBatch LlamaChatMessage LlamaContext LlamaContextUsage LlamaError LlamaMemory LlamaModel LlamaLoraAdapter LlamaSampler LlamaSamplingConfig LlamaGrammarConfig LlamaRepetitionPenaltyConfig; do cp "$work/envoltura/Sources/SwiftLlama/$f.swift" "$pkg/Sources/SwiftLlama/"; done
   # El registro del envoltorio usa OSLog, que no existe en Linux. Solo junta mensajes de error.
   printf 'enum LlamaLog {\n    static func marker() -> UInt64 { 0 }\n    static func diagnostics(since: UInt64) -> String? { nil }\n}\n' > "$pkg/Sources/SwiftLlama/LlamaLog.swift"
   sed -i 's/^    let modelPointer:/    public let modelPointer:/' "$pkg/Sources/SwiftLlama/LlamaModel.swift"

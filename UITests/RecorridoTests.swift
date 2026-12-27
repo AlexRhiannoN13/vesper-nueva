@@ -15,7 +15,16 @@ final class RecorridoTests: XCTestCase {
         }
     }
 
-    private func visible() -> [String] { app.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty } }
+    /// Una sola foto de la pantalla: recorrer los textos de a uno falla si algo cambia en el medio.
+    private func visible() -> [String] {
+        guard let shot = try? app.snapshot() else { return [] }
+        var out: [String] = [], pending: [XCUIElementSnapshot] = [shot]
+        while let next = pending.popLast() {
+            if next.elementType == .staticText, !next.label.isEmpty { out.append(next.label) }
+            pending.append(contentsOf: next.children.reversed())
+        }
+        return out
+    }
     private func note(_ step: String) { print("PANTALLA \(step): " + visible().joined(separator: " ¦ ").prefix(1800)) }
     private func text(containing part: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     private func back() {
