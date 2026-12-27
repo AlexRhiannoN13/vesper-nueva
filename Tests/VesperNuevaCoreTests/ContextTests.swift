@@ -119,6 +119,8 @@ final class ContextTests: XCTestCase {
         // El dato sigue en el próximo resumen aunque el modelo lo vuelva a olvidar.
         let again = try XCTUnwrap(SummaryBuilder.build(raw: "- Hablaron de médicos y de viajes en general.", previous: made, evicted: [], throughID: "m20"))
         XCTAssertTrue(again.kept.contains { $0.contains("14 de marzo") })
+        let timed = try XCTUnwrap(SummaryBuilder.build(raw: "- El código del barco es LIMA SIETE.\n- La hora actual del iPhone es 18:00.\n- La fecha de hoy es 26 de diciembre.", previous: nil, evicted: [], throughID: "x"))
+        XCTAssertEqual(timed.text, "- El código del barco es LIMA SIETE.")
         XCTAssertNil(SummaryBuilder.build(raw: "<|channel>thought\nmmm", previous: nil, evicted: talk, throughID: "x"), "si no sirve, no se compacta")
     }
 

@@ -106,7 +106,7 @@ enum SummaryBuilder {
         let visible = ReplySanitizer.parse(raw, streaming: false).visible
         var seen: Set<String> = []
         let lines = visible.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") && seen.insert(SecretGuard.fold($0)).inserted }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") && !saysTheClock($0) && seen.insert(SecretGuard.fold($0)).inserted }
         let text = lines.joined(separator: "\n")
         guard text.count >= 20 else { return nil }
         // Lo que la app ya venía cuidando sigue, salvo que el resumen nuevo ya lo diga.
@@ -122,5 +122,11 @@ enum SummaryBuilder {
             chosen.insert(fact, at: 0)
         }
         return ThreadSummary(text: text, throughID: throughID, messages: (previous?.messages ?? 0) + evicted.count, kept: chosen)
+    }
+
+    /// «La hora actual es 18:00» en un resumen es falso apenas pasa un minuto.
+    private static func saysTheClock(_ line: String) -> Bool {
+        let folded = SecretGuard.fold(line)
+        return ["hora actual", "fecha actual", "fecha de hoy", "hoy es "].contains(where: folded.contains)
     }
 }
