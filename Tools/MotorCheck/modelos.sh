@@ -18,3 +18,13 @@ bajar memoria-multilingual-e5-small-q8_0.gguf "https://huggingface.co/TwinSunsLL
 # Apache-2.0
 bajar memoria-granite-embedding-278m-multilingual-q8_0.gguf "https://huggingface.co/bartowski/granite-embedding-278m-multilingual-GGUF/resolve/main/granite-embedding-278m-multilingual-Q8_0.gguf" b8b3ebc5f98d179493adf28e6e9e16508766ed85b72cedfbd9bc1540c4905a23
 # Probado y descartado para la memoria: Qwen3-Embedding-0.6B q8_0 (1,2 s por pregunta en CI y 10 de 10 falsas).
+# Los tamaños que se usan en el iPhone. Se bajan solo si se piden por nombre.
+grandes() {
+# Apache-2.0
+bajar grande-qwen3.5-9b-q4_k_m.gguf "https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/Qwen_Qwen3.5-9B-Q4_K_M.gguf" d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43
+# Apache-2.0. Es una destilación de la comunidad sobre Qwen3.5-9B; no hay un 9B oficial de Qwen 3.8.
+bajar grande-qwen3.8-9b-q4_k_m.gguf "https://huggingface.co/empero-ai/Qwen3.8-9B-Distill-GGUF/resolve/main/Qwen3.8-9B-Q4_K_M.gguf" df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a
+# Apache-2.0
+bajar grande-gemma-4-12B-it-iq3_xxs.gguf "https://huggingface.co/bartowski/gemma-4-12B-it-GGUF/resolve/main/gemma-4-12B-it-IQ3_XXS.gguf" 3a85fa01d72d3f5c30c4ae723f6a42e8ad0f6d4df366776b9628e1135e06f4c3
+}
+if [[ "$only" == grande* ]]; then grandes; fi

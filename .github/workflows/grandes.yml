@@ -1,0 +1,28 @@
+name: VESPER Nueva - modelos grandes
+# Los modelos del iPhone (Gemma 4 12B, Qwen 3.5 9B, Qwen 3.8 9B), antes y ahora, con el motor de la app. En Linux porque ahí entran.
+# Corre con [grandes] o [solo grandes] en el mensaje del commit.
+on:
+  push:
+    branches: [vesper-0.11.0]
+permissions:
+  contents: read
+jobs:
+  grandes:
+    if: contains(github.event.head_commit.message, 'grandes]')
+    strategy:
+      fail-fast: false
+      matrix:
+        modelo: [grande-qwen3.5-9b-q4_k_m, grande-qwen3.8-9b-q4_k_m, grande-gemma-4-12B-it-iq3_xxs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Modelo verificado por SHA-256
+        run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/m" ${{ matrix.modelo }}
+      - name: Medir con el motor de la app
+        run: |
+          swift --version
+          bash Tools/MotorCheck/linux.sh "$RUNNER_TEMP/m/${{ matrix.modelo }}.gguf" "$RUNNER_TEMP/w"
