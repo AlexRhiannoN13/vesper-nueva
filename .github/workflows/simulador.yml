@@ -22,6 +22,8 @@ jobs:
           persist-credentials: false
       - name: Preparar llama.cpp b11985 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
+      - name: Compilar llama.cpp para el simulador, mismo commit
+        run: bash Scripts/llama-simulador.sh "$RUNNER_TEMP/llama-sim"
       - name: Generar proyecto
         run: brew install xcodegen && xcodegen generate
       - name: Bajar el modelo chico verificado por SHA-256
