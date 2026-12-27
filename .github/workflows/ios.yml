@@ -77,7 +77,7 @@ jobs:
           name: VESPER-NUEVA-${{ env.APP_VERSION }}-IPA
           path: VESPER_NUEVA_*.ipa
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7 # el repositorio no permite más
       - name: Guardar log si falla
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

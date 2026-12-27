@@ -40,6 +40,8 @@ for (i, paso) in Guion.pasos.enumerated() {
     out.filas.append(fila)
 }
 out.huellaMB = huellaMB()
+// Se guarda por etapas: si CI corta la corrida, lo ya medido queda.
+try out.guardar(salida)
 
 // Regresión: con caché y sin caché tiene que contestar lo mismo (temperatura 0). Se recarga el modelo para partir de cero.
 if modo == "normal" || (modo == "compacta" && nombre.hasPrefix("qwen")) {
@@ -54,6 +56,7 @@ if modo == "normal" || (modo == "compacta" && nombre.hasPrefix("qwen")) {
     out.extra["igualesSinCache"] = "\(iguales)/\(prompts.count)"
 }
 
+try out.guardar(salida)
 if modo == "normal" {
     // Herramientas: el JSON con gramática y la caché que vuelve a su lugar.
     let charla = ChatPrompt(system: base, summary: nil, history: historia)
@@ -88,6 +91,8 @@ if modo == "normal" {
     out.extra["ruteoMsPromedio"] = String(Int(ms / Double(bateria.count)))
     let vuelve = await motor.settle(charla, maxOutput: Guion.maxTokens, thinking: false, cancel: CancelFlag())
     out.extra["tokensParaRecuperarLaCharlaTrasElRuteo"] = String(vuelve)
+
+    try out.guardar(salida)
 
     // Resumen: se pide sobre la charla ya procesada y se completa con lo que se le escape.
     let t = Date()

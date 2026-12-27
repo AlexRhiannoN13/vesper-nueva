@@ -18,15 +18,15 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 | 2 | Ruteo sin falsos positivos | Listo, con batería de frases en `swift test` |
 | 3 | SQLite | Listo: migración, base dañada y guardado parcial probados |
 | 4 | Textos y SecretGuard | Listo |
-| 5 | Memoria semántica | Conectado; umbrales provisionales hasta tener `MemoriaCheck` |
+| 5 | Memoria semántica | Medido: Granite 278M encuentra 15 de 16 en la batería que no se usó para ajustar, 0 de 10 de más |
 | 6 | Compactación | Conectado; falta la medición con modelo real |
 | 7 | KV compacta y memoria | Conectado; falta la medición |
 | 8 | Memoria propuesta | Listo |
 | 9 | Voz por frases y eco | Compilado; eco y audio solo se pueden probar en el iPhone |
 | 10 | Separar AppModel | Listo: `AppModel` separado por tema, PDF fuera de la pantalla |
 | 11 | Ruteo estructurado | Conectado; falta la batería con modelo real |
-| 12 | Lectura de páginas y OCR | Listo; lectura real y OCR se comprueban en `MemoriaCheck` |
-| 13 | Copia cifrada | Listo; ida y vuelta se comprueba en `MemoriaCheck` |
+| 12 | Lectura de páginas y OCR | Listo; lectura real y OCR comprobados en CI |
+| 13 | Copia cifrada | Listo; ida y vuelta, frase equivocada y archivo alterado comprobados en CI |
 | 14 | Permiso de memoria y segundo plano | IPA opcional generado; segundo plano con GPU no lo ofrece iOS en iPhone |
 
 ## Decisiones
@@ -49,6 +49,16 @@ Este documento permite retomar el trabajo sin depender de la memoria de nadie. S
 - `simulador.yml` (`[simulador]` o `[solo simulador]`): la app real en el simulador con un modelo real y datos de la 0.10.17.
 - `[solo motor]` y `[solo simulador]` evitan compilar el IPA. GitHub cancela los trabajos de Mac que esperan mucho en la fila; se vuelven a lanzar con otro commit.
 
+- `[memoria]` o `[solo memoria]`: `memoria.yml`, con los modelos de embeddings, el respaldo, la migración, el OCR y la lectura de una página real.
+- El IPA de Actions dura 7 días, el máximo del repositorio.
+
+## Encontrado probando, y corregido
+
+- Un modelo de 0.8B dijo «Guardé una alerta» sin que la app hubiera hecho nada. Ahora los pedidos claros de recordatorio no dependen del modelo (`ToolRouter.direct`) y la app aclara las acciones falsas (`ActionClaim`).
+- Wikipedia guarda código con «>» dentro de los atributos y se colaba como texto (`PageText`).
+- Sin modelo de frases, nombrar un grupo no siempre alcanzaba para traer su ficha; vuelve a alcanzar, como en la 0.10.17.
+- Qwen3-Embedding 0.6B se descartó: lento y trae recuerdos de más.
+
 ## Próximo paso
 
-Leer la salida de `motor.yml`, ajustar `EmbeddingProfile`, cerrar el recorrido del simulador y volver a generar el IPA.
+Leer `motor.yml` (cuatro partes), completar el informe y dejar el IPA final.

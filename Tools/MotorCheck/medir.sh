@@ -11,6 +11,8 @@ armar() { # nombre, raíz del código, carpeta con main.swift
   mkdir -p "$pkg/Sources/Motor"
   cp "$2"/Core/*.swift "$pkg/Sources/Motor/"
   cp "$2/App/Engine/LlamaEngine.swift" "$2/App/Engine/GenerationProbe.swift" "$pkg/Sources/Motor/"
+  # Las Mac de CI tienen 3 núcleos y la app deja 2 libres: quedaría en un hilo. Se usan todos, igual en las dos versiones.
+  sed -i '' 's/activeProcessorCount - 2/activeProcessorCount/' "$pkg/Sources/Motor/LlamaEngine.swift"
   cp "$root/Tools/MotorCheck/$3"/*.swift "$root"/Tools/MotorCheck/comun/*.swift "$pkg/Sources/Motor/"
   cat > "$pkg/Package.swift" <<PKG
 // swift-tools-version:5.9

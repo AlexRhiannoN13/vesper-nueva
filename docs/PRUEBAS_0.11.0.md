@@ -17,6 +17,7 @@ Lo que CI no puede comprobar. Conviene crear antes una copia de seguridad del iP
 6. Repetí con E2B, E4B, 12B y Qwen.
 
 ## 3. Memoria
+0. En Modelos, abajo, mirá qué motor usa la memoria. Para probar el que mejor midió, importá «granite-embedding-278m-multilingual» Q8_0 (303 MB).
 1. «Memorizá de Mora: le da miedo la oscuridad». Después, en otra charla: «¿por qué duerme con la luz prendida?».
 2. Contá algo de otra charla con otras palabras y fijate si aparece «Consulté…».
 3. Decí «mi primo Nico vive en Mendoza». Tiene que proponer anotarlo y no guardarlo solo.
@@ -24,6 +25,7 @@ Lo que CI no puede comprobar. Conviene crear antes una copia de seguridad del iP
 
 ## 4. Pedidos
 1. «No me dejes olvidar de pagar la luz mañana a las 10»: tiene que preguntar antes. Contestá «sí» y mirá Recordatorios.
+   Si el modelo dice que guardó algo y no fue así, abajo tiene que aparecer una aclaración de la app.
 2. «Ayer saqué una foto hermosa», «¿cómo pinta el finde?»: no tiene que crear ni buscar nada.
 3. «Buscá cuándo juega River»: respuesta con [1], y abajo qué páginas leyó.
 
