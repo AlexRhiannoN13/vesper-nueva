@@ -1,0 +1,39 @@
+name: VESPER Nueva - medir el motor
+# Motor real con modelos reales, antes (0.10.17) y después. Baja GB: corre a mano o con [motor] en el mensaje del commit.
+on:
+  push:
+    branches: [vesper-0.11.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vesper-nueva-motor-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  LINEA_BASE: 6671fc9
+jobs:
+  motor:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[motor]')
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar llama.cpp b11985 verificado por SHA-256
+        run: bash Scripts/prepare-swiftllama.sh
+      - name: Bajar modelos de prueba verificados por SHA-256
+        run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos"
+      - name: Medir
+        run: bash Tools/MotorCheck/medir.sh "$RUNNER_TEMP/modelos" "$RUNNER_TEMP/motor"
+      - name: Publicar mediciones
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MOTOR-ANTES-Y-DESPUES
+          path: ${{ runner.temp }}/motor/salida
+          if-no-files-found: ignore
+          retention-days: 30

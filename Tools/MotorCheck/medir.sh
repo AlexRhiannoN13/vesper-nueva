@@ -28,6 +28,18 @@ git -C "$root" archive "$base" Core App | tar -x -C "$work/fuente-antes"
 armar motor-antes "$work/fuente-antes" antes
 armar motor-ahora "$root" ahora
 
+# La memoria: mismo código que la app, con los motores de Apple de esta Mac y con el GGUF de embeddings.
+mem="$work/memoria"
+mkdir -p "$mem/Sources/Motor"
+cp "$root"/Core/*.swift "$mem/Sources/Motor/"
+cp "$root"/App/Engine/{LlamaEngine,GenerationProbe,EmbeddingEngine,AuxiliaryModel}.swift "$root"/Tools/MotorCheck/comun/DeviceInfo.swift "$root/Tools/MemoriaCheck/main.swift" "$mem/Sources/Motor/"
+cp "$work/motor-ahora/Package.swift" "$mem/Package.swift"
+if (cd "$mem" && swift build -c release > "$out/memoria-compila.log" 2>&1); then
+  "$mem/.build/release/Motor" "$models/multilingual-e5-small-q8_0.gguf" 2> "$out/memoria.err" | tee "$out/MEMORIA.txt" || echo "memoria" >> "$out/FALLAS"
+else
+  grep -E "error:" "$out/memoria-compila.log" | sort -u | head -40; echo "memoria" >> "$out/FALLAS"
+fi
+
 correr() { # paquete modelo salida [modo]
   echo "== $1 $2 ${4:-}"
   "$work/$1/.build/release/Motor" "$models/$2" "$out/$3.json" ${4:-} > "$out/$3.log" 2>&1 || { echo "FALLÓ $3"; tail -25 "$out/$3.log"; echo "$3" >> "$out/FALLAS"; }

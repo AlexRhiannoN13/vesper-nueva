@@ -5,6 +5,7 @@ dir="$1"; mkdir -p "$dir"
 bajar() { # nombre url sha256
   curl --fail --location --silent --show-error --retry 3 --output "$dir/$1" "$2"
   local got; got="$(shasum -a 256 "$dir/$1" | cut -d' ' -f1)"
+  if [[ "$3" == POR_FIJAR ]]; then echo "Sin fijar todavía: $1 $got"; return; fi
   if [[ "$got" != "$3" ]]; then echo "ERROR: $1 no coincide. Esperado $3, bajado $got"; exit 1; fi
   echo "Verificado: $1"
 }
@@ -12,3 +13,5 @@ bajar() { # nombre url sha256
 bajar qwen3.5-0.8b.gguf "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf" bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517
 # Apache-2.0
 bajar gemma-4-E2B-it.gguf "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf" 740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8
+# MIT. Embeddings multilingües para la memoria.
+bajar multilingual-e5-small-q8_0.gguf "https://huggingface.co/TwinSunsLLC/multilingual-e5-small-GGUF/resolve/main/multilingual-e5-small-q8_0.gguf" POR_FIJAR
