@@ -59,6 +59,21 @@ final class ContextTests: XCTestCase {
         XCTAssertEqual(NativePrompt.arrange(messages, block: nil).last?.content, "c")
     }
 
+    /// La hora solo cuando hace falta; el día, en el sistema, igual en todos los mensajes del día.
+    func testNativeModelsGetTheClockOnlyWhenTheQuestionNeedsIt() {
+        let zone = TimeZone(identifier: "America/Argentina/Buenos_Aires")!, now = Date(timeIntervalSince1970: 1_796_566_800)
+        let clock = ClockLine.block(now: now, timeZone: zone)
+        func last(_ text: String, _ block: String?) -> String {
+            NativePrompt.arrange([PromptMessage(role: .system, content: "S"), PromptMessage(role: .user, content: text)], block: block).last!.content
+        }
+        XCTAssertEqual(last("nombrá dos colores", clock), "nombrá dos colores")
+        XCTAssertEqual(last("nombrá dos colores", clock + "\n\nFichas: Mora"), "Fichas: Mora\n\nnombrá dos colores")
+        for question in ["¿qué hora es?", "¿qué día es hoy?", "¿cuánto falta para las 10?", "¿llego mañana?"] { XCTAssertTrue(last(question, clock).hasPrefix(ClockLine.opening), question) }
+        let today = ClockLine.today(now: now, timeZone: zone)
+        XCTAssertEqual(today, ClockLine.today(now: now.addingTimeInterval(60), timeZone: zone))
+        XCTAssertTrue(ClockLine.describe(now: now, timeZone: zone).hasPrefix(today.dropFirst(7).dropLast()))
+    }
+
     func testTrimRules() {
         XCTAssertTrue(PrefixReuse.canTrim(to: 100, processed: 200, minimum: 0, window: 0, recurrent: false))
         XCTAssertFalse(PrefixReuse.canTrim(to: 100, processed: 200, minimum: 0, window: 0, recurrent: true))

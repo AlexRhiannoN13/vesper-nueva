@@ -15,9 +15,8 @@ out.extra["cache"] = info.precision == .full ? "f16" : "q8_0"
 out.extra["puntosGuardados"] = String(info.usesCheckpoints)
 out.extra["contexto"] = String(info.contextSize)
 out.extra["lote"] = String(info.batch)
-let base = Persona.systemPrompt(customNote: "")
+let base = Persona.systemPrompt(customNote: "") + "\n\n" + Guion.hoy
 var parametros = GenerationParams(maxTokens: Guion.maxTokens, temperature: 0)
-parametros.antiRepeat = false
 var historia: [PromptMessage] = []
 var prompts: [ChatPrompt] = []
 for (i, paso) in Guion.pasos.enumerated() {

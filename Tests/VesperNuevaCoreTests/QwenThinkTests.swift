@@ -14,10 +14,10 @@ final class QwenThinkTests: XCTestCase {
     func testOffClosesAnOpenThinkAndDoesNotReopenAClosedOne() {
         let open = "<|im_start|>assistant\n<think>\n"
         let closed = QwenThink.suppress(open)
-        XCTAssertTrue(closed.hasSuffix("</think>\n"))
+        XCTAssertTrue(closed.hasSuffix("<think>\n\n</think>\n\n"))
         XCTAssertFalse(QwenThink.opensThought(closed))
         XCTAssertEqual(QwenThink.suppress(closed), closed)
         let plain = "<|im_start|>assistant\n"
-        XCTAssertTrue(QwenThink.suppress(plain).contains("<think>\n</think>"))
+        XCTAssertTrue(QwenThink.suppress(plain).hasSuffix("assistant\n<think>\n\n</think>\n\n"))
     }
 }

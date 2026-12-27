@@ -45,7 +45,9 @@ struct ChatPrompt: Equatable, Sendable {
 }
 
 /// Modelos que usan la plantilla de su GGUF. Muchas plantillas aceptan un solo turno de sistema, y al principio:
-/// el resumen se suma ahí (no cambia seguido) y lo de este turno va adentro del último mensaje.
+/// el resumen se suma ahí (no cambia seguido) y lo de este turno va adentro del último mensaje, antes de la pregunta.
+/// La hora va solo si la pregunta la necesita: el día ya está en el primer sistema, y un modelo chico se enreda si
+/// todos los mensajes empiezan con el mismo párrafo (ver Tools/FormaCheck).
 enum NativePrompt {
     static func arrange(_ messages: [PromptMessage], block: String?) -> [PromptMessage] {
         var out: [PromptMessage] = []
@@ -54,10 +56,18 @@ enum NativePrompt {
                 out[out.count - 1].content += "\n\n" + message.content
             } else { out.append(message) }
         }
-        if let block, let last = out.indices.last, out[last].role == .user {
-            out[last].content = "[Datos de la app para este mensaje]\n" + block + "\n[Fin de los datos]\n\n" + out[last].content
-        }
+        guard let last = out.indices.last, out[last].role == .user, let block = trimmed(block, for: out[last].content) else { return out }
+        out[last].content = block + "\n\n" + out[last].content
         return out
+    }
+
+    private static func trimmed(_ block: String?, for question: String) -> String? {
+        guard var block else { return nil }
+        if block.hasPrefix(ClockLine.opening), !ClockLine.matters(for: String(question.prefix(2000))) {
+            guard let end = block.range(of: "\n\n") else { return nil }
+            block = String(block[end.upperBound...])
+        }
+        return block.isEmpty ? nil : block
     }
 }
 

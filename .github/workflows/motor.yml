@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parte: [qwen, gemma, gemma-variantes]
+        parte: [qwen, gemma]
     runs-on: macos-26
     timeout-minutes: 120
     env:

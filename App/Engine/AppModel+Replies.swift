@@ -30,7 +30,8 @@ struct ReplyJob {
 /// Generar una respuesta: cargar, resumir si hace falta, recordar, escribir y guardar.
 extension AppModel {
     /// No cambia entre mensajes: es el comienzo de lo que el motor ya tiene procesado.
-    var systemPrompt: String { Persona.systemPrompt(customNote: settings.customNote) }
+    /// Lleva el día (cambia una vez por día); la hora va con cada mensaje.
+    var systemPrompt: String { Persona.systemPrompt(customNote: settings.customNote) + "\n\n" + ClockLine.today(now: Date(), timeZone: .current) }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
     /// No es el estado guardado del motor: la continuación puede salir distinta de lo que habría escrito.

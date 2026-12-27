@@ -17,6 +17,7 @@ enum Guion {
     ]
     static let maxTokens = 48
     static let contexto = 4096
+    static let hoy = "Hoy es sábado 26 de diciembre de 2026."
     static func reloj(_ paso: Int) -> String {
         ClockLine.block(now: Date(timeIntervalSince1970: 1_798_300_000 + Double(paso) * 60), timeZone: TimeZone(identifier: "America/Argentina/Buenos_Aires")!)
     }
