@@ -39,11 +39,12 @@ PY
 import PackageDescription
 let package = Package(name: "Motor", targets: [
   .systemLibrary(name: "llama"),
+  .systemLibrary(name: "CSQLite"),
   .target(name: "SwiftLlama", dependencies: ["llama"]),
-  .executableTarget(name: "Motor", dependencies: ["SwiftLlama", "llama"], linkerSettings: [.linkedLibrary("sqlite3")])
+  .executableTarget(name: "Motor", dependencies: ["SwiftLlama", "llama", "CSQLite"])
 ])
 PKG
-  grep -l "import SQLite3" "$pkg"/Sources/Motor/*.swift | xargs -r rm   # la base de datos no participa del motor
+  cp -R "$root/CSQLite" "$pkg/Sources/CSQLite"
   (cd "$pkg" && swift build -c release -Xcc -I"$work/llama/include" -Xcc -I"$work/llama/ggml/include" -Xcc -I"$work/llama/tools/mtmd" -Xlinker -L"$libs" -Xlinker -rpath -Xlinker "$libs" > "$out/$1-compila.log" 2>&1) \
     || { grep -E "error:" "$out/$1-compila.log" | sort -u | head -50; tail -n 8 "$out/$1-compila.log"; return 1; }
 }

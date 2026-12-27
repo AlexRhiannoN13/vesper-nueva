@@ -20,6 +20,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: SQLite del sistema
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
       - name: Modelo verificado por SHA-256
         run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/m" ${{ matrix.modelo }}
       - name: Medir con el motor de la app
