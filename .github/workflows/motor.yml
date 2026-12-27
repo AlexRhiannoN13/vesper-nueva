@@ -7,13 +7,17 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vesper-nueva-motor-${{ github.ref }}
+  group: vesper-nueva-medicion-${{ github.ref }}
   cancel-in-progress: false
 env:
   LINEA_BASE: 6671fc9
 jobs:
   motor:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'motor]')
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [memoria, qwen, gemma, gemma-variantes]
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -28,12 +32,12 @@ jobs:
       - name: Bajar modelos de prueba verificados por SHA-256
         run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos"
       - name: Medir
-        run: bash Tools/MotorCheck/medir.sh "$RUNNER_TEMP/modelos" "$RUNNER_TEMP/motor"
+        run: bash Tools/MotorCheck/medir.sh "$RUNNER_TEMP/modelos" "$RUNNER_TEMP/motor" ${{ matrix.parte }}
       - name: Publicar mediciones
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: MOTOR-ANTES-Y-DESPUES
+          name: MOTOR-${{ matrix.parte }}
           path: ${{ runner.temp }}/motor/salida
           if-no-files-found: ignore
           retention-days: 30

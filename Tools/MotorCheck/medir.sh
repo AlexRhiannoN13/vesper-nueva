@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Compila y corre el motor de la 0.10.17 y el de esta rama con el mismo guion. Uso: medir.sh <modelos> <carpeta nueva de trabajo>
+# Compila y corre el motor de la 0.10.17 y el de esta rama con el mismo guion. Uso: medir.sh <modelos> <carpeta nueva de trabajo> [memoria|qwen|gemma|gemma-variantes|todo]
 set -euo pipefail
-models="$1"; work="$2"
+models="$1"; work="$2"; parte="${3:-todo}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 base="${LINEA_BASE:-6671fc9}"
 out="$work/salida"; mkdir -p "$out"
@@ -25,9 +25,10 @@ PKG
 
 mkdir -p "$work/fuente-antes"
 git -C "$root" archive "$base" Core App | tar -x -C "$work/fuente-antes"
-armar motor-antes "$work/fuente-antes" antes
+if [[ "$parte" != memoria ]]; then armar motor-antes "$work/fuente-antes" antes; fi
 armar motor-ahora "$root" ahora
 
+if [[ "$parte" == memoria || "$parte" == todo ]]; then
 # La memoria: mismo código que la app, con los motores de Apple de esta Mac y con el GGUF de embeddings.
 mem="$work/memoria"
 mkdir -p "$mem/Sources/Motor"
@@ -40,20 +41,22 @@ if (cd "$mem" && swift build -c release > "$out/memoria-compila.log" 2>&1); then
 else
   grep -E "error:" "$out/memoria-compila.log" | sort -u | head -40; echo "memoria" >> "$out/FALLAS"
 fi
+fi
 
 correr() { # paquete modelo salida [modo]
   echo "== $1 $2 ${4:-}"
   "$work/$1/.build/release/Motor" "$models/$2" "$out/$3.json" ${4:-} > "$out/$3.log" 2>&1 || { echo "FALLÓ $3"; tail -25 "$out/$3.log"; echo "$3" >> "$out/FALLAS"; }
+  # Cada resultado queda en el registro apenas sale: si la corrida se corta, lo hecho no se pierde.
+  if [[ -f "$out/$3.json" ]]; then echo "=== $3.json"; cat "$out/$3.json"; echo; fi
 }
-for m in qwen3.5-0.8b gemma-4-E2B-it; do
-  correr motor-antes "$m.gguf" "$m-antes"
-  correr motor-ahora "$m.gguf" "$m-ahora" normal
-  correr motor-ahora "$m.gguf" "$m-ahora-compacta" compacta
-  correr motor-ahora "$m.gguf" "$m-ahora-sin-reposo" sin-reposo
-done
-correr motor-ahora gemma-4-E2B-it.gguf gemma-4-E2B-it-ahora-ventana-entera ventana-entera
-correr motor-ahora gemma-4-E2B-it.gguf gemma-4-E2B-it-ahora-gpu gpu
+comparar() { correr motor-antes "$1.gguf" "$1-antes"; correr motor-ahora "$1.gguf" "$1-ahora" normal; }
+variantes() { correr motor-ahora "$1.gguf" "$1-ahora-compacta" compacta; correr motor-ahora "$1.gguf" "$1-ahora-sin-reposo" sin-reposo; }
+q=qwen3.5-0.8b; g=gemma-4-E2B-it
+case "$parte" in
+  qwen) comparar $q; variantes $q ;;
+  gemma) comparar $g ;;
+  gemma-variantes) variantes $g; correr motor-ahora $g.gguf $g-ahora-ventana-entera ventana-entera; correr motor-ahora $g.gguf $g-ahora-gpu gpu ;;
+  todo) comparar $q; variantes $q; comparar $g; variantes $g ;;
+esac
 python3 "$root/Tools/MotorCheck/tabla.py" "$out" | tee "$out/RESULTADOS.md"
-# Todo lo medido queda también en el registro de la corrida.
-for f in "$out"/*.json; do echo "=== $(basename "$f")"; cat "$f"; echo; done
 if [[ -f "$out/FALLAS" ]] && grep -v gpu "$out/FALLAS" | grep -q .; then exit 1; fi

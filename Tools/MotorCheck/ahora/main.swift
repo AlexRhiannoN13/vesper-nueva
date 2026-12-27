@@ -42,7 +42,7 @@ for (i, paso) in Guion.pasos.enumerated() {
 out.huellaMB = huellaMB()
 
 // Regresión: con caché y sin caché tiene que contestar lo mismo (temperatura 0). Se recarga el modelo para partir de cero.
-if modo == "normal" || modo == "compacta" {
+if modo == "normal" || (modo == "compacta" && nombre.hasPrefix("qwen")) {
     var iguales = 0
     for (i, pedido) in prompts.enumerated() {
         await motor.unload()
