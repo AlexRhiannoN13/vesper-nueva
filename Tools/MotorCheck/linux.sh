@@ -20,6 +20,8 @@ armar() { # nombre, raíz del código, carpeta con main.swift
   cp "$2"/Core/*.swift "$2/App/Engine/LlamaEngine.swift" "$2/App/Engine/GenerationProbe.swift" "$pkg/Sources/Motor/"
   cp "$root/Tools/MotorCheck/$3"/*.swift "$root"/Tools/MotorCheck/comun/*.swift "$pkg/Sources/Motor/"
   for f in LlamaBackend LlamaBatch LlamaChatMessage LlamaContext LlamaContextUsage LlamaError LlamaMemory LlamaModel LlamaLoraAdapter; do cp "$work/envoltura/Sources/SwiftLlama/$f.swift" "$pkg/Sources/SwiftLlama/"; done
+  # El registro del envoltorio usa OSLog, que no existe en Linux. Solo junta mensajes de error.
+  printf 'enum LlamaLog {\n    static func marker() -> UInt64 { 0 }\n    static func diagnostics(since: UInt64) -> String? { nil }\n}\n' > "$pkg/Sources/SwiftLlama/LlamaLog.swift"
   sed -i 's/^    let modelPointer:/    public let modelPointer:/' "$pkg/Sources/SwiftLlama/LlamaModel.swift"
   sed -i 's/^    let contextPointer:/    public let contextPointer:/' "$pkg/Sources/SwiftLlama/LlamaContext.swift"
   # Se usan todos los núcleos, igual en las dos versiones; lo demás del motor queda como está.
@@ -46,7 +48,7 @@ let package = Package(name: "Motor", targets: [
 PKG
   cp -R "$root/CSQLite" "$pkg/Sources/CSQLite"
   (cd "$pkg" && swift build -c release -Xcc -I"$work/llama/include" -Xcc -I"$work/llama/ggml/include" -Xcc -I"$work/llama/tools/mtmd" -Xlinker -L"$libs" -Xlinker -rpath -Xlinker "$libs" > "$out/$1-compila.log" 2>&1) \
-    || { grep -E "error:" "$out/$1-compila.log" | sort -u | head -50; tail -n 8 "$out/$1-compila.log"; return 1; }
+    || { grep -E "error:" "$out/$1-compila.log" | sed "s/\x1b\[[0-9;]*m//g" | sort -u | cut -c1-240 | head -50; tail -n 3 "$out/$1-compila.log"; return 1; }
 }
 mkdir -p "$work/fuente-antes"; git -C "$root" archive "$base" Core App | tar -x -C "$work/fuente-antes"
 armar motor-antes "$work/fuente-antes" antes; armar motor-ahora "$root" ahora
