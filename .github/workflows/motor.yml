@@ -13,7 +13,7 @@ env:
   LINEA_BASE: 6671fc9
 jobs:
   motor:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[motor]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'motor]')
     runs-on: macos-26
     timeout-minutes: 120
     env:
