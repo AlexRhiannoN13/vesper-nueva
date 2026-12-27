@@ -31,6 +31,18 @@ final class RecallTests: XCTestCase {
         XCTAssertTrue(try recall("contame un chiste de astronautas", db).isEmpty)
     }
 
+    /// Si iOS no da el modelo de frases, nombrar el grupo tiene que alcanzar, igual que en la 0.10.17.
+    func testWithoutVectorsItFindsAtLeastWhatTheOldVersionFound() throws {
+        let db = try database(), cards = library()
+        try db.saveMemory(cards)
+        for question in ["¿qué le puedo comprar a Mora para el sábado?", "contame de Mora", "¿qué postre prefiere Mora?", "¿cómo anda el auto últimamente en la ruta?", "qué clientes hay en el trabajo",
+                         "hola, cómo estás", "explicame la fotosíntesis", "¿quién escribió Rayuela?"] {
+            let old = MemoryLookup.note(question: question, library: cards) != nil
+            let hits = MemoryRecall.rank(question: question, lexical: try db.lexicalCandidates(MemoryRecall.contentWords(question)), semantic: [], profile: nil)
+            XCTAssertEqual(!hits.isEmpty, old, question)
+        }
+    }
+
     func testMeaningFindsWhatWordsMiss() throws {
         let db = try database()
         try db.saveMemory(library())

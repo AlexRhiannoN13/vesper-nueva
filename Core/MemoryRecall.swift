@@ -132,7 +132,13 @@ enum MemoryRecall {
             let covered = coverage(words, in: chunk)
             let near = cosine.flatMap { value in profile.map { $0.strength(value) } } ?? 0
             // Una sola palabra en común en una pregunta larga no alcanza; el nombre del grupo ayuda pero no decide solo.
-            let score = 0.62 * near + 0.38 * covered + (named ? 0.22 : 0)
+            let score: Double
+            if cosine == nil && (profile == nil || semantic.count < 30) {
+                // Sin vector (iOS no dio el idioma, o todavía no se calculó): deciden las palabras y el nombre del grupo, como en la 0.10.17.
+                score = 0.5 * (chunk.kind == .chat && words.count < 2 ? 0 : covered) + (named ? 0.35 : 0)
+            } else {
+                score = 0.62 * near + 0.38 * covered + (named ? 0.22 : 0)
+            }
             let hit = RecallHit(chunk: chunk, score: score, cosine: cosine, coverage: covered)
             if chunk.kind == .card { if score >= cardThreshold { cards.append(hit) } }
             else if score >= chatThreshold { chats.append(hit) }
