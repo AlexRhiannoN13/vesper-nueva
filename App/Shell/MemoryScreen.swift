@@ -4,20 +4,28 @@ import SwiftUI
 struct MemoryScreen: View {
     @EnvironmentObject private var app: AppModel
     @State private var creating = false
+    @State private var merges: [MemoryMerge] = []
+    @State private var status: MemoryEngine.Status?
+    @State private var showRetired = false
 
     var body: some View {
         VKScreen(title: "Memoria", purpose: Feature.memory.subtitle, symbol: Feature.memory.symbol,
                  accent: VK.accent(Feature.memory.accentHex)) {
             VKCard(title: "Biblioteca", symbol: "books.vertical", accent: VK.accent(Feature.memory.accentHex),
                    caption: app.memory.enabled
-                    ? "Activada. Consulta una ficha solo si la pregunta pega. «Memorizar» guarda. Desactivarla no borra nada."
+                    ? "Activada. Encuentra lo que viene al caso aunque lo digas con otras palabras. «Memorizar» guarda. Desactivarla no borra nada."
                     : "Desactivada. No lee ni escribe. Las fichas siguen guardadas.") {
                 Toggle("Memoria activada", isOn: $app.memory.enabled)
                     .font(.subheadline)
                     .tint(VK.venus)
                 Button { creating = true } label: { Label("Crear nueva memoria", systemImage: "plus") }
                     .buttonStyle(VKButtonStyle(primary: true))
+                if let status {
+                    Text("\(status.engine). \(status.ready) de \(status.total) recuerdos listos.")
+                        .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
             }
+            if !merges.isEmpty { mergeCard }
             if app.memory.groups.isEmpty {
                 Text("Todavía no hay fichas. Desde el chat: «Memorizar algo de Mora: …». O creala acá.")
                     .font(.footnote)
@@ -33,8 +41,55 @@ struct MemoryScreen: View {
                     .buttonStyle(.plain)
                 }
             }
+            if !app.memory.retired.isEmpty { retiredCard }
+        }
+        .task(id: app.memory) {
+            status = await app.recall.status()
+            merges = await app.recall.suggestions(app.memory)
         }
         .sheet(isPresented: $creating) { MemoryEditor(groupName: "", title: "", body: "", fresh: true) }
+    }
+
+    /// Fichas repetidas o que quedaron viejas. Se unen solo si la persona quiere, y se puede volver atrás.
+    private var mergeCard: some View {
+        VKCard(title: "Ordenar fichas", symbol: "square.stack.3d.up", accent: VK.accent(Feature.memory.accentHex),
+               caption: "Encontré \(merges.count == 1 ? "un par que dice" : "\(merges.count) pares que dicen") lo mismo o que cambió con el tiempo. No toco nada sin tu permiso.") {
+            ForEach(merges.prefix(5)) { merge in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(merge.kind == .update ? "\(merge.group): parece una actualización" : "\(merge.group): parecen repetidas")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                    Text("Antes: \(merge.older.body)").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    Text("Después: \(merge.newer.body)").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    Text("Quedaría: \(merge.result)").font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: VK.Space.s) {
+                        Button(merge.kind == .update ? "Dejar la nueva" : "Unir") { app.memory.apply(merge) }
+                            .buttonStyle(VKButtonStyle(primary: true))
+                        Button("Dejar las dos") { merges.removeAll { $0.id == merge.id } }
+                            .buttonStyle(VKButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+
+    private var retiredCard: some View {
+        VKCard(title: "Fichas reemplazadas", symbol: "clock.arrow.circlepath", accent: VK.muted,
+               caption: "Salieron al unir o actualizar. No se usan para responder.") {
+            Button(showRetired ? "Ocultar" : "Ver \(app.memory.retired.count)") { showRetired.toggle() }
+                .buttonStyle(VKButtonStyle())
+            if showRetired {
+                ForEach(app.memory.retired) { old in
+                    HStack(alignment: .top, spacing: VK.Space.s) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(old.group).font(.caption.weight(.semibold)).foregroundStyle(VK.text)
+                            Text(old.card.body).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Button("Recuperar") { app.memory.restore(old.id) }.buttonStyle(VKButtonStyle())
+                    }
+                }
+            }
+        }
     }
 
     private func groupRow(_ group: MemoryGroup) -> some View {

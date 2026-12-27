@@ -14,9 +14,23 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private let synth = AVSpeechSynthesizer()
     private var utterance: AVSpeechUtterance?
+    /// Frases que faltan decir. Se llena mientras el modelo escribe.
+    private var queue = SpeechQueue()
+    /// Voz y micrófono por el mismo motor, con cancelación de eco. Solo en «Interrumpir».
+    private var duplex: DuplexAudio?
+    private var wantsEcho = false
+    /// No funcionó en esta conversación: se sigue por el camino de siempre.
+    private var echoBroken = false
+    private var preparing = false
+    private var voice: AVSpeechSynthesisVoice?
+    private let requestLock = NSLock()
     private var ignoreSynthEnd = false
     private var engine: AVAudioEngine?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var request: SFSpeechAudioBufferRecognitionRequest? {
+        get { requestLock.lock(); defer { requestLock.unlock() }; return _request }
+        set { requestLock.lock(); _request = newValue; requestLock.unlock() }
+    }
+    private var _request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
     private var alive = false
@@ -46,11 +60,19 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         synth.delegate = self
     }
 
-    func begin(voiceID: String?, rate: Double) {
+    private var talking: Bool { synth.isSpeaking || duplex?.isSpeaking == true }
+    private var earOpen: Bool { engine?.isRunning == true || (duplex?.isRunning == true && request != nil) }
+
+    func begin(voiceID: String?, rate: Double, echoCancel: Bool = true) {
         guard !alive else { return }
         alive = true
         self.voiceID = voiceID
         self.rate = rate
+        wantsEcho = echoCancel
+        echoBroken = false
+        preparing = false
+        voice = nil
+        queue = SpeechQueue()
         message = nil
         snapshot = .opened
         level = 0
@@ -69,7 +91,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     }
 
     func hangUp() {
-        guard alive || engine != nil || synth.isSpeaking else { return }
+        guard alive || engine != nil || duplex != nil || synth.isSpeaking else { return }
         alive = false
         ignoreSynthEnd = true
         generation += 1
@@ -86,6 +108,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         onSend = nil
         onHalt = nil
         halt?()
+        queue.cancel()
         stopSynth()
         stopRecognizer(deactivate: true)
         snapshot = .opened
@@ -97,7 +120,27 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         let clean = Farewell.visible(text)
         closeAfterSpeech = Farewell.shouldClose(user: pendingBye ?? "", reply: text, marked: marked)
         if !closeAfterSpeech { pendingBye = nil }
+        if snapshot.phase == .speaking {
+            // Ya venía leyendo: falta el final.
+            queue.close(clean)
+            pump()
+            return
+        }
         reduce(.replyReady(clean.isEmpty ? text : clean))
+    }
+
+    /// La respuesta todavía se está escribiendo. Apenas hay una frase completa, se dice.
+    func noteStreaming(_ visible: String) {
+        guard alive, snapshot.phase == .thinking || snapshot.phase == .speaking else { return }
+        let clean = Farewell.visible(visible)
+        if snapshot.phase == .thinking {
+            var fresh = SpeechQueue()
+            fresh.feed(clean)
+            guard let first = fresh.waiting.first else { return }
+            queue = fresh
+            reduce(.replyStarted(first))
+        } else { queue.feed(clean) }
+        pump()
     }
     func noteReplyEmpty() {
         guard alive else { return }
@@ -113,20 +156,23 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             switch effect {
             case .listen:
                 if closeAfterSpeech { break }
-                if snapshot.phase == .speaking, engine?.isRunning == true {
+                if snapshot.phase == .speaking, earOpen {
                     stopRecognizer(deactivate: false)
                 }
-                startRecognizer(alongsideSpeech: synth.isSpeaking || snapshot.phase == .speaking)
+                startRecognizer(alongsideSpeech: talking || snapshot.phase == .speaking)
             case .stopListening:
-                stopRecognizer(deactivate: !synth.isSpeaking && snapshot.phase != .speaking)
+                stopRecognizer(deactivate: !talking && snapshot.phase != .speaking)
             case .send(let text):
                 onSend?(text)
             case .haltReply:
                 ignoreSynthEnd = true
+                queue.cancel()
                 stopSynth()
                 onHalt?()
             case .read(let text):
-                DispatchQueue.main.async { [weak self] in self?.speak(text) }
+                queue = SpeechQueue()
+                queue.close(text)
+                DispatchQueue.main.async { [weak self] in self?.pump() }
             }
         }
     }
@@ -135,8 +181,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private func startRecognizer(alongsideSpeech: Bool, then: (() -> Void)? = nil) {
         guard alive else { then?(); return }
-        if engine?.isRunning == true {
-            if alongsideSpeech { forceSpeaker() }
+        if earOpen {
+            if alongsideSpeech, duplex == nil { forceSpeaker() }
             then?()
             return
         }
@@ -167,7 +213,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     }
 
     private func openEar(generation mine: Int, alongsideSpeech: Bool, voiceProcessing: Bool) {
-        guard alive, generation == mine, engine?.isRunning != true else { return }
+        guard alive, generation == mine, !earOpen else { return }
         var chosen: SFSpeechRecognizer?
         var sawSpanish = false
         for code in DictationLocales.candidates {
@@ -181,14 +227,15 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
                  : "Este iPhone no tiene el dictado en español, y VESPER no manda tu voz a ningún servidor.")
             return
         }
+        if snapshot.mode == .interrupt, wantsEcho, !echoBroken, openDuplex() {
+            listen(with: recognizer, generation: mine)
+            return
+        }
         let engine = AVAudioEngine()
         var tapped = false
         do {
             try configureSession(alongsideSpeech: alongsideSpeech)
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            request.requiresOnDeviceRecognition = true
-            request.addsPunctuation = true
+            let request = Self.localRequest()
             let input = engine.inputNode
             engine.prepare()
             guard let format = Self.inputFormat(input, voiceProcessing: voiceProcessing) else {
@@ -201,7 +248,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 request.append(buffer)
-                let power = Self.power(buffer)
+                let power = DuplexAudio.power(buffer)
                 DispatchQueue.main.async {
                     guard let self, self.generation == mine, self.snapshot.phase == .listening else { return }
                     self.level = power
@@ -218,15 +265,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             gotText = false
             forceSpeaker()
             releaseEar(speak: true)
-            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                let text = result?.bestTranscription.formattedString ?? ""
-                let final = result?.isFinal ?? false
-                let failed = error != nil
-                DispatchQueue.main.async {
-                    guard let self, self.alive, self.generation == mine else { return }
-                    self.take(text: text, final: final, failed: failed)
-                }
-            }
+            transcribe(request, with: recognizer, generation: mine)
         } catch {
             if tapped {
                 if engine.isRunning { engine.stop() }
@@ -238,6 +277,86 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
             fail("No se pudo empezar a escuchar. Probá de nuevo.")
         }
+    }
+
+    private static func localRequest() -> SFSpeechAudioBufferRecognitionRequest {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+        request.addsPunctuation = true
+        return request
+    }
+
+    private func transcribe(_ request: SFSpeechAudioBufferRecognitionRequest, with recognizer: SFSpeechRecognizer, generation mine: Int) {
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString ?? ""
+            let final = result?.isFinal ?? false
+            let failed = error != nil
+            DispatchQueue.main.async {
+                guard let self, self.alive, self.generation == mine else { return }
+                self.take(text: text, final: final, failed: failed)
+            }
+        }
+    }
+
+    // MARK: Con cancelación de eco
+
+    /// El motor compartido queda abierto toda la conversación en «Interrumpir»; el reconocimiento se renueva aparte.
+    private func openDuplex() -> Bool {
+        if duplex?.isRunning == true { return true }
+        duplex?.stop()
+        let fresh = DuplexAudio()
+        do {
+            try fresh.start { [weak self] buffer in
+                guard let self else { return }
+                self.request?.append(buffer)
+                let power = DuplexAudio.power(buffer)
+                DispatchQueue.main.async {
+                    guard self.alive, self.duplex === fresh, self.snapshot.phase == .listening else { return }
+                    self.level = power
+                    if self.holding, power > 0.18, Date().timeIntervalSince(self.holdStarted) >= 0.4 { self.cancelHold() }
+                }
+            }
+        } catch {
+            fresh.stop()
+            echoBroken = true
+            return false
+        }
+        fresh.onVoiceLevel = { [weak self] power in
+            DispatchQueue.main.async {
+                guard let self, self.snapshot.phase == .speaking else { return }
+                self.level = min(1, power * 1.4)
+            }
+        }
+        fresh.onLost = { [weak self] in self?.duplexLost(fresh) }
+        duplex = fresh
+        return true
+    }
+
+    private func listen(with recognizer: SFSpeechRecognizer, generation mine: Int) {
+        let request = Self.localRequest()
+        self.request = request
+        gotText = false
+        earStarting = false
+        let waiters = earWaiters
+        earWaiters.removeAll()
+        waiters.forEach { $0() }
+        transcribe(request, with: recognizer, generation: mine)
+    }
+
+    /// Se conectó un auricular o cambió la salida: se cierra y se sigue por el camino de siempre.
+    private func duplexLost(_ lost: DuplexAudio) {
+        guard alive, duplex === lost else { return }
+        let wasTalking = lost.isSpeaking
+        echoBroken = true
+        closeDuplex()
+        stopRecognizer(deactivate: false)
+        if wasTalking { pieceEnded() } else { startRecognizer(alongsideSpeech: snapshot.phase == .speaking) }
+    }
+
+    private func closeDuplex() {
+        duplex?.stop()
+        duplex = nil
     }
 
     /// Suelta a quien esperaba el micrófono para poder leer en voz alta.
@@ -392,7 +511,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private func restartEar() {
         stopRecognizer(deactivate: false)
-        startRecognizer(alongsideSpeech: synth.isSpeaking)
+        startRecognizer(alongsideSpeech: talking)
     }
 
     private func stopRecognizer(deactivate: Bool) {
@@ -408,58 +527,94 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             engine.inputNode.removeTap(onBus: 0)
         }
         engine = nil
+        if let duplex, deactivate || (snapshot.mode == .turns && !duplex.isSpeaking) { closeDuplex() }
         if snapshot.phase != .listening { level = 0 }
         if deactivate { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 
     // MARK: Voz
 
-    private func speak(_ text: String) {
-        guard let clean = SpeechText.prepare(text) else {
-            let closing = closeAfterSpeech
-            closeAfterSpeech = false
-            reduce(.readFinished)
-            if closing { armHold() }
+    /// Dice la próxima frase, si no hay otra sonando.
+    private func pump() {
+        guard alive, snapshot.phase == .speaking, utterance == nil, !preparing else { return }
+        guard let piece = queue.next() else {
+            if queue.isDone { finishedReading() }
             return
         }
-        let installed = SpeechReader.installedVoices()
-        guard let info = VoiceCatalog.resolve(selected: voiceID, in: installed),
-              let voice = AVSpeechSynthesisVoice(identifier: info.id) else {
+        guard let clean = SpeechText.prepare(piece) else {
+            queue.finishedSpeaking()
+            pump()
+            return
+        }
+        reduce(.replyGrew(queue.spoken))
+        if voice == nil, let info = VoiceCatalog.resolve(selected: voiceID, in: SpeechReader.installedVoices()) {
+            voice = AVSpeechSynthesisVoice(identifier: info.id)
+        }
+        guard let voice else {
             message = "No hay voces en español instaladas en este iPhone."
-            reduce(.readFinished)
+            queue.cancel()
+            finishedReading()
             return
         }
-        ignoreSynthEnd = true
-        stopSynth()
         ignoreSynthEnd = false
+        let next = AVSpeechUtterance(string: clean)
+        next.voice = voice
+        next.volume = 1
+        next.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, rate)))
         let interrupt = snapshot.mode == .interrupt && !closeAfterSpeech
-        let say = { [weak self] in
-            guard let self, self.alive else { return }
-            if self.engine?.isRunning != true {
-                do { try self.configureSession(alongsideSpeech: interrupt) } catch {
-                    self.message = "No se pudo leer la respuesta."
-                    self.reduce(.readFinished)
-                    return
-                }
+        guard interrupt, !earOpen else { say(next, interrupt: interrupt); return }
+        preparing = true
+        startRecognizer(alongsideSpeech: true) { [weak self] in
+            guard let self else { return }
+            self.preparing = false
+            guard self.alive, self.snapshot.phase == .speaking else { return }
+            self.say(next, interrupt: true)
+        }
+    }
+
+    private func say(_ next: AVSpeechUtterance, interrupt: Bool) {
+        utterance = next
+        if let duplex, duplex.isRunning, snapshot.mode == .interrupt {
+            duplex.say(next) { [weak self] _ in
+                guard let self, self.utterance === next else { return }
+                self.pieceEnded()
             }
-            self.forceSpeaker()
-            let utterance = AVSpeechUtterance(string: clean)
-            utterance.voice = voice
-            utterance.volume = 1
-            utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, self.rate)))
-            self.utterance = utterance
-            self.synth.speak(utterance)
-            self.forceSpeaker()
+            return
         }
-        if interrupt {
-            startRecognizer(alongsideSpeech: true, then: say)
-        } else {
-            say()
+        if duplex != nil { closeDuplex() }
+        if engine?.isRunning != true {
+            do { try configureSession(alongsideSpeech: interrupt) } catch {
+                message = "No se pudo leer la respuesta."
+                utterance = nil
+                queue.cancel()
+                finishedReading()
+                return
+            }
         }
+        forceSpeaker()
+        synth.speak(next)
+        forceSpeaker()
+    }
+
+    private func pieceEnded() {
+        utterance = nil
+        level = 0
+        queue.finishedSpeaking()
+        pump()
+    }
+
+    /// Dijo todo. Si se estaban despidiendo, espera un momento y corta.
+    private func finishedReading() {
+        let closing = closeAfterSpeech
+        closeAfterSpeech = false
+        level = 0
+        reduce(.readFinished)
+        if closing { armHold() }
     }
 
     private func stopSynth() {
         utterance = nil
+        duplex?.hush()
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
     }
 
@@ -478,20 +633,9 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private func fail(_ text: String) {
         message = text
+        preparing = false
         stopRecognizer(deactivate: true)
         releaseEar(speak: true)
-    }
-
-    private static func power(_ buffer: AVAudioPCMBuffer) -> Float {
-        guard let samples = buffer.floatChannelData?[0] else { return 0 }
-        let count = Int(buffer.frameLength)
-        guard count > 0 else { return 0 }
-        var sum: Float = 0
-        for index in 0..<count {
-            let sample = samples[index]
-            sum += sample * sample
-        }
-        return min(1, sqrt(sum / Float(count)) * 8)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
@@ -510,20 +654,14 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         let finished = ObjectIdentifier(utterance)
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.ignoreSynthEnd, let current = self.utterance, ObjectIdentifier(current) == finished else { return }
-            self.utterance = nil
-            self.level = 0
-            if !natural {
+            guard natural else {
+                self.utterance = nil
                 self.closeAfterSpeech = false
-                self.reduce(.readFinished)
+                self.queue.cancel()
+                self.finishedReading()
                 return
             }
-            if self.closeAfterSpeech {
-                self.closeAfterSpeech = false
-                self.reduce(.readFinished)
-                self.armHold()
-                return
-            }
-            self.reduce(.readFinished)
+            self.pieceEnded()
         }
     }
 }

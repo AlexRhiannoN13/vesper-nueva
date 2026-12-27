@@ -10,15 +10,18 @@ struct EngineSettings: Codable, Equatable {
     var customNote: String = ""
     /// Build 3: «Pensar antes de responder» (pensamiento real de Gemma 4). Apagado de fábrica.
     var thinking: Bool = false
+    /// 0.11: cómo se guarda la memoria de la charla. `nil` = decide la app según la memoria libre.
+    var precision: KVPrecision? = nil
 
     init(contextSize: Int = 4096, maxOutputTokens: Int = 1024, temperature: Double = 0.8, gpu: Bool = true,
-         customNote: String = "", thinking: Bool = false) {
+         customNote: String = "", thinking: Bool = false, precision: KVPrecision? = nil) {
         self.contextSize = contextSize
         self.maxOutputTokens = maxOutputTokens
         self.temperature = temperature
         self.gpu = gpu
         self.customNote = customNote
         self.thinking = thinking
+        self.precision = precision
     }
 
     /// Los ajustes guardados por versiones anteriores (sin los campos nuevos) se siguen leyendo.
@@ -31,9 +34,10 @@ struct EngineSettings: Codable, Equatable {
         gpu = try c.decodeIfPresent(Bool.self, forKey: .gpu) ?? d.gpu
         customNote = try c.decodeIfPresent(String.self, forKey: .customNote) ?? d.customNote
         thinking = try c.decodeIfPresent(Bool.self, forKey: .thinking) ?? d.thinking
+        precision = (try? c.decodeIfPresent(KVPrecision.self, forKey: .precision)) ?? nil
     }
 
-    static let contextChoices = [2048, 4096, 8192, 16384]
+    static let contextChoices = [2048, 4096, 8192, 16384, 32768]
     static let maxOutputRange = 128...4096
     static let temperatureRange = 0.0...1.5
     /// Sugeridos por Google para Gemma 4.
@@ -56,7 +60,7 @@ struct EngineSettings: Codable, Equatable {
     }
 
     /// Lo que cambia la carga del modelo (si cambia, hay que recargar).
-    var loadKey: String { "\(contextSize)|\(gpu)" }
+    var loadKey: String { "\(contextSize)|\(gpu)|\(precision?.rawValue ?? "auto")" }
 
     static let key = "vesper.nueva.engine.v1"
 
@@ -67,6 +71,51 @@ struct EngineSettings: Codable, Equatable {
 
     func save(_ defaults: UserDefaults) {
         if let data = try? JSONEncoder().encode(clamped()) { defaults.set(data, forKey: Self.key) }
+    }
+}
+
+/// 0.11: ayudas automáticas. Cada una se apaga por separado y ninguna ejecuta nada sin permiso.
+struct SmartPrefs: Codable, Equatable {
+    /// La memoria también busca en charlas anteriores, no solo en las fichas.
+    var recallChats = true
+    /// «¿Lo anoto en Mora?». Propone; guarda solo con un sí.
+    var proposeMemory = true
+    /// Si un pedido no salió por las reglas directas, el modelo puede proponer una herramienta.
+    var proposeTools = true
+    /// Resumir la parte vieja de una charla larga en vez de dejar de verla.
+    var compact = true
+    /// Abrir las páginas de una búsqueda para contestar con su texto.
+    var readPages = true
+    /// En «Interrumpir», cancelación de eco del sistema.
+    var echoCancel = true
+    /// Apple Intelligence del iPhone para clasificar y proponer, si está disponible.
+    var appleModel = true
+    /// Cargar el modelo y dejar lista la charla al entrar al chat.
+    var warmUp = false
+
+    static let key = "vesper.nueva.smart.v1"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func flag(_ key: CodingKeys, _ standard: Bool) -> Bool { ((try? c.decodeIfPresent(Bool.self, forKey: key)) ?? nil) ?? standard }
+        recallChats = flag(.recallChats, true)
+        proposeMemory = flag(.proposeMemory, true)
+        proposeTools = flag(.proposeTools, true)
+        compact = flag(.compact, true)
+        readPages = flag(.readPages, true)
+        echoCancel = flag(.echoCancel, true)
+        appleModel = flag(.appleModel, true)
+        warmUp = flag(.warmUp, false)
+    }
+
+    static func load(_ defaults: UserDefaults) -> SmartPrefs {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(SmartPrefs.self, from: $0) } ?? SmartPrefs()
+    }
+
+    func save(_ defaults: UserDefaults) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 }
 

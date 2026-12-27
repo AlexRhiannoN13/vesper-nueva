@@ -10,6 +10,13 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
     private let synth = AVSpeechSynthesizer()
     private var currentUtterance: AVSpeechUtterance?
+    /// Frases de una respuesta que todavía se está escribiendo.
+    private var queue = SpeechQueue()
+    private var streamID: String?
+    /// La persona la calló: no vuelve a arrancar sola con la misma respuesta.
+    private var hushedID: String?
+    private var streamVoice: AVSpeechSynthesisVoice?
+    private var streamRate = VoiceSettings.defaultRate
 
     override init() {
         super.init()
@@ -28,6 +35,62 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             }
             return VoiceInfo(id: v.identifier, name: v.name, language: v.language, quality: q)
         }
+    }
+
+    // MARK: Leer mientras se escribe
+
+    /// Va diciendo las frases completas de una respuesta que crece.
+    func stream(id: String, visible: String, voiceID: String?, rate: Double) {
+        guard hushedID != id, openStream(id, voiceID: voiceID, rate: rate) else { return }
+        queue.feed(visible)
+        pump()
+    }
+
+    /// La respuesta terminó: dice lo que falte. Si no había arrancado, la lee entera.
+    @discardableResult
+    func closeStream(id: String, visible: String, voiceID: String?, rate: Double) -> Bool {
+        guard hushedID != id, openStream(id, voiceID: voiceID, rate: rate) else { return false }
+        queue.close(visible)
+        pump()
+        return true
+    }
+
+    /// Se cortó: dice hasta donde se escribió, solo si ya venía leyendo.
+    func closeStream(id: String, visible: String) {
+        guard streamID == id else { return }
+        queue.close(visible)
+        pump()
+    }
+
+    private func openStream(_ id: String, voiceID: String?, rate: Double) -> Bool {
+        if streamID == id { return true }
+        stop()
+        guard let info = VoiceCatalog.resolve(selected: voiceID, in: Self.installedVoices()), let voice = AVSpeechSynthesisVoice(identifier: info.id) else {
+            lastError = "No hay voces en español instaladas en este iPhone."
+            return false
+        }
+        streamID = id
+        streamVoice = voice
+        streamRate = rate
+        queue = SpeechQueue()
+        return true
+    }
+
+    private func pump() {
+        guard let id = streamID, currentUtterance == nil else { return }
+        while let piece = queue.next() {
+            guard let text = SpeechText.prepare(piece) else { queue.finishedSpeaking(); continue }
+            if playingID != id { configureSession(); playingID = id }
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = streamVoice
+            utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, streamRate)))
+            currentUtterance = utterance
+            synth.speak(utterance)
+            return
+        }
+        guard queue.isDone else { return }
+        streamID = nil
+        if playingID != nil { playingID = nil; releaseSession() }
     }
 
     // MARK: Leer
@@ -77,6 +140,9 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     /// Corta ya. Se llama al salir del chat, al mandar otro mensaje, al pasar a segundo plano y antes de dictar.
     func stop() {
         let wasSpeaking = playingID != nil || synth.isSpeaking
+        if let streamID { hushedID = streamID }
+        streamID = nil
+        queue.cancel()
         currentUtterance = nil
         playingID = nil
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
@@ -106,6 +172,11 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         DispatchQueue.main.async { [weak self] in
             guard let self, let current = self.currentUtterance, ObjectIdentifier(current) == finished else { return }
             self.currentUtterance = nil
+            if self.streamID != nil {
+                self.queue.finishedSpeaking()
+                self.pump()
+                return
+            }
             self.playingID = nil
             self.releaseSession()
         }

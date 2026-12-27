@@ -1,11 +1,10 @@
 import PhotosUI
-import PDFKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Chat de texto con el modelo local. Build 4: el scroll no persigue si subís a leer, el «+» abre Pensar
-/// y se pueden elegir burbujas para copiar. Sin adjuntos, sin herramientas y sin memoria.
+/// Chat con el modelo local. El scroll no persigue si subís a leer, el «+» abre Pensar y los adjuntos,
+/// y se pueden elegir burbujas para copiar. Lo que la app propone hacer espera un toque o un «sí».
 struct ChatScreen: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var speech: SpeechReader
@@ -33,6 +32,9 @@ struct ChatScreen: View {
     @State private var showConversation = false
     @State private var openPhoto: String?
     @State private var openSources: Set<String> = []
+    @State private var openMemories: Set<String> = []
+    /// Archivo que se está leyendo, y la página si hay que reconocer texto.
+    @State private var readingFile: String?
     @AppStorage("vesper.summary.shape") private var summaryShape = SummaryShape.paragraphs.rawValue
     @AppStorage("vesper.summary.maxWords") private var summaryMaxWords = 0
 
@@ -127,14 +129,10 @@ struct ChatScreen: View {
                 showPlus = false
             }
         }
-        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.pdf, .plainText], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.pdf, .plainText, .image, .commaSeparatedText, UTType(filenameExtension: "md") ?? .plainText], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                var scanned: [String] = []
-                for url in urls { attachFile(url, scanned: &scanned) }
-                if !scanned.isEmpty {
-                    app.notice = scanned.map { "\($0) no tiene texto. Parece escaneado: no lo puedo leer." }.joined(separator: " ")
-                }
+                attach(urls)
             case .failure(let error): app.notice = "No se pudo abrir Archivos: \(error.localizedDescription)"
             }
         }
@@ -225,9 +223,10 @@ struct ChatScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Modelo: \(app.activeModel?.name ?? "ninguno"). Abrir Modelos")
-                Text("Local · sin internet")
+                Text("El chat es local")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(VK.muted)
+                    .accessibilityHint("Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís")
                 Spacer(minLength: 0)
                 VKBadge(state: app.busy && app.engineState == .ready ? .thinking : app.engineState.badge)
             }
@@ -268,7 +267,7 @@ struct ChatScreen: View {
                 Button { openModels() } label: { Label("Ir a Modelos", systemImage: "cpu") }
                     .buttonStyle(VKButtonStyle(primary: true))
             } else {
-                Text("Todo corre en este iPhone. La fecha y la hora se las da la app en cada mensaje. Un recuerdo entra solo si preguntás por esa ficha.")
+                Text("La charla, la memoria y la voz corren en este iPhone. Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís. Lo que tengas anotado o hayas charlado antes aparece si viene al caso, y se ve de dónde salió.")
                     .font(.subheadline).foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -348,6 +347,7 @@ struct ChatScreen: View {
                 VStack(alignment: .leading, spacing: VK.Space.s) {
                     if let photos = m.photos, !photos.isEmpty { photoStrip(photos) }
                     if !m.text.isEmpty { assistantBubble(m, text: m.text, streaming: false) }
+                    if let proposal = m.proposal, !choosing { proposalRow(m, proposal) }
                     if let cut = m.interruption { interruptionRow(m, cut) }
                 }
             }
@@ -430,6 +430,7 @@ struct ChatScreen: View {
                 if let sources = m.sources, !sources.isEmpty, !choosing {
                     sourceDrawer(m.id, sources)
                 }
+                if let recalled = m.recalled, !recalled.isEmpty, !choosing, !streaming { memoryDrawer(m.id, recalled) }
                 if !streaming && !choosing {
                     HStack(spacing: VK.Space.m) {
                         if let stats = m.stats {
@@ -487,7 +488,10 @@ struct ChatScreen: View {
             if openSources.contains(id) {
                 ForEach(sources) { source in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(source.title).font(.caption).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                        Text((source.number.map { "[\($0)] " } ?? "") + source.title).font(.caption).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                        if let read = source.read {
+                            Text(read ? "Leí la página" : "Solo vi el recorte del buscador").font(.caption2).foregroundStyle(VK.muted)
+                        }
                         if let warning = source.warning {
                             Text(warning).font(.caption2).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
                         }
@@ -502,9 +506,67 @@ struct ChatScreen: View {
         }
     }
 
+    /// De dónde salió lo que recordó: fichas y charlas anteriores que entraron en esta respuesta.
+    private func memoryDrawer(_ id: String, _ items: [RecalledItem]) -> some View {
+        let open = openMemories.contains(id)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { if open { openMemories.remove(id) } else { openMemories.insert(id) } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "books.vertical")
+                    Text(items.count == 1 ? "Consulté 1 recuerdo" : "Consulté \(items.count) recuerdos")
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(VK.muted)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? "Cerrar los recuerdos" : "Ver los recuerdos que consulté")
+            if open {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.caption.weight(.semibold)).foregroundStyle(VK.text)
+                        Text(item.text).font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Algo que la app propone. No pasa nada hasta que la persona dice que sí.
+    @ViewBuilder private func proposalRow(_ m: ChatMessage, _ proposal: ActionProposal) -> some View {
+        switch proposal.state {
+        case .pending:
+            VStack(alignment: .leading, spacing: VK.Space.s) {
+                // Si el mensaje ya es la pregunta, no se repite.
+                if !proposal.isQuestion(in: m) {
+                    Text(proposal.question).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: VK.Space.s) {
+                    Button(proposal.kind == .memory ? "Anotalo" : "Sí") { app.accept(m.id) }
+                        .buttonStyle(VKButtonStyle(primary: true))
+                    Button("No") { app.reject(m.id) }
+                        .buttonStyle(VKButtonStyle())
+                    if proposal.usesInternet {
+                        Label("Usa internet", systemImage: "globe").font(.caption2).foregroundStyle(VK.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .disabled(app.busy)
+            }
+            .padding(VK.Space.m)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(VK.venus.opacity(0.08)))
+        case .accepted:
+            if proposal.kind == .memory, !proposal.isQuestion(in: m) {
+                Label("Anotado en \(proposal.group ?? "Memoria")", systemImage: "checkmark").font(.caption2).foregroundStyle(VK.muted)
+            }
+        case .rejected: EmptyView()
+        }
+    }
+
     /// Estado real mientras no hay texto visible: cifras del motor, sin barras de progreso inventadas.
     private func liveLabel(_ now: Date) -> String {
         if app.engineState == .loading { return "Cargando el modelo…" }
+        if let note = app.liveNote { return note }
         if app.liveInThought {
             let secs = app.liveStarted.map { max(0, now.timeIntervalSince($0)) } ?? 0
             return "Pensando… \(app.liveThinkingTokens) tok · \(Int(secs)) s"
@@ -562,13 +624,20 @@ struct ChatScreen: View {
     private var canSend: Bool {
         let typed = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let attached = !pendingImages.isEmpty || !pendingFiles.isEmpty
-        return (typed || attached) && app.activeModel != nil
+        return (typed || attached) && app.activeModel != nil && app.chatReady && readingFile == nil
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: VK.Space.xs) {
             if !pendingFiles.isEmpty { formatBar }
             if !pendingImages.isEmpty || !pendingFiles.isEmpty { pendingChip }
+            if let readingFile {
+                HStack(spacing: VK.Space.s) {
+                    ProgressView()
+                    Text(readingFile).font(.caption).foregroundStyle(VK.muted).lineLimit(1)
+                }
+                .padding(.horizontal, VK.Space.s)
+            }
             HStack(alignment: .bottom, spacing: VK.Space.xs) {
             plusButton
             TextField(app.activeModel == nil ? "Primero importá un modelo" : "Escribile a VESPER…", text: $draft, axis: .vertical)
@@ -772,28 +841,28 @@ struct ChatScreen: View {
         return parts.joined(separator: " · ")
     }
 
-    private func attachFile(_ url: URL, scanned: inout [String]) {
-        let secured = url.startAccessingSecurityScopedResource()
-        defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        let name = url.lastPathComponent
-        let ext = url.pathExtension.lowercased()
-        guard ext == "pdf" || ext == "txt" else {
-            app.notice = "Solo se leen PDF y TXT."
-            return
+    /// Lee los archivos fuera de la pantalla, de a uno. Un PDF escaneado o una foto de un texto pasa por el lector del iPhone.
+    private func attach(_ urls: [URL]) {
+        guard readingFile == nil, !urls.isEmpty else { return }
+        readingFile = "Leyendo…"
+        Task {
+            var notes: [String] = []
+            for url in urls {
+                let name = url.lastPathComponent
+                readingFile = "Leyendo \(name)…"
+                do {
+                    let reading = try await Task.detached(priority: .userInitiated) {
+                        try await DocumentReader.read(url) { page, total in
+                            Task { @MainActor in readingFile = "Reconociendo el texto de \(name): página \(page) de \(total)" }
+                        }
+                    }.value
+                    pendingFiles.append(reading.file)
+                    if let note = reading.note { notes.append(note) }
+                } catch { notes.append((error as? VesperError)?.message ?? "No pude leer \(name).") }
+            }
+            readingFile = nil
+            if !notes.isEmpty { app.notice = notes.joined(separator: " ") }
         }
-        if ext == "pdf" {
-            let document = PDFDocument(url: url)
-            let body = document?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !body.isEmpty else { scanned.append(name); return }
-            pendingFiles.append(OutgoingFile(name: name, pages: document?.pageCount, body: body))
-            return
-        }
-        let body = (try? String(contentsOf: url, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !body.isEmpty else {
-            app.notice = "\(name) está vacío."
-            return
-        }
-        pendingFiles.append(OutgoingFile(name: name, pages: nil, body: body))
     }
 
     private var selectionBar: some View {
@@ -998,7 +1067,7 @@ struct ThreadsSheet: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(t.title).foregroundStyle(VK.text).lineLimit(1)
-                                Text("\(t.messages.count) mensajes · \(t.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                                Text("\(t.messageCount) mensajes · \(t.updatedAt.formatted(date: .abbreviated, time: .shortened))")
                                     .font(.caption).foregroundStyle(VK.muted)
                             }
                             Spacer()

@@ -35,6 +35,15 @@ struct ModelsScreen: View {
             }
 
             ForEach(app.registry.entries) { entry in modelCard(entry) }
+
+            VKCard(title: "Memoria por significado", symbol: "books.vertical", accent: VK.accent(Feature.memory.accentHex),
+                   caption: app.embedder.map { "\($0.name) · \(ByteFormat.short($0.bytes))" } ?? "Usa las frases en español que trae iOS. Opcional: importá un GGUF de embeddings multilingüe con el mismo botón de arriba y la memoria pasa a usarlo.") {
+                if app.embedder != nil {
+                    Button(role: .destructive) { app.removeEmbedder() } label: { Label("Volver al de iOS", systemImage: "arrow.uturn.backward") }
+                        .buttonStyle(VKButtonStyle())
+                        .disabled(app.importing != nil)
+                }
+            }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             switch result {

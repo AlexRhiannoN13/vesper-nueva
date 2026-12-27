@@ -27,5 +27,12 @@
   <key>NSAlarmKitUsageDescription</key><string>VESPER pone solo la alarma que le pedís. Suena aunque el iPhone esté en silencio. No lee otras alarmas ni las manda a ningún servidor.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>VESPER crea en el Calendario solo el evento que le pedís. No lee el resto ni lo manda a ningún servidor.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>VESPER guarda en Recordatorios solo lo que le pedís. No lee el resto ni lo manda a ningún servidor.</string>
+  <key>UTExportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>com.redskystudios.vespernueva.respaldo</string>
+    <key>UTTypeDescription</key><string>Respaldo de VESPER</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>vesperrespaldo</string></array></dict>
+  </dict></array>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

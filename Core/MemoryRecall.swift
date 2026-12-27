@@ -38,7 +38,7 @@ struct MemoryExchange: Equatable, Sendable {
     static func make(question: ChatMessage, answer: ChatMessage) -> MemoryExchange? {
         let asked = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let said = ReplySanitizer.parse(answer.text, streaming: false).visible
-        guard asked.count >= 3, !said.isEmpty, answer.interruption == nil, answer.proposal == nil else { return nil }
+        guard asked.count >= 3, !said.isEmpty, answer.interruption == nil, answer.proposal?.isQuestion(in: answer) != true else { return nil }
         // Una clave pegada en el chat no pasa a la memoria.
         guard !SecretGuard.isSecret(asked) else { return nil }
         return MemoryExchange(ref: answer.id, text: "Vos: \(clip(asked))\nVESPER: \(clip(said))", at: question.at)

@@ -11,6 +11,9 @@ struct SettingsScreen: View {
     @State private var device = DeviceInfo.line
     @FocusState private var noteFocused: Bool
     @State private var voicesOpen = false
+    @State private var memoryStatus: MemoryEngine.Status?
+    @State private var oldCopy: Int64 = 0
+    @State private var confirmOldCopy = false
     @State private var installed: [VoiceInfo] = []
     @State private var micPermit: AudioPermitState = .notAsked
     @State private var speechPermit: AudioPermitState = .notAsked
@@ -45,21 +48,11 @@ struct SettingsScreen: View {
             audioPermitCard
             agendaCard
 
-            VKCard(title: "Contexto: \(app.settings.contextSize) tokens", symbol: "text.alignleft",
-                   caption: "Cuánta charla ve el modelo. Más contexto usa más memoria. 8192 deja ver charlas más largas y da lugar para pensar; si el iPhone se queda sin memoria, volvé a 4096.") {
-                Picker("Contexto", selection: $app.settings.contextSize) {
-                    ForEach(EngineSettings.contextChoices, id: \.self) { Text("\($0)").tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .disabled(app.busy)
-                if app.settings.contextSize != 8192 {
-                    Button { app.settings.contextSize = 8192 } label: { Label("Usar 8192", systemImage: "arrow.up.right") }
-                        .buttonStyle(VKButtonStyle())
-                        .disabled(app.busy)
-                }
-            }
+            contextCard
 
             thinkingCard
+
+            smartCard
 
             VKCard(title: "Máximo de respuesta: \(app.settings.maxOutputTokens) tokens", symbol: "arrow.left.and.right.text.vertical",
                    caption: "Si una respuesta se corta, subilo. Nunca pasa de la mitad del contexto.") {
@@ -95,6 +88,9 @@ struct SettingsScreen: View {
                 }
             }
 
+            BackupCard().onAppear { oldCopy = app.store.oldCopyBytes() }
+            if oldCopy > 0 { oldCopyCard }
+
             VKCard(title: "Este iPhone", symbol: "iphone", accent: VK.send) {
                 Text(device).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
                 Button { device = DeviceInfo.line } label: { Label("Volver a medir", systemImage: "arrow.clockwise") }
@@ -102,7 +98,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Diagnóstico", symbol: "stethoscope", accent: VK.muted,
-                   caption: "Solo metadatos de esta sesión: tokens, tok/s, códigos de error y nombre del modelo. Nunca el texto de las charlas.") {
+                   caption: "Solo metadatos de esta sesión: tokens, tok/s, códigos de error y nombre del modelo. Nunca el texto de las charlas ni de los recuerdos.") {
                 GenerationMonitor()
                 if app.diag.events.isEmpty {
                     Text("Sin eventos en esta sesión.").font(.footnote).foregroundStyle(VK.muted)
@@ -114,9 +110,91 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva 0.10.17. En Qwen 3.5 y 3.8, con Pensar apagado responde directo.")
+                Text("VESPER Nueva \(AppModel.version). La charla, la memoria y la voz corren en el iPhone. Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    // MARK: Contexto y memoria del modelo
+
+    private var contextCard: some View {
+        VKCard(title: "Contexto: \(app.settings.contextSize) tokens", symbol: "text.alignleft",
+               caption: "Cuánta charla ve el modelo palabra por palabra. Antes de cargar, la app mira la memoria libre: si lo que pediste no entra, usa la versión compacta o un contexto menor y te avisa.") {
+            Picker("Contexto", selection: $app.settings.contextSize) {
+                ForEach(EngineSettings.contextChoices, id: \.self) { Text($0 >= 8192 ? "\($0 / 1024)k" : "\($0)").tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(app.busy)
+            if let info = app.loadedInfo {
+                Text("Cargado: \(info.contextSize) tokens, memoria de la charla \(info.precision == .compact ? "compacta" : "completa"), unos \(ByteFormat.short(info.estimatedKV)) (estimado).")
+                    .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                if let best = info.suggestedContext, best > app.settings.contextSize {
+                    Button { app.settings.contextSize = best } label: { Label("Usar \(best): entra en este iPhone", systemImage: "arrow.up.right") }
+                        .buttonStyle(VKButtonStyle())
+                        .disabled(app.busy)
+                }
+            } else {
+                Text("Cuando el modelo esté cargado, acá aparece cuánto más entra en este iPhone.")
+                    .font(.caption).foregroundStyle(VK.muted)
+            }
+            Picker("Memoria de la charla", selection: $app.settings.precision) {
+                Text("Automática").tag(KVPrecision?.none)
+                Text("Completa").tag(KVPrecision?.some(.full))
+                Text("Compacta").tag(KVPrecision?.some(.compact))
+            }
+            .pickerStyle(.segmented)
+            .disabled(app.busy)
+            Text("Compacta ocupa casi la mitad. Puede cambiar alguna palabra de la respuesta.")
+                .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Ayudas
+
+    private var smartCard: some View {
+        VKCard(title: "Ayudas de VESPER", symbol: "sparkles", accent: VK.venus,
+               caption: "Todas corren en el iPhone. Ninguna hace algo sin que se lo pidas o digas que sí.") {
+            helper("Buscar en charlas anteriores", "Además de las fichas. Abajo de la respuesta se ve qué consultó.", $app.smart.recallChats)
+            helper("Proponer recuerdos", "«¿Lo anoto en Mora?». Guarda solo si aceptás.", $app.smart.proposeMemory)
+            helper("Entender pedidos dichos de otra forma", "Si parece una alarma, una búsqueda o una imagen, te pregunta antes.", $app.smart.proposeTools)
+            helper("Resumir charlas largas", "Lo viejo pasa a un resumen en vez de perderse de vista. Los mensajes originales quedan.", $app.smart.compact)
+            helper("Leer las páginas de una búsqueda", "Abre hasta cuatro resultados y contesta con citas. Apagado, usa solo los recortes.", $app.smart.readPages)
+            helper("Cancelar el eco en «Interrumpir»", "Si la voz se escucha rara con algún parlante, apagalo.", $app.smart.echoCancel)
+            helper("Preparar al entrar al chat", "Carga el modelo apenas abrís el chat. La primera respuesta empieza antes y gasta más batería.", $app.smart.warmUp)
+            helper("Usar el modelo de Apple para clasificar", AuxiliaryModel.appleStatus().text, $app.smart.appleModel)
+            Divider()
+            if let memoryStatus {
+                Text("Memoria: \(memoryStatus.engine). \(memoryStatus.ready) de \(memoryStatus.total) recuerdos con vector.")
+                    .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task { memoryStatus = await app.recall.status() }
+    }
+
+    private func helper(_ title: String, _ detail: String, _ value: Binding<Bool>) -> some View {
+        Toggle(isOn: value) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(VK.text)
+                Text(detail).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(VK.venus)
+    }
+
+    // MARK: Copia de la 0.10.17
+
+    private var oldCopyCard: some View {
+        VKCard(title: "Copia de la versión anterior", symbol: "archivebox", accent: VK.muted,
+               caption: "Tus charlas y fichas ya están en el guardado nuevo. Los archivos de la 0.10.17 (\(ByteFormat.short(oldCopy))) quedaron por si querés volver a esa versión.") {
+            Button { confirmOldCopy = true } label: { Label("Borrar la copia", systemImage: "trash") }
+                .buttonStyle(VKButtonStyle())
+                .confirmationDialog("¿Borrar la copia de la 0.10.17?", isPresented: $confirmOldCopy, titleVisibility: .visible) {
+                    Button("Borrar la copia", role: .destructive) {
+                        if app.store.deleteOldCopy() { oldCopy = 0 } else { app.notice = "No la borré: el guardado nuevo no está disponible." }
+                    }
+                    Button("Cancelar", role: .cancel) {}
+                } message: { Text("Lo que ves en VESPER no cambia. Después no se puede volver a la 0.10.17 con las charlas.") }
         }
     }
 
@@ -206,11 +284,11 @@ struct SettingsScreen: View {
 
     private var voiceCard: some View {
         VKCard(title: "Voz", symbol: "speaker.wave.2.fill", accent: VK.venus,
-               caption: "Voces del iPhone: sin internet y sin costo. Por ahora solo lee las respuestas de VESPER en voz alta.") {
+               caption: "Voces del iPhone: sin internet y sin costo. La misma voz lee el chat y habla en la conversación.") {
             Toggle(isOn: $app.voice.autoRead) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Leer respuestas automáticamente").foregroundStyle(VK.text)
-                    Text("Apagado de fábrica. Lee cada respuesta al terminar, con el chat abierto.")
+                    Text("Apagado de fábrica. Empieza con la primera frase, mientras el resto se escribe.")
                         .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }

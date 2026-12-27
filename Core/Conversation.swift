@@ -43,6 +43,10 @@ enum ConversationInput: Equatable, Sendable {
     case voiceDuringReply(String)
     case replyReady(String)
     case replyEmpty
+    /// 0.11: ya hay una primera frase completa; empieza a leer mientras el resto se escribe.
+    case replyStarted(String)
+    /// Creció lo que ella va a decir (para mostrarlo y para reconocer su propia voz).
+    case replyGrew(String)
     case readFinished
     case setMode(ConversationMode)
     case farewell(String)
@@ -86,6 +90,19 @@ enum ConversationMachine {
             s.phase = .speaking
             if s.mode == .turns { return (s, [.stopListening, .read(visible)]) }
             return (s, [.listen, .read(visible)])
+
+        case .replyStarted(let text):
+            guard s.phase == .thinking else { return (s, []) }
+            let visible = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !visible.isEmpty else { return (s, []) }
+            s.spoken = visible
+            s.phase = .speaking
+            return (s, s.mode == .turns ? [.stopListening] : [.listen])
+
+        case .replyGrew(let text):
+            guard s.phase == .speaking else { return (s, []) }
+            s.spoken = text
+            return (s, [])
 
         case .replyEmpty:
             guard s.phase == .thinking else { return (s, []) }

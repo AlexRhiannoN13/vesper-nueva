@@ -24,12 +24,12 @@ enum Feature: String, CaseIterable, Codable {
 
     var subtitle: String {
         switch self {
-        case .chat: return "Charlá con VESPER, entera en tu iPhone y sin internet."
+        case .chat: return "Charlá con VESPER. El chat corre entero en tu iPhone."
         case .images: return "Creá con FLUX o con Image Playground. La configuración queda fija."
         case .agents: return "Especialistas que la app ejecuta. El modelo solo dice el resultado."
         case .models: return "Importá un GGUF desde Archivos y elegí cuál usar."
         case .settings: return "Contexto, largo de respuesta, temperatura y el iPhone."
-        case .memory: return "Fichas que vos guardás. Entran en la charla solo si preguntás por ellas."
+        case .memory: return "Lo que vos guardás. Aparece en la charla si viene al caso, y se ve de dónde salió."
         }
     }
 

@@ -435,6 +435,20 @@ final class ChatDatabase {
             let known = Set(try db.rows("SELECT id FROM threads").compactMap { $0[0].text })
             let used = Set(try db.rows("SELECT id FROM messages").compactMap { $0[0].text })
             var incoming = archive
+            // Una charla que ya está: se le suman al final los mensajes que no tiene. No se toca lo que hay.
+            for thread in archive.threads where known.contains(thread.id) {
+                let extra = thread.messages.filter { !used.contains($0.id) }
+                guard !extra.isEmpty else { continue }
+                var position = Int(try db.scalar("SELECT COALESCE(MAX(position),-1) FROM messages WHERE thread_id=?", [.text(thread.id)])?.int ?? -1)
+                var change = ArchiveChange()
+                for message in extra {
+                    position += 1
+                    change.messages.append(.init(threadID: thread.id, position: position, message: message))
+                }
+                try write(change)
+                try db.run("UPDATE threads SET updated_at=MAX(updated_at,?) WHERE id=?", [.real(thread.updatedAt.timeIntervalSinceReferenceDate), .text(thread.id)])
+                report.messages += extra.count
+            }
             incoming.threads.removeAll { known.contains($0.id) }
             for t in incoming.threads.indices {
                 for m in incoming.threads[t].messages.indices where used.contains(incoming.threads[t].messages[m].id) {
@@ -454,7 +468,7 @@ final class ChatDatabase {
             report.cards = merged.absorb(library)
             try writeMemory(merged)
             report.threads = incoming.threads.count
-            report.messages = incoming.threads.reduce(0) { $0 + $1.messages.count }
+            report.messages += incoming.threads.reduce(0) { $0 + $1.messages.count }
         }
         return report
     }

@@ -1,0 +1,110 @@
+import Foundation
+import SwiftUI
+
+/// Lo que se hace con la app quieta, después de cada respuesta. Todo se corta apenas se escribe algo.
+extension AppModel {
+    func stopIdle() {
+        idle?.cancel()
+        idle = nil
+    }
+
+    func startIdle(learnFrom: String? = nil, replyID: String? = nil) {
+        stopIdle()
+        let flag = CancelFlag()
+        idle = flag
+        Task {
+            // Un respiro: que la pantalla termine de dibujar la respuesta.
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !flag.isCancelled, !busy else { return }
+            if let thread = archive.active, thread.isLoaded { await recall.index(thread) }
+            let hot = ProcessInfo.processInfo.thermalState
+            if hot == .nominal || hot == .fair {
+                if let learnFrom, let replyID { await suggestMemory(from: learnFrom, replyID: replyID, flag: flag) }
+                if await compact(flag: flag, force: false) > 0 { saveChats() }
+                await settleChat(flag: flag)
+                if !flag.isCancelled, appActive { await recall.fillVectors(cancel: flag) }
+            }
+        }
+    }
+
+    // MARK: «¿Lo anoto en Mora?»
+
+    /// Propone una ficha a partir de lo que la persona contó. Queda como un botón debajo de la respuesta.
+    private func suggestMemory(from text: String, replyID: String, flag: CancelFlag) async {
+        guard smart.proposeMemory, memory.enabled, MemoryProposer.worthAsking(text), let thread = archive.active, !flag.isCancelled else { return }
+        let base = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: thread.promptHistory)
+        guard let (draft, _) = await AuxiliaryModel.draftMemory(text, allowApple: smart.appleModel, base: base, thinking: settings.thinking, cancel: flag),
+              !flag.isCancelled, !busy, let proposal = MemoryProposer.validate(draft, message: text, library: memory, now: Date()) else { return }
+        archive.update(replyID) { if $0.proposal == nil { $0.proposal = proposal } }
+        saveChats()
+    }
+
+    // MARK: Adelantar trabajo
+
+    /// Deja la charla procesada para que el próximo mensaje empiece a contestarse antes.
+    private func settleChat(flag: CancelFlag) async {
+        guard !flag.isCancelled, !busy, appActive, engineState == .ready, let thread = archive.active, thread.isLoaded, !thread.messages.isEmpty else { return }
+        let prompt = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: thread.promptHistory)
+        _ = await LlamaEngine.shared.settle(prompt, maxOutput: settings.maxOutputTokens, thinking: settings.thinking, cancel: flag)
+    }
+
+    /// Al entrar al chat, si la persona lo eligió: carga el modelo y procesa la charla.
+    func warmUpIfWanted() {
+        guard smart.warmUp, !busy, engineState != .ready, engineState != .loading, let entry = activeModel, chatReady else { return }
+        stopIdle()
+        let flag = CancelFlag()
+        idle = flag
+        Task {
+            do { _ = try await loadEngine(entry) } catch {
+                engineState = .off
+                loadedInfo = nil
+                return
+            }
+            await settleChat(flag: flag)
+        }
+    }
+
+    // MARK: Resumir lo viejo
+
+    /// Antes de responder: si la charla ya no entra, se resume ahora en vez de dejar de verla.
+    func compactIfFull(before replyID: String, flag: CancelFlag) async {
+        guard smart.compact else { return }
+        for _ in 0..<8 {
+            guard !flag.isCancelled, let thread = archive.active else { return }
+            let prompt = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: thread.promptHistory(before: replyID))
+            guard let size = await LlamaEngine.shared.measure(prompt, maxOutput: settings.maxOutputTokens, thinking: settings.thinking),
+                  size.fixed + size.each.reduce(0, +) > size.budget else { return }
+            liveNote = "Resumiendo lo anterior de la charla…"
+            defer { liveNote = nil }
+            guard await compact(flag: flag, force: true) > 0 else { return }
+        }
+    }
+
+    /// Pasa al resumen la parte más vieja que haga falta. Los mensajes originales no se tocan.
+    /// - Returns: cuántos mensajes pasaron.
+    @discardableResult
+    func compact(flag: CancelFlag, force: Bool) async -> Int {
+        guard smart.compact, force || !busy, appActive, engineState == .ready, !flag.isCancelled,
+              let thread = archive.active, thread.isLoaded else { return 0 }
+        let live = thread.messages.dropFirst(thread.summarizedCount).compactMap { m in ChatThread.prompt(m).map { (id: m.id, turn: $0) } }
+        guard live.count > CompactionPlan.minimumTurns else { return 0 }
+        let whole = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: live.map(\.turn))
+        guard let size = await LlamaEngine.shared.measure(whole, maxOutput: settings.maxOutputTokens, thinking: settings.thinking), size.each.count == live.count else { return 0 }
+        var end = CompactionPlan.cut(tokens: size.each, roles: live.map(\.turn.role), fixed: size.fixed, budget: size.budget)
+        guard end > 0 else { return 0 }
+        // Lo que se resume tiene que entrar entero en una lectura. Si es mucho, se hace por partes.
+        while end > 2, size.fixed + size.each[..<end].reduce(0, +) > size.budget * 8 / 10 {
+            end -= 1
+            while end > 2, live[end].turn.role != .user { end -= 1 }
+        }
+        let evicted = live[..<end].map(\.turn)
+        let base = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: evicted)
+        guard let raw = try? await LlamaEngine.shared.auxiliary(base: base, instructions: CompactionPrompt.request(maxWords: 170), input: "Escribí el resumen.",
+                                                                grammar: nil, maxTokens: 380, thinking: settings.thinking, cancel: flag),
+              let summary = SummaryBuilder.build(raw: raw, previous: thread.summary, evicted: evicted, throughID: live[end - 1].id),
+              let index = archive.threads.firstIndex(where: { $0.id == thread.id }) else { return 0 }
+        archive.threads[index].summary = summary
+        diag.record(DiagEvent(kind: .reply, code: "resumen", model: loadedInfo?.name, promptTokens: evicted.count))
+        return end
+    }
+}

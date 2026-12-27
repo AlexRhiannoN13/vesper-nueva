@@ -100,7 +100,10 @@ enum PassageRanker {
 
     /// Los tramos que mejor contestan, con al menos uno de cada página leída si sirve de algo.
     static func pick(query: String, pages: [(source: Int, page: PageText.Page)], maxCharacters: Int) -> [WebPassage] {
-        let words = MemoryRecall.contentWords(query)
+        // «¿A qué hora…?»: «hora» o «día» aparecen en cualquier página y no dicen de qué se habla.
+        let all = MemoryRecall.contentWords(query)
+        let topical = all.filter { !["hora", "dia", "fecha", "hoy", "manana", "ahora"].contains($0) }
+        let words = topical.isEmpty ? all : topical
         var pool: [(passage: WebPassage, score: Double, order: Int)] = []
         var order = 0
         // Una palabra que está en todos los tramos no distingue nada (idf simple).

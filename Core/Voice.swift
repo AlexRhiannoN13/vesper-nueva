@@ -122,6 +122,8 @@ enum DictationLocales {
 enum SpeechText {
     static func prepare(_ visible: String) -> String? {
         var s = ReplySanitizer.parse(visible, streaming: false).visible
+        // Las citas [1] se ven, no se dicen.
+        s = Citations.removed(s)
         // Enlaces [texto](url) → texto
         s = s.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         // Bloques y símbolos de formato

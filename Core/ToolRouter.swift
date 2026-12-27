@@ -18,6 +18,10 @@ struct ActionProposal: Codable, Equatable, Sendable {
 
     /// Sale del iPhone si se acepta (depende también del motor de imágenes elegido).
     var usesInternet: Bool { kind == .search }
+
+    /// El mensaje es la pregunta misma (herramientas) y no una respuesta con una propuesta colgada (memoria).
+    /// Solo en ese caso un «sí» escrito o dicho la contesta.
+    func isQuestion(in message: ChatMessage) -> Bool { message.text == question }
 }
 
 /// Lo que devuelve el modelo auxiliar: un JSON con forma fija. Es una sugerencia, no una orden.

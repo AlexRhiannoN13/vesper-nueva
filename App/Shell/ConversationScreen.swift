@@ -33,6 +33,7 @@ struct ConversationScreen: View {
             session.hangUp()
             dismiss()
         }
+        .onChange(of: app.streamingText) { _, text in follow(text) }
         .onChange(of: app.busy) { _, busy in
             guard !busy else { return }
             if let waiting = queued {
@@ -40,7 +41,7 @@ struct ConversationScreen: View {
                 app.send(waiting) {}
                 return
             }
-            guard session.snapshot.phase == .thinking else { return }
+            guard session.snapshot.phase == .thinking || session.snapshot.phase == .speaking else { return }
             if let reply = spokenReply {
                 let marked = app.farewellMarked
                 app.farewellMarked = false
@@ -49,6 +50,12 @@ struct ConversationScreen: View {
                 session.noteReplyEmpty()
             }
         }
+    }
+
+    /// Lo que ya se puede leer mientras el modelo escribe. Una búsqueda espera el final: hay que validar sus citas.
+    private func follow(_ text: String) {
+        guard app.busy, app.pendingSearch == nil, queued == nil else { return }
+        session.noteStreaming(text)
     }
 
     private var spokenReply: String? {
@@ -87,7 +94,7 @@ struct ConversationScreen: View {
             session.hangUp()
             dismiss()
         }
-        session.begin(voiceID: app.voice.readVoiceID, rate: app.voice.rate)
+        session.begin(voiceID: app.voice.readVoiceID, rate: app.voice.rate, echoCancel: app.smart.echoCancel)
     }
 
     private var header: some View {

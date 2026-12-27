@@ -155,6 +155,8 @@ final class DatabaseTests: XCTestCase {
         extra.append(ChatMessage(id: "u1", role: .user, text: "otra charla con un id repetido"))
         incoming.threads += extra.threads
         let report = try db.merge(archive: incoming, library: other)
+        XCTAssertEqual(try db.loadMessages(thread: original.threads[0].id).last?.text, "no debería pisar", "se suma al final")
+        XCTAssertEqual(try db.loadMessages(thread: original.threads[0].id).count, 3)
         XCTAssertEqual(report.threads, 1)
         XCTAssertEqual(report.cards, 1)
         XCTAssertEqual(try db.loadEverything().threads.count, 3)

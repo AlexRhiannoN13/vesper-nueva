@@ -21,7 +21,7 @@ struct GGUFInfo: Equatable {
     var isProjector: Bool { architecture == "clip" || generalType == "mmproj" }
     /// Arquitecturas de sólo codificador (embeddings): no sirven para chatear.
     static let encoderArchitectures: Set<String> = ["bert", "nomic-bert", "nomic-bert-moe", "jina-bert-v2", "jina-bert-v3",
-                                                    "modern-bert", "neo-bert", "eurobert", "roberta", "xlm-roberta"]
+                                                    "modern-bert", "neo-bert", "eurobert", "roberta", "xlm-roberta", "gemma-embedding"]
     var isEncoder: Bool { architecture.map { Self.encoderArchitectures.contains($0) } ?? false }
     var kind: String { isAdapter ? "lora" : (isProjector ? "mmproj" : (isEncoder ? "embed" : "base")) }
 }

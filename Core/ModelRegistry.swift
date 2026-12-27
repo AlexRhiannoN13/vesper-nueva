@@ -159,3 +159,18 @@ enum DiskSpace {
         return nil
     }
 }
+
+/// El GGUF que la memoria usa para buscar por significado. Uno solo, aparte de los modelos para charlar.
+struct EmbedderEntry: Codable, Equatable, Sendable {
+    var name: String
+    var fileName: String
+    var bytes: Int64
+
+    static let key = "vesper.nueva.embedder.v1"
+    static func load(_ defaults: UserDefaults) -> EmbedderEntry? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(EmbedderEntry.self, from: $0) }
+    }
+    static func save(_ entry: EmbedderEntry?, _ defaults: UserDefaults) {
+        if let entry, let data = try? JSONEncoder().encode(entry) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+}

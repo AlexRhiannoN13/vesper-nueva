@@ -151,4 +151,20 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(Farewell.closes(voiceHeard: false))
         XCTAssertEqual(Farewell.pause, 3)
     }
+
+    func testReadingStartsBeforeTheReplyEnds() {
+        var s = ConversationSnapshot.opened
+        (s, _) = ConversationMachine.step(s, .utteranceEnded("hola"))
+        let (started, effects) = ConversationMachine.step(s, .replyStarted("Hola, qué tal."))
+        XCTAssertEqual(started.phase, .speaking)
+        XCTAssertEqual(effects, [.stopListening])
+        let (grown, none) = ConversationMachine.step(started, .replyGrew("Hola, qué tal. Contame."))
+        XCTAssertEqual(grown.spoken, "Hola, qué tal. Contame.")
+        XCTAssertTrue(none.isEmpty)
+        // Si en el medio la cortaron, lo que sigue llegando no vuelve a hablar.
+        var barge = started
+        barge.mode = .interrupt
+        let (cut, _) = ConversationMachine.step(barge, .voiceDuringReply("pará un poco"))
+        XCTAssertEqual(ConversationMachine.step(cut, .replyGrew("más texto")).0, cut)
+    }
 }
