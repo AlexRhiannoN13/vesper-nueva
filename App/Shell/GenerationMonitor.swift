@@ -37,7 +37,7 @@ struct GenerationMonitor: View {
             }
             .buttonStyle(VKButtonStyle())
             .fileExporter(isPresented: $exporting, document: file, contentType: .json,
-                          defaultFilename: "VESPER-0.10.17") { result in
+                          defaultFilename: "VESPER-0.11.0") { result in
                 if case .failure = result { failed = true }
                 file = nil
             }

@@ -180,7 +180,7 @@ enum SearchRunner {
 
     private static func get(_ url: URL, headers: [String: String]) async -> (Data, Int)? {
         var req = URLRequest(url: url, timeoutInterval: 20)
-        req.setValue("VESPER-Nueva/0.10.12 (iOS; uso personal)", forHTTPHeaderField: "User-Agent")
+        req.setValue("VESPER-Nueva/0.11.0 (iOS; uso personal)", forHTTPHeaderField: "User-Agent")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         for (key, value) in headers { req.setValue(value, forHTTPHeaderField: key) }
         do {

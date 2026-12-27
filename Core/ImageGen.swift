@@ -77,18 +77,6 @@ enum ImageGen {
 }
 
 /// No manda a Cloudflare un texto que parece una clave.
-enum SecretGuard {
-    static func isSecret(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.lowercased().contains("bearer ") || t.lowercased().contains("api token") || t.lowercased().contains("account id") { return true }
-        return false
-    }
-
-    static func fold(_ text: String) -> String {
-        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
-    }
-}
-
 struct GalleryItem: Codable, Equatable, Identifiable {
     var id = UUID().uuidString
     var file: String

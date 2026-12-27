@@ -1,0 +1,188 @@
+import Foundation
+
+/// Algo que la app propone y que la persona confirma con un toque o diciendo que sí.
+/// El modelo puede sugerirlo; nunca lo ejecuta. Se guarda en el mensaje, sin fechas ambiguas.
+struct ActionProposal: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable { case search, image, alarm, reminder, event, shift, memory }
+    enum State: String, Codable, Sendable { case pending, accepted, rejected }
+    var kind: Kind
+    var state: State = .pending
+    /// Lo que se va a ejecutar: consulta, descripción de la imagen, pedido de agenda ya validado o dato a anotar.
+    var payload: String
+    /// Grupo de memoria, si corresponde.
+    var group: String? = nil
+    /// La pregunta que se muestra. La arma la app con datos ya validados.
+    var question: String
+    /// Segundos desde 1970 de cuando se pidió: «en 10 minutos» se cuenta desde ahí.
+    var askedAt: Double
+
+    /// Sale del iPhone si se acepta (depende también del motor de imágenes elegido).
+    var usesInternet: Bool { kind == .search }
+}
+
+/// Lo que devuelve el modelo auxiliar: un JSON con forma fija. Es una sugerencia, no una orden.
+struct ToolDecision: Codable, Equatable, Sendable {
+    enum Action: String, Codable, CaseIterable, Sendable {
+        case none = "ninguna", search = "buscar", image = "imagen", alarm = "alarma"
+        case reminder = "recordatorio", event = "evento", shift = "mover", memory = "memorizar"
+    }
+    var action: Action
+    var what: String
+    var when: String
+    var sure: Bool
+
+    private enum CodingKeys: String, CodingKey { case action = "accion", what = "que", when = "cuando", sure = "seguro" }
+
+    /// Acepta el JSON aunque venga con texto alrededor; si no cierra, `nil`.
+    static func parse(_ raw: String) -> ToolDecision? {
+        guard let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close else { return nil }
+        return try? JSONDecoder().decode(ToolDecision.self, from: Data(raw[open...close].utf8))
+    }
+}
+
+enum ToolRouter {
+    /// Fuerza la forma del JSON en llama.cpp: el modelo no puede escribir otra cosa.
+    static let grammar = #"""
+    root ::= "{\"accion\":" accion ",\"que\":" texto ",\"cuando\":" texto ",\"seguro\":" logico "}"
+    accion ::= "\"ninguna\"" | "\"buscar\"" | "\"imagen\"" | "\"alarma\"" | "\"recordatorio\"" | "\"evento\"" | "\"mover\"" | "\"memorizar\""
+    texto ::= "\"" letra{0,240} "\""
+    letra ::= [^"\\\x00-\x1F]
+    logico ::= "true" | "false"
+    """#
+
+    static let instructions = """
+    Clasificás un mensaje para la app VESPER. No lo contestás. Devolvés solo un JSON con accion, que, cuando y seguro.
+    accion:
+    - buscar: pide datos actuales o que haya que mirar en internet (precios, noticias, clima, resultados, horarios de lugares).
+    - imagen: pide crear un dibujo, una foto o una ilustración nueva.
+    - alarma: pide que lo despierten o que suene a una hora.
+    - recordatorio: pide que le recuerden hacer algo.
+    - evento: pide anotar algo en el calendario con día u hora.
+    - mover: pide cambiar de hora algo que ya está en el calendario.
+    - memorizar: pide que VESPER recuerde un dato para siempre.
+    - ninguna: cualquier otra cosa. Contar algo, opinar, preguntar o charlar es ninguna.
+    que: copiá del mensaje el asunto, sin inventar. cuando: copiá del mensaje el día y la hora, o dejalo vacío.
+    seguro: true solo si el pedido es claro. Si dudás, accion ninguna y seguro false.
+    """
+
+    /// Pocos ejemplos, para modelos chicos.
+    static let examples: [(String, String)] = [
+        ("no me dejes olvidar de llamar al plomero mañana a las 10", #"{"accion":"recordatorio","que":"llamar al plomero","cuando":"mañana a las 10","seguro":true}"#),
+        ("ayer fui al dentista y me dolió", #"{"accion":"ninguna","que":"","cuando":"","seguro":true}"#),
+        ("¿a cuánto está el dólar hoy?", #"{"accion":"buscar","que":"a cuánto está el dólar hoy","cuando":"","seguro":true}"#)
+    ]
+
+    static func prompt(for text: String) -> String {
+        examples.map { "Mensaje: \($0.0)\nJSON: \($0.1)" }.joined(separator: "\n") + "\nMensaje: \(text.replacingOccurrences(of: "\n", with: " "))\nJSON: "
+    }
+
+    // MARK: Cuándo vale la pena preguntarle al modelo
+
+    private static let cues: [String] = [
+        "avisame", "avisarme", "avises", "acord", "recorda", "recuerd", "olvid", "alarma", "despert", "despiert", "agend", "calendario", "turno",
+        "reunion", "cita", "busc", "averigu", "googl", "internet", "noticia", "clima", "pronostico", "llueve", "lluvia", "cotiza", "dolar", "precio",
+        "cuanto sale", "cuanto esta", "quien gano", "resultado", "a que hora abre", "a que hora cierra", "a que hora juega", "cuando juega",
+        "imagen", "dibuj", "ilustra", "foto", "logo", "memoriz", "anota", "tene en cuenta", "guarda", "programa", "mueve", "movel", "movem", "reprogram"
+    ]
+
+    /// Barato y sin modelo: la mayoría de los mensajes no pasa de acá y no pierde tiempo.
+    static func worthAsking(_ text: String) -> Bool {
+        let folded = SecretGuard.fold(text)
+        let words = RequestShape.words(text)
+        guard (2...60).contains(words.count) else { return false }
+        return cues.contains { cue in
+            cue.contains(" ") ? folded.contains(cue) : words.contains { $0.hasPrefix(cue) }
+        }
+    }
+
+    // MARK: Validación
+
+    /// Convierte la sugerencia en una propuesta ejecutable, o en nada. Todo lo que muestre tiene que estar en el mensaje.
+    static func validate(_ decision: ToolDecision, message: String, now: Date, timeZone: TimeZone) -> ActionProposal? {
+        guard decision.sure, decision.action != .none, !SecretGuard.isSecret(message) else { return nil }
+        let what = clean(decision.what), when = clean(decision.when)
+        guard grounded(what, in: message, share: 0.75), grounded(when, in: message, share: 1) else { return nil }
+        let asked = now.timeIntervalSince1970
+        switch decision.action {
+        case .none: return nil
+        case .search:
+            guard RequestShape.words(what).count >= 1, what.count >= 3 else { return nil }
+            return ActionProposal(kind: .search, payload: what, question: "¿Busco en internet «\(short(what))»?", askedAt: asked)
+        case .image:
+            guard what.count >= 3 else { return nil }
+            return ActionProposal(kind: .image, payload: what, question: "¿Creo una imagen de «\(short(what))»?", askedAt: asked)
+        case .memory:
+            guard what.count >= 5 else { return nil }
+            let group = MemoryTitle.guess(what)
+            return ActionProposal(kind: .memory, payload: what, group: group, question: "¿Lo anoto en \(group)? «\(short(what))»", askedAt: asked)
+        case .alarm, .reminder, .event, .shift:
+            return agenda(decision.action, what: what, when: when, now: now, timeZone: timeZone)
+        }
+    }
+
+    /// La hora no la decide el modelo: el pedido se vuelve a leer con el mismo lector de siempre.
+    private static func agenda(_ action: ToolDecision.Action, what: String, when: String, now: Date, timeZone: TimeZone) -> ActionProposal? {
+        let kind: ActionProposal.Kind
+        let request: String
+        let name = what.replacingOccurrences(of: "\"", with: "")
+        switch action {
+        case .alarm:
+            kind = .alarm
+            request = "poneme una alarma \(when)" + (name.isEmpty ? "" : " con el nombre \"\(name)\"")
+        case .reminder:
+            guard !name.isEmpty else { return nil }
+            kind = .reminder
+            request = "recordame \"\(name)\" \(when)"
+        case .event:
+            guard !name.isEmpty else { return nil }
+            kind = .event
+            request = "agendame \"\(name)\" \(when)"
+        case .shift:
+            guard !name.isEmpty else { return nil }
+            kind = .shift
+            request = "cambia el horario de \"\(name)\" para \(when)"
+        default: return nil
+        }
+        guard case .ready(let draft) = Agenda.parse(request, now: now, timeZone: timeZone) else { return nil }
+        if let date = draft.when, date <= now { return nil }
+        let moment = draft.when.map { Agenda.whenLine($0, timeZone: timeZone) }
+        let question: String
+        switch kind {
+        case .alarm: question = "¿Pongo una alarma para el \(moment ?? "")?"
+        case .reminder: question = "¿Te guardo el recordatorio «\(short(draft.title))»" + (moment.map { " para el \($0)" } ?? "") + "?"
+        case .shift: question = "¿Muevo «\(short(draft.title))» al \(moment ?? "")?"
+        default: question = "¿Agendo «\(short(draft.title))» para el \(moment ?? "")?"
+        }
+        return ActionProposal(kind: kind, payload: request, question: question, askedAt: now.timeIntervalSince1970)
+    }
+
+    private static func clean(_ text: String) -> String {
+        text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;:¿?¡!«»\"")))
+    }
+
+    private static func short(_ text: String) -> String { text.count > 90 ? String(text.prefix(89)) + "…" : text }
+
+    /// Qué parte de las palabras de `piece` está en el mensaje. Si el modelo agregó algo suyo, no pasa.
+    static func grounded(_ piece: String, in message: String, share: Double) -> Bool {
+        let needed = RequestShape.words(piece)
+        guard !needed.isEmpty else { return true }
+        let said = Set(RequestShape.words(message))
+        let hits = needed.filter { word in said.contains(word) || (word.count >= 5 && said.contains { $0.count >= 5 && $0.prefix(5) == word.prefix(5) }) }.count
+        return Double(hits) >= Double(needed.count) * share - 0.0001
+    }
+
+    // MARK: La respuesta a una propuesta
+
+    enum Answer: Equatable { case yes, no, other }
+
+    /// «sí», «dale», «no, dejá»: contesta la propuesta pendiente, también por voz. Una frase con otra cosa es otra cosa.
+    static func answer(_ text: String) -> Answer {
+        let words = RequestShape.words(text).filter { !["vesper", "por", "favor", "che", "gracias"].contains($0) }
+        guard (1...4).contains(words.count) else { return .other }
+        let yes: Set<String> = ["si", "dale", "ok", "okey", "obvio", "claro", "bueno", "hacelo", "ponela", "ponelo", "anotalo", "buscalo", "guardalo", "agendalo", "confirmo", "perfecto", "sip"]
+        let no: Set<String> = ["no", "deja", "dejalo", "nada", "cancela", "cancelalo", "nop", "tampoco", "mejor"]
+        if words.allSatisfy(yes.contains) { return .yes }
+        if words[0] == "no" || words[0] == "deja" || words[0] == "cancela", words.allSatisfy({ no.contains($0) || yes.contains($0) || $0 == "hace" || $0 == "falta" }) { return .no }
+        return .other
+    }
+}

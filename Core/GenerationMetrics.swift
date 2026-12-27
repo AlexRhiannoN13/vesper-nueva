@@ -2,9 +2,9 @@ import Foundation
 
 /// Independiente de ChatArchive. Sin texto libre, nombres de archivos, fechas ni IDs del chat.
 struct GenerationMetrics: Encodable, Sendable {
-    enum End: String, Encodable, Sendable { case stop, length, context, cancelled, background, failed }
+    enum End: String, Encodable, Sendable { case stop, length, context, cancelled, background, repeticion, failed }
     let id = UUID()
-    let schema = 1
+    let schema = 2
     let configuredContext: Int
     let effectiveContext: Int
     let memory: Bool
@@ -32,6 +32,11 @@ struct GenerationMetrics: Encodable, Sendable {
     var thermalMaxObserved: Int?
     var thermalEnd: Int?
     var duringSamples = 0
+    /// 0.11: cómo quedó armada la caché en esta carga.
+    var kvPrecision: String?
+    /// 0.11: el turno anterior quedó procesado de antemano, con la app quieta.
+    var settledBefore: Bool?
+    var checkpointRestored: Bool?
 
     mutating func prefilled(tokens: Int, reused: Int, milliseconds: Double) {
         promptTokens = tokens

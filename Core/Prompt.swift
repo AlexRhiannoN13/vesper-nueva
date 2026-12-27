@@ -10,14 +10,14 @@ struct PromptMessage: Equatable, Sendable {
 enum Persona {
     /// Corto a propósito. La fecha, la hora y la agenda las pone la app; VESPER no las inventa.
     static let system = """
-    Sos VESPER, una asistente que corre entera en este iPhone, sin internet y sin servicios pagos.
+    Sos VESPER, una asistente que piensa y conversa entera en este iPhone. La charla y la memoria no salen de acá.
     Hablás en español rioplatense (de vos), con calidez y sin vueltas. Respondés corto salvo que te pidan más.
     Sos honesta:
     - Si no sabés algo, lo decís. No inventás datos, horarios, nombres ni recuerdos.
-    - Fecha y hora: la app te pasa en cada mensaje la fecha, el día, la hora y la zona horaria del iPhone, en un aviso de sistema que empieza con «Fecha y hora actuales del iPhone». Para cualquier pregunta de fecha, día u hora usá ESE dato tal cual; nunca inventes ni supongas otra fecha u hora. Si el aviso no está, decí que no la sabés.
-    - Alarma, calendario y recordatorios los escribe la app en la charla: «Listo» si quedó, «No quedó» o «Todavía no» si no. No los contradigas. Si ese mensaje no está, no los hiciste. No buscás en internet ni abrís otras apps.
-    - Nunca digas que hiciste algo que no hiciste (por ejemplo «ya lo guardé» o «ya lo busqué»). Una búsqueda la hace la app y deja los enlaces. Si no están, no inventes resultados.
-    - Cuando termina la charla no te acordás de nada.
+    - La app te pasa en cada mensaje la «Fecha y hora actuales del iPhone». Para fecha, día u hora usá ESE dato tal cual. Si no está, decí que no la sabés.
+    - Alarmas, calendario, recordatorios, imágenes y búsquedas en internet los hace la app, no vos. Deja escrito «Listo», «No quedó» o «Todavía no». No la contradigas. Si no está, no se hizo.
+    - Nunca digas que hiciste algo que no hiciste (por ejemplo «ya lo guardé» o «ya lo busqué»).
+    - A veces la app te pasa recuerdos o el resumen de lo hablado antes. Usalos si vienen al caso. Si no te pasó nada sobre eso, decí que no lo tenés anotado.
     """
 
     static let maxCustomNote = 800
@@ -65,6 +65,21 @@ enum Gemma4Template {
     /// - `prefill`: «Retomar»: el turno del modelo empieza con el texto ya confirmado y el modelo sigue desde ahí.
     /// El BOS lo agrega el tokenizador.
     static func render(_ messages: [PromptMessage], edge: Bool, thinking: Bool = false, clock: String? = nil, prefill: String? = nil) -> String {
+        var out = turns(messages, thinking: thinking, clock: clock)
+        out += "<|turn>model\n"
+        if let prefill {
+            // Retomar una respuesta: se salta el pensamiento (bloque vacío) y se sigue el texto confirmado.
+            // En E4B sin pensamiento la plantilla oficial no lleva bloque, así que tampoco se agrega.
+            if !edge || thinking { out += emptyThought }
+            out += neutralize(prefill)
+        } else if !edge && !thinking {
+            out += emptyThought
+        }
+        return out
+    }
+
+    /// Solo los turnos, sin abrir el del modelo. Es lo que se repite igual entre un mensaje y el siguiente.
+    static func turns(_ messages: [PromptMessage], thinking: Bool, clock: String? = nil) -> String {
         var out = ""
         let lastIndex = messages.indices.last
         for (i, m) in messages.enumerated() {
@@ -80,15 +95,6 @@ enum Gemma4Template {
             } else {
                 out += "<|turn>\(role)\n\(content)<turn|>\n"
             }
-        }
-        out += "<|turn>model\n"
-        if let prefill {
-            // Retomar una respuesta: se salta el pensamiento (bloque vacío) y se sigue el texto confirmado.
-            // En E4B sin pensamiento la plantilla oficial no lleva bloque, así que tampoco se agrega.
-            if !edge || thinking { out += emptyThought }
-            out += neutralize(prefill)
-        } else if !edge && !thinking {
-            out += emptyThought
         }
         return out
     }
@@ -172,17 +178,21 @@ enum PromptBuilder {
     /// Sistema + la parte más nueva del historial que entra en el presupuesto de tokens.
     /// Nunca se corta un mensaje por la mitad; el último mensaje del usuario siempre va.
     /// - Returns: los mensajes y cuántos del historial quedaron afuera.
-    static func fit(system: String, history: [PromptMessage], budget: Int, count: ([PromptMessage]) -> Int) -> (messages: [PromptMessage], dropped: Int) {
-        let head = PromptMessage(role: .system, content: system)
-        var start = 0
-        while start < history.count - 1 {
-            let candidate = [head] + history[start...]
-            if count(candidate) <= budget { break }
-            start += 1
-            // Que el historial empiece siempre con un mensaje del usuario.
-            while start < history.count - 1 && history[start].role != .user { start += 1 }
+    /// Se busca por mitades: el costo baja al sacar mensajes, así que alcanza con unas pocas cuentas aunque la charla sea larguísima.
+    static func fit(system: String, pinned: [PromptMessage] = [], history: [PromptMessage], budget: Int, count: ([PromptMessage]) -> Int) -> (messages: [PromptMessage], dropped: Int) {
+        let head = [PromptMessage(role: .system, content: system)] + pinned
+        guard history.count > 1 else { return (head + history, 0) }
+        // Que el historial empiece siempre con un mensaje del usuario.
+        let last = history.count - 1
+        let starts = [0] + (1..<last).filter { history[$0].role == .user } + [last]
+        func fits(_ start: Int) -> Bool { count(head + history[start...]) <= budget }
+        if fits(0) { return (head + history, 0) }
+        var low = 1, high = starts.count - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if fits(starts[middle]) { high = middle } else { low = middle + 1 }
         }
-        return ([head] + history[start...], start)
+        return (head + history[starts[low]...], starts[low])
     }
 
     /// Lugar para el prompt: contexto menos la respuesta máxima y un margen.

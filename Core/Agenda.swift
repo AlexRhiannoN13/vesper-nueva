@@ -59,7 +59,8 @@ enum AgendaReading: Equatable {
 
 enum Agenda {
     static func parse(_ text: String, now: Date, timeZone: TimeZone) -> AgendaReading {
-        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = straightened(typed)
         let folded = fold(raw)
         let words = tokens(folded)
         guard !words.isEmpty, words.count <= 60 else { return .none }
@@ -224,15 +225,57 @@ enum Agenda {
     private static let commands: Set<String> = [
         "poneme", "pone", "pon", "despertame", "desperta", "recordame", "recorda", "acordame",
         "agendame", "agenda", "anota", "anotame", "agrega", "crea", "programa", "quiero",
-        "necesito", "podes", "haceme", "hace"
+        "necesito", "podes", "haceme", "hace", "programame", "creame", "agregame"
     ]
 
+    /// Órdenes que no se confunden con otra cosa: «poneme», «recordame».
+    private static let clear: Set<String> = ["poneme", "despertame", "recordame", "acordame", "agendame", "anotame", "haceme", "programame", "creame", "agregame"]
+    /// Sin tilde pueden ser un relato («mi jefe pone reuniones»): valen solo al principio o después de decir cuándo.
+    private static let bare: Set<String> = ["pone", "pon", "desperta", "recorda", "agenda", "anota", "agrega", "crea", "programa"]
+    private static let moments: Set<String> = ["hoy", "manana", "tarde", "noche", "mediodia", "medianoche", "media", "cuarto", "horas",
+                                               "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+
     private static func asks(_ words: [String]) -> Bool {
-        let head = words.prefix(8)
-        if head.contains(where: { commands.contains($0) }) { return true }
+        let lead = RequestShape.lead(words)
+        guard let first = lead.first, !RequestShape.asksSomething(lead) else { return false }
+        let head = Array(lead.prefix(8))
+        for (index, word) in head.enumerated() {
+            let previous = index > 0 ? head[index - 1] : nil
+            if clear.contains(word), previous != "no", previous != "ni" { return true }
+            if bare.contains(word) {
+                if index == 0 { return true }
+                if let previous, moments.contains(previous) || Int(previous) != nil || hourValue(previous) != nil { return true }
+            }
+        }
+        let nouns: Set<String> = ["alarma", "recordatorio", "evento", "turno", "reunion"]
+        // «Hacé un recordatorio», «quiero una alarma». «Hace una semana tuve una reunión» no.
+        if first == "hace", lead.count > 2, ["un", "una"].contains(lead[1]), nouns.contains(lead[2]) { return true }
+        if RequestShape.softeners.contains(first), lead.count > 2, ["un", "una"].contains(lead[1]), ["alarma", "recordatorio"].contains(lead[2]) { return true }
         if isShift(words) || touchesExisting(words) { return true }
-        if let first = words.first, ["alarma", "recordatorio", "calendario"].contains(first) { return true }
+        if ["alarma", "recordatorio"].contains(first) { return true }
         return false
+    }
+
+    /// «¿Podés ponerme una alarma…?» es «poneme una alarma…»: se lee igual, sin que el verbo quede en el nombre.
+    private static func straightened(_ raw: String) -> String {
+        let pieces = RequestShape.pieces(raw)
+        let words = pieces.map(\.folded)
+        var index = RequestShape.leadIndex(words)
+        guard index < words.count, RequestShape.softeners.contains(words[index]) else { return raw }
+        index += 1
+        while index < words.count, ["que", "me", "te"].contains(words[index]) { index += 1 }
+        guard index + 1 < words.count else { return raw }
+        let orders: [String: String] = [
+            "poner": "poneme", "ponerme": "poneme", "pongas": "poneme", "crear": "creame", "crearme": "creame", "crees": "creame",
+            "hacer": "haceme", "hacerme": "haceme", "hagas": "haceme", "programar": "programame", "programes": "programame",
+            "agendar": "agendame", "agendarme": "agendame", "agendes": "agendame", "anotar": "anotame", "anotarme": "anotame", "anotes": "anotame",
+            "recordar": "recordame", "recordarme": "recordame", "recuerdes": "recordame", "acordar": "acordame", "acordarme": "acordame",
+            "despertar": "despertame", "despertarme": "despertame", "despiertes": "despertame",
+            "mover": "mueve", "moverme": "mueve", "muevas": "mueve", "pasar": "pasa", "pasarme": "pasa", "pases": "pasa",
+            "cambiar": "cambia", "cambiarme": "cambia", "cambies": "cambia", "reprogramar": "reprograma", "reprogrames": "reprograma"
+        ]
+        guard let order = orders[words[index]] else { return raw }
+        return order + " " + String(raw[pieces[index + 1].range.lowerBound...])
     }
 
     private static func kind(in words: [String], folded: String) -> AgendaKind? {
@@ -249,7 +292,7 @@ enum Agenda {
     /// «Cambia el horario de Ir de compras para las 12» no dice «turno» ni «reunión».
     /// Igual es un evento, si el pedido empieza por el verbo y nombra un horario.
     private static func movesByName(_ words: [String], folded: String) -> Bool {
-        guard let first = words.first, shiftWords.contains(first) else { return false }
+        guard isShift(words) else { return false }
         if words.contains(where: { ["horario", "hora", "reunion", "turno", "evento", "calendario"].contains($0) }) { return true }
         return clock(in: folded) != nil || namedClock(in: folded) != nil
     }
@@ -260,11 +303,14 @@ enum Agenda {
     ]
 
     private static func isShift(_ words: [String]) -> Bool {
-        words.contains { shiftWords.contains($0) }
+        // Al principio y como orden. «¿Qué pasa con la reunión de las 8?» no mueve nada.
+        let lead = RequestShape.lead(words)
+        guard let first = lead.first, shiftWords.contains(first), !RequestShape.tellsThePast(words) else { return false }
+        return lead.count > 1 && lead[1] != "que"
     }
 
     private static func touchesExisting(_ words: [String]) -> Bool {
-        words.contains { ["agregale", "sumale", "marcalo", "marcala", "pasale"].contains($0) }
+        RequestShape.lead(words).prefix(3).contains { ["agregale", "sumale", "marcalo", "marcala", "pasale"].contains($0) }
     }
 
     private static func wantsAlert(_ folded: String, words: [String], kind: AgendaKind, hasWhen: Bool) -> Bool {
