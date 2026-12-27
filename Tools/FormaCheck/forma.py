@@ -26,20 +26,24 @@ def fecha_fija_despues(p, t, n, i, h):
 def fecha_fija_mensaje(p, t, n, i, h):
     extra = "\n\n".join(x for x in [reloj(i) if hora(t) else None, n] if x)
     return p + f"\n\nHoy es {FECHA}.", (extra + "\n\nMensaje: " + t) if extra else t
-FORMAS = {"0.10.17": (persona_antes, en_sistema), "sistema, texto nuevo": (persona_ahora, en_sistema), "envuelto antes (0.11 actual)": (persona_ahora, envuelto), "datos después": (persona_ahora, despues),
-          "fecha fija, dato antes": (persona_ahora, fecha_fija), "fecha fija, dato después": (persona_ahora, fecha_fija_despues), "fecha fija, «Mensaje:»": (persona_ahora, fecha_fija_mensaje)}
-def pedir(ms):
-    cuerpo = json.dumps({"messages": ms, "temperature": 0, "max_tokens": 60, "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False}}).encode()
-    r = urllib.request.Request("http://127.0.0.1:8099/v1/chat/completions", cuerpo, {"Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(r, timeout=600))["choices"][0]["message"]["content"].strip()
-for nombre, (persona, forma) in FORMAS.items():
-    bien = 0; detalle = []
+FORMAS = {"0.10.17": (persona_antes, en_sistema), "reloj en sistema": (persona_ahora, en_sistema), "envuelto (0.11)": (persona_ahora, envuelto),
+          "fecha fija, dato antes": (persona_ahora, fecha_fija), "fecha fija, dato después": (persona_ahora, fecha_fija_despues)}
+# Como arma el texto la app (ChatML) y con qué cierra el pensamiento apagado.
+CIERRES = {"cierre viejo": "<think>\n</think>\n", "cierre oficial": "<think>\n\n</think>\n\n"}
+def pedir(ms, cierre):
+    texto = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in ms) + "<|im_start|>assistant\n" + cierre
+    cuerpo = json.dumps({"prompt": texto, "temperature": 0, "n_predict": 60, "cache_prompt": True, "stop": ["<|im_end|>"]}).encode()
+    r = urllib.request.Request("http://127.0.0.1:8099/completion", cuerpo, {"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(r, timeout=600))["content"].strip()
+for etiqueta, cierre in CIERRES.items():
+  for nombre, (persona, forma) in FORMAS.items():
+    bien = 0; detalle = []; saludos = 0
     for guion in G:
         h = []
         for i, (t, n, ok) in enumerate(guion):
             s, u = forma(persona, t, n, i, h)
-            r = pedir([{"role": "system", "content": s}] + h + [{"role": "user", "content": u}])
+            r = pedir([{"role": "system", "content": s}] + h + [{"role": "user", "content": u}], cierre)
             h += [{"role": "user", "content": t}, {"role": "assistant", "content": r}]
             acierto = bool(re.search(ok, r, re.S if ok == "GRACIAS" else re.S | re.I)); bien += acierto
             detalle.append(f"   {'✓' if acierto else '✗'} {t} → {r[:110]!r}")
-    print(f"FORMA {nombre}: {bien}/16"); print("\n".join(detalle), flush=True)
+    print(f"FORMA {etiqueta}, {nombre}: {bien}/16"); print("\n".join(detalle), flush=True)
