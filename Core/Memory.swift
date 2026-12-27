@@ -1,26 +1,28 @@
 import Foundation
 
-struct MemoryCard: Codable, Equatable, Identifiable {
+struct MemoryCard: Codable, Equatable, Identifiable, Sendable {
     var id: String = UUID().uuidString
     var title: String
     var body: String
     var at: Date = Date()
 }
 
-struct MemoryGroup: Codable, Equatable, Identifiable {
+struct MemoryGroup: Codable, Equatable, Identifiable, Sendable {
     var id: String = UUID().uuidString
     var name: String
     var cards: [MemoryCard]
 }
 
 /// Biblioteca de fichas. Apagar no borra. La charla no la ve si la pregunta no pega.
-struct MemoryLibrary: Codable, Equatable {
+struct MemoryLibrary: Codable, Equatable, Sendable {
     var enabled: Bool = true
     var groups: [MemoryGroup] = []
+    /// Fichas que salieron al unir o actualizar. Se pueden recuperar.
+    var retired: [RetiredCard] = []
 
     static let off = "La memoria está apagada. Activala en Memoria. No guardé nada."
 
-    private enum CodingKeys: String, CodingKey { case enabled, groups }
+    private enum CodingKeys: String, CodingKey { case enabled, groups, retired }
 
     init() {}
 
@@ -28,12 +30,14 @@ struct MemoryLibrary: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         groups = try c.decodeIfPresent([MemoryGroup].self, forKey: .groups) ?? []
+        retired = try c.decodeIfPresent([RetiredCard].self, forKey: .retired) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(enabled, forKey: .enabled)
         try c.encode(groups, forKey: .groups)
+        if !retired.isEmpty { try c.encode(retired, forKey: .retired) }
     }
 
     /// Suma una ficha. Nunca pisa otra.
@@ -75,6 +79,49 @@ struct MemoryLibrary: Codable, Equatable {
         guard let g = groups.firstIndex(where: { $0.id == groupID }) else { return }
         groups[g].cards.removeAll { $0.id == cardID }
         if groups[g].cards.isEmpty { groups.remove(at: g) }
+    }
+
+    /// Une dos fichas. Las dos originales quedan guardadas aparte.
+    mutating func apply(_ merge: MemoryMerge) {
+        guard let g = groups.firstIndex(where: { $0.cards.contains { $0.id == merge.newer.id } }),
+              groups[g].cards.contains(where: { $0.id == merge.older.id }),
+              let keep = groups[g].cards.firstIndex(where: { $0.id == merge.newer.id }) else { return }
+        let reason = merge.kind == .update ? "Reemplazada por una más nueva" : "Unida con otra igual"
+        retired.insert(RetiredCard(card: merge.older, group: groups[g].name, reason: reason), at: 0)
+        if groups[g].cards[keep].body != merge.result {
+            var before = merge.newer
+            before.id = UUID().uuidString
+            retired.insert(RetiredCard(card: before, group: groups[g].name, reason: "Cómo estaba antes de unirla"), at: 0)
+            groups[g].cards[keep].body = merge.result
+        }
+        groups[g].cards.removeAll { $0.id == merge.older.id }
+        if retired.count > 200 { retired.removeLast(retired.count - 200) }
+    }
+
+    mutating func restore(_ id: String) {
+        guard let index = retired.firstIndex(where: { $0.id == id }) else { return }
+        let item = retired.remove(at: index)
+        if let g = groups.firstIndex(where: { MemoryTitle.key($0.name) == MemoryTitle.key(item.group) }) { groups[g].cards.append(item.card) }
+        else { groups.append(MemoryGroup(name: item.group, cards: [item.card])) }
+    }
+
+    /// Suma las fichas de un respaldo que todavía no están. Devuelve cuántas entraron.
+    mutating func absorb(_ other: MemoryLibrary) -> Int {
+        var added = 0
+        var known = Set(groups.flatMap(\.cards).map(\.id))
+        for group in other.groups {
+            let key = MemoryTitle.key(group.name)
+            for card in group.cards {
+                let body = SecretGuard.fold(card.body)
+                let index = groups.firstIndex { MemoryTitle.key($0.name) == key }
+                if let index, groups[index].cards.contains(where: { SecretGuard.fold($0.body) == body }) { continue }
+                var copy = card
+                if !known.insert(copy.id).inserted { copy.id = UUID().uuidString; known.insert(copy.id) }
+                if let index { groups[index].cards.append(copy) } else { groups.append(MemoryGroup(name: group.name, cards: [copy])) }
+                added += 1
+            }
+        }
+        return added
     }
 
     func save(to url: URL) {

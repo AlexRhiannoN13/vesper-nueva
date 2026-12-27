@@ -37,6 +37,7 @@ struct ReplyStats: Codable, Equatable {
         case "cancelled": s += " · detenida"
         case "context": s += " · contexto lleno"
         case "background": s += " · interrumpida"
+        case "repeticion": s += " · cortada: se estaba repitiendo"
         default: break
         }
         return s
@@ -84,11 +85,15 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var summaryWords: Int? = nil
     /// Fuentes de una búsqueda. No se leen en voz alta ni se mandan al modelo como lista.
     var sources: [SearchSource]? = nil
+    /// 0.11: algo que la app propone hacer y que la persona confirma. Nunca se ejecuta solo.
+    var proposal: ActionProposal? = nil
+    /// 0.11: qué recuerdos entraron en esta respuesta (para mostrarlos; no se mandan otra vez al modelo).
+    var recalled: [RecalledItem]? = nil
 }
 
 extension ChatMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources
+        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources, proposal, recalled
     }
 
     init(from decoder: Decoder) throws {
@@ -107,6 +112,8 @@ extension ChatMessage {
         summaryShape = try c.decodeIfPresent(String.self, forKey: .summaryShape)
         summaryWords = try c.decodeIfPresent(Int.self, forKey: .summaryWords)
         sources = try c.decodeIfPresent([SearchSource].self, forKey: .sources)
+        proposal = try c.decodeIfPresent(ActionProposal.self, forKey: .proposal)
+        recalled = try c.decodeIfPresent([RecalledItem].self, forKey: .recalled)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -125,6 +132,8 @@ extension ChatMessage {
         try c.encodeIfPresent(summaryShape, forKey: .summaryShape)
         try c.encodeIfPresent(summaryWords, forKey: .summaryWords)
         try c.encodeIfPresent(sources, forKey: .sources)
+        try c.encodeIfPresent(proposal, forKey: .proposal)
+        try c.encodeIfPresent(recalled, forKey: .recalled)
     }
 }
 
@@ -136,6 +145,13 @@ struct ChatThread: Codable, Equatable, Identifiable {
     var messages: [ChatMessage] = []
     /// Cuántos mensajes viejos ya se avisó que el modelo dejó de ver (para avisar en el chat solo cuando crece).
     var droppedNoticeAt: Int? = nil
+    /// 0.11: resumen de lo que ya no entra textual. Los mensajes originales siguen guardados y visibles.
+    var summary: ThreadSummary? = nil
+    /// 0.11: cuántos mensajes hay en la base si todavía no se leyeron. `nil` = `messages` está completo.
+    var unloadedCount: Int? = nil
+
+    var isLoaded: Bool { unloadedCount == nil }
+    var messageCount: Int { unloadedCount ?? messages.count }
 
     static let untitled = "Charla nueva"
 
@@ -146,7 +162,18 @@ struct ChatThread: Codable, Equatable, Identifiable {
     /// Las respuestas de VESPER entran SIN pensamiento: se guardan limpias y además se vuelven a limpiar acá.
     func promptHistory(before id: String?) -> [PromptMessage] {
         let upTo = id.flatMap { target in messages.firstIndex { $0.id == target } } ?? messages.count
-        return messages[..<upTo].compactMap { m in
+        let from = min(summarizedCount, upTo)
+        return messages[from..<upTo].compactMap(Self.prompt)
+    }
+
+    /// Cuántos mensajes del principio ya están en el resumen. 0 si no hay o si dejó de corresponder.
+    var summarizedCount: Int {
+        guard let summary, let last = messages.firstIndex(where: { $0.id == summary.throughID }) else { return 0 }
+        return last + 1
+    }
+
+    /// Un mensaje guardado, tal como lo lee el modelo. `nil` si no le corresponde verlo (avisos, vacíos).
+    static func prompt(_ m: ChatMessage) -> PromptMessage? {
             switch m.role {
             case .user:
                 var outgoing: [OutgoingFile] = (m.files ?? []).map { OutgoingFile(name: $0.name, pages: $0.pages, body: $0.text) }
@@ -162,11 +189,10 @@ struct ChatThread: Codable, Equatable, Identifiable {
                 return clean.isEmpty ? nil : PromptMessage(role: .assistant, content: clean)
             case .notice: return nil
             }
-        }
     }
 }
 
-/// Charlas guardadas en un archivo JSON local. Sin red y sin nube.
+/// Charlas en memoria. Se guardan en SQLite (`ChatDatabase`); el JSON queda para migrar y para respaldos.
 struct ChatArchive: Codable, Equatable {
     var threads: [ChatThread] = []
     var activeID: String? = nil
@@ -178,7 +204,7 @@ struct ChatArchive: Codable, Equatable {
     /// Abre una charla nueva. Si la activa está vacía, se reutiliza (no se juntan charlas vacías).
     @discardableResult
     mutating func newThread(now: Date = Date()) -> String {
-        if let a = active, a.messages.isEmpty { return a.id }
+        if let a = active, a.isLoaded, a.messages.isEmpty { return a.id }
         let t = ChatThread(createdAt: now, updatedAt: now)
         threads.insert(t, at: 0)
         activeID = t.id
