@@ -74,11 +74,12 @@ final class RecorridoTests: XCTestCase {
         }
         for name in ["Modelos", "Configuración"] {
             app.buttons["Menú"].tap()
-            let item = app.buttons[name]
-            XCTAssertTrue(item.waitForExistence(timeout: 10), "falta \(name) en el menú")
-            item.tap()
+            XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
+            sleep(1)
+            app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
             sleep(3)
             note(name)
+            XCTAssertTrue(app.navigationBars[name].exists || app.staticTexts[name].exists, "no abrió \(name)")
             if name == "Configuración" {
                 for _ in 0..<7 { app.swipeUp(velocity: .fast) }
                 note("Configuración, abajo")

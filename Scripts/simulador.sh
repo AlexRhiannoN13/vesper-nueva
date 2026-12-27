@@ -35,8 +35,10 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.engine.v1 -data "$a
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
 code=0
 compilar test-without-building > "$work/test.log" 2>&1 || code=$?
-grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | sort -u -k1,200 | cut -c1-2000 | head -80
+grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
 echo "== Lo que quedó en la base"
+data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
+ls "$data"
 sqlite3 "$data/vesper.sqlite" "SELECT 'charlas', COUNT(*) FROM threads UNION ALL SELECT 'mensajes', COUNT(*) FROM messages UNION ALL SELECT 'fichas', COUNT(*) FROM memory_cards UNION ALL SELECT 'recuerdos', COUNT(*) FROM chunks UNION ALL SELECT 'con vector', COUNT(*) FROM chunks WHERE vector IS NOT NULL;"
 sqlite3 "$data/vesper.sqlite" "SELECT role, substr(replace(text, char(10), ' '), 1, 160) FROM messages WHERE thread_id='t1' ORDER BY position;"
 find "$HOME/Library/Logs/DiagnosticReports" -name 'VesperNueva*' -print -exec head -c 3000 {} \; 2>/dev/null || true
