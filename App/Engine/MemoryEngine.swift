@@ -17,7 +17,10 @@ final class MemoryEngine: @unchecked Sendable {
 
     /// - Parameter visible: ids de mensajes que el modelo ya ve en esta charla: no hace falta recordarlos.
     func recall(_ question: String, visible: Set<String>, allowChats: Bool, room: Int) async -> Recall {
+        let zone = TimeZone.current
         let words = MemoryRecall.contentWords(question)
+        let talk = allowChats ? PastTalk.read(question, now: Date(), timeZone: zone) : nil
+        if let talk, let found = await past(talk, question: question, visible: visible, zone: zone, room: room) { return found }
         guard !words.isEmpty else { return .none }
         let profile = await embedder.prepare(gguf: modelPath())
         let vector = profile == nil ? nil : await embedder.query(question)
@@ -27,9 +30,22 @@ final class MemoryEngine: @unchecked Sendable {
             if let vector, let profile { semantic = try db.semanticCandidates(vector, model: profile.id).hits }
             return MemoryRecall.rank(question: question, lexical: lexical, semantic: semantic, profile: profile, excludedRefs: visible, allowChats: allowChats)
         } ?? []
-        let zone = TimeZone.current
         guard let note = MemoryRecall.note(hits, timeZone: zone, maxCharacters: room) else { return .none }
         return Recall(note: note, items: MemoryRecall.items(hits, timeZone: zone))
+    }
+
+    /// «¿De qué hablamos ayer?»: manda la fecha y después el tema. nil: lo que preguntan ya está a la vista en esta charla.
+    private func past(_ talk: PastTalk, question: String, visible: Set<String>, zone: TimeZone, room: Int) async -> Recall? {
+        let profile = talk.topic.isEmpty ? nil : await embedder.prepare(gguf: modelPath())
+        let vector = profile == nil ? nil : await embedder.query(question)
+        guard let (found, seen) = await store.ask({ db -> ([(chunk: MemoryChunk, cosine: Float?)], Bool) in
+            let found = try db.talked(in: talk.range, excluding: visible, query: vector, model: profile?.id)
+            let seen = found.isEmpty ? try !db.talked(in: talk.range, excluding: [], query: nil, model: nil, limit: 1).isEmpty : false
+            return (found, seen)
+        }) else { return nil }
+        if seen { return nil }
+        let (hits, onTopic) = PastTalk.pick(talk, from: found, profile: profile)
+        return Recall(note: PastTalk.note(talk, hits: hits, onTopic: onTopic, total: found.count, timeZone: zone, maxCharacters: room), items: MemoryRecall.items(hits, timeZone: zone))
     }
 
     /// Suma al índice el último intercambio de una charla.

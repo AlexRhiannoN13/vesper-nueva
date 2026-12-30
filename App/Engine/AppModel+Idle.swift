@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Lo que se hace con la app quieta, después de cada respuesta. Todo se corta apenas se escribe algo.
 extension AppModel {
@@ -17,14 +18,27 @@ extension AppModel {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !flag.isCancelled, !busy else { return }
             if let thread = archive.active, thread.isLoaded { await recall.index(thread) }
-            let hot = ProcessInfo.processInfo.thermalState
-            if hot == .nominal || hot == .fair {
-                if let learnFrom, let replyID { await suggestMemory(from: learnFrom, replyID: replyID, flag: flag) }
-                if await compact(flag: flag, force: false) > 0 { saveChats() }
-                await settleChat(flag: flag)
-                if !flag.isCancelled, appActive { await recall.fillVectors(cancel: flag) }
-            }
+            let plan = Self.idlePlan()
+            if plan.propose, let learnFrom, let replyID { await suggestMemory(from: learnFrom, replyID: replyID, flag: flag) }
+            if plan.compact, await compact(flag: flag, force: false) > 0 { saveChats() }
+            if plan.settle { await settleChat(flag: flag) }
+            // Se mira de nuevo: lo anterior pudo haber calentado el iPhone.
+            if !flag.isCancelled, appActive, Self.idlePlan().vectors { await recall.fillVectors(cancel: flag) }
         }
+    }
+
+    static func idlePlan() -> IdlePlan {
+        let device = UIDevice.current
+        if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
+        let heat: IdlePlan.Heat
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: heat = .normal
+        case .fair: heat = .warm
+        case .serious: heat = .hot
+        default: heat = .critical
+        }
+        return IdlePlan.choose(heat: heat, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                               battery: device.batteryLevel >= 0 ? Double(device.batteryLevel) : nil, charging: device.batteryState == .charging || device.batteryState == .full)
     }
 
     // MARK: «¿Lo anoto en Mora?»

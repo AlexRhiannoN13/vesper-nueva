@@ -359,6 +359,23 @@ final class ChatDatabase {
         return (hits, spread)
     }
 
+    /// Lo charlado entre dos fechas, con su parecido si hay vectores. Sin fechas: lo del último día en que se habló, fuera de lo que ya se ve.
+    func talked(in range: DateInterval?, excluding visible: Set<String>, query: [Float]?, model: String?, limit: Int = 600) throws -> [(chunk: MemoryChunk, cosine: Float?)] {
+        var window = range
+        if window == nil {
+            guard let last = try db.rows("SELECT ref,at FROM chunks WHERE kind='charla' ORDER BY at DESC LIMIT 400")
+                .first(where: { !visible.contains($0[0].text ?? "") })?[1].real else { return [] }
+            window = DateInterval(start: Date(timeIntervalSinceReferenceDate: last - 12 * 3600), end: Date(timeIntervalSinceReferenceDate: last + 1))
+        }
+        guard let window else { return [] }
+        return try db.rows("SELECT id,kind,ref,thread_id,title,text,at,model,vector FROM chunks WHERE kind='charla' AND at>=? AND at<? ORDER BY at DESC LIMIT ?",
+                           [.real(window.start.timeIntervalSinceReferenceDate), .real(window.end.timeIntervalSinceReferenceDate), .int(Int64(limit))]).compactMap { row in
+            guard let chunk = Self.chunk(row), !visible.contains(chunk.ref) else { return nil }
+            let cosine = row[7].text == model && model != nil ? query.flatMap { q in row[8].blob.flatMap { VectorMath.dot(q, $0) } } : nil
+            return (chunk, cosine)
+        }
+    }
+
     /// Vectores de las fichas, para encontrar repetidas.
     func cardVectors(model: String) throws -> [(MemoryChunk, [Float])] {
         try db.rows("SELECT id,kind,ref,thread_id,title,text,at,vector FROM chunks WHERE kind='ficha' AND model=? ORDER BY at", [.text(model)]).compactMap { row in
