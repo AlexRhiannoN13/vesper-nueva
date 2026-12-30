@@ -2,7 +2,7 @@ name: VESPER Nueva - IPA sin firmar
 # Corre con push a main, a la rama 0.11.0 o a mano. Nunca con pull requests de terceros.
 on:
   push:
-    branches: [main, vesper-0.11.0]
+    branches: [main, vesper-0.11.0, vesper-0.12.0]
   workflow_dispatch:
 permissions:
   contents: read

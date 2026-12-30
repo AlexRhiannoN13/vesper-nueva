@@ -2,7 +2,7 @@ name: VESPER Nueva - recorrido en el simulador
 # La app de verdad, en el simulador, con un modelo real y datos de la 0.10.17. Corre a mano o con [simulador] en el mensaje del commit.
 on:
   push:
-    branches: [vesper-0.11.0]
+    branches: [vesper-0.11.0, vesper-0.12.0]
   workflow_dispatch:
 permissions:
   contents: read
