@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DST="$ROOT/Vendor/SwiftLlama"
 WRAPPER_COMMIT="d2750c52f5310596fede783ad1122c66cbd30855"
-LLAMA_RELEASE="b11985"
-LLAMA_CHECKSUM="5d3fc1105ec973aaa91b1f07e411eeb998a9228a592dc2d7dbb1c2ee42327264"
+LLAMA_RELEASE="b13368" # el mismo commit que la v1.2.0
+LLAMA_CHECKSUM="00ecc2c07b9f3c8fbbc428015e11757b431eec126ef8761b5f67dc18fa40fef6"
 if [[ ! -f "$DST/Package.swift" ]]; then
   mkdir -p "$ROOT/Vendor"
   # El runner a veces tiene un llavero que pide usuario y corta la descarga pública.

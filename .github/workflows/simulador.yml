@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Preparar llama.cpp b11985 verificado por SHA-256
+      - name: Preparar llama.cpp b13368 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
       - name: Compilar llama.cpp para el simulador, mismo commit
         run: bash Scripts/llama-simulador.sh "$RUNNER_TEMP/llama-sim"

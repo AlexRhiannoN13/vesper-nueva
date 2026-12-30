@@ -1,5 +1,5 @@
 name: VESPER Nueva - IPA sin firmar
-# Corre con push a main, a la rama 0.11.0 o a mano. Nunca con pull requests de terceros.
+# Corre con push a main, a las ramas de versión o a mano. Nunca con pull requests de terceros.
 on:
   push:
     branches: [main, vesper-0.11.0, vesper-0.12.0]
@@ -10,8 +10,8 @@ concurrency:
   group: vesper-nueva-${{ github.ref }}
   cancel-in-progress: false
 env:
-  APP_VERSION: "0.11.0"
-  APP_BUILD: "38"
+  APP_VERSION: "0.12.0"
+  APP_BUILD: "39"
 jobs:
   core:
     # Lógica pura en Linux: es lo más rápido para saber si algo se rompió.
@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           swift test
-      - name: Preparar llama.cpp b11985 verificado por SHA-256
+      - name: Preparar llama.cpp b13368 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
       - name: Generar proyecto
         run: |

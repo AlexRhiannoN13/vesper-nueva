@@ -20,7 +20,7 @@ Versión 0.11.0:
 
 ## Compilar
 
-El CI (GitHub Actions, `macos-26`) corre `swift test`, prepara llama.cpp b11985 verificado por SHA-256 (`Scripts/prepare-swiftllama.sh`), genera el proyecto con XcodeGen y produce un IPA **sin firmar** (artefacto, 7 días). Un segundo workflow, a mano o con `[motor]` en el commit, compara el motor de la 0.10.17 con el actual usando modelos reales (`Tools/MotorCheck`) y mide la memoria (`Tools/MemoriaCheck`).
+El CI (GitHub Actions, `macos-26`) corre `swift test`, prepara llama.cpp b13368 (v1.2.0) verificado por SHA-256 (`Scripts/prepare-swiftllama.sh`), genera el proyecto con XcodeGen y produce un IPA **sin firmar** (artefacto, 7 días). Un segundo workflow, a mano o con `[motor]` en el commit, compara el motor de la 0.10.17 con el actual usando modelos reales (`Tools/MotorCheck`) y mide la memoria (`Tools/MemoriaCheck`).
 
 Pruebas de lógica en cualquier máquina con Swift 5.9+:
 

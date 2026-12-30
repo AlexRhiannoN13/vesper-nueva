@@ -10,6 +10,11 @@ extension AppModel {
         let path = modelsDir.appendingPathComponent(name).path
         return FileManager.default.fileExists(atPath: path) ? path : nil
     }
+    func drafterPath(of entry: ModelEntry) -> String? {
+        guard let name = entry.drafterFileName else { return nil }
+        let path = modelsDir.appendingPathComponent(name).path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
     var attachmentsDir: URL { root.appendingPathComponent("Adjuntos", isDirectory: true) }
     func attachmentURL(_ name: String) -> URL? {
         guard !name.isEmpty, !name.contains(".."), !name.contains("/") else { return nil }
@@ -51,6 +56,10 @@ extension AppModel {
                 try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(projector))
             }
             registry.remove(id)
+            if let drafter = entry.drafterFileName, !registry.entries.contains(where: { $0.drafterFileName == drafter }) {
+                try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(drafter))
+            }
+            forgetSnapshot()
             saveRegistry()
         }
     }
@@ -60,12 +69,25 @@ extension AppModel {
         guard importing == nil else { return }
         importing = url.lastPathComponent
         let modelsDir = modelsDir
+        let entries = registry.entries
         Task.detached(priority: .userInitiated) {
             let secured = url.startAccessingSecurityScopedResource()
             defer { if secured { url.stopAccessingSecurityScopedResource() } }
             do {
                 let info: GGUFInfo
                 do { info = try GGUFReader.read(url) } catch let e as GGUFError { throw e.failure }
+                // Un acelerador va con el Gemma 4 de su tamaño. Se elige solo.
+                if info.isDrafter {
+                    let fits = entries.filter { entry in
+                        (try? GGUFReader.read(modelsDir.appendingPathComponent(entry.fileName))).map(info.speedsUp) ?? false
+                    }
+                    guard !fits.isEmpty else {
+                        throw VesperError("acelerador_sin_modelo", "Ese acelerador es para otro tamaño de Gemma 4. Importá primero el modelo que le corresponde.")
+                    }
+                    let name = try Self.copyDrafter(url, into: modelsDir)
+                    await MainActor.run { self.finishDrafter(name, for: Set(fits.map(\.id))) }
+                    return
+                }
                 // Un modelo de embeddings no charla, pero le sirve a la memoria: va a su lugar.
                 if info.isEncoder {
                     let made = try Self.copyEmbedder(url, into: modelsDir)
@@ -149,6 +171,52 @@ extension AppModel {
         notice = "Visión lista para «\(registry.entries[index].name)». Las fotos de este modelo ahora se ven."
     }
 
+    // MARK: Acelerador
+
+    nonisolated static func copyDrafter(_ url: URL, into dir: URL) throws -> String {
+        let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        try DiskSpace.check(bytes: bytes, free: DiskSpace.available(at: dir))
+        let name = "acelerador-" + ModelRegistry.newFileName(for: url.lastPathComponent, id: ModelRegistry.newID())
+        let destination = dir.appendingPathComponent(name)
+        do { try FileManager.default.copyItem(at: url, to: destination) } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw VesperError("copia_fallida", "No se pudo copiar el acelerador: \(error.localizedDescription)")
+        }
+        return name
+    }
+
+    func finishDrafter(_ fileName: String, for ids: Set<String>) {
+        importing = nil
+        var old: Set<String> = []
+        var names: [String] = []
+        for index in registry.entries.indices where ids.contains(registry.entries[index].id) {
+            if let before = registry.entries[index].drafterFileName { old.insert(before) }
+            registry.entries[index].drafterFileName = fileName
+            names.append("«\(registry.entries[index].name)»")
+        }
+        for name in old where !registry.entries.contains(where: { $0.drafterFileName == name }) {
+            try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(name))
+        }
+        saveRegistry()
+        Task { await LlamaEngine.shared.unload(); engineState = .off; loadedInfo = nil }
+        notice = "Acelerador listo para \(names.joined(separator: " y ")). Se usa solo si en este iPhone escribe más rápido."
+    }
+
+    func removeDrafter(_ id: String) {
+        guard !busy, let index = registry.entries.firstIndex(where: { $0.id == id }), let name = registry.entries[index].drafterFileName else { return }
+        registry.entries[index].drafterFileName = nil
+        saveRegistry()
+        Task {
+            await LlamaEngine.shared.unload(); engineState = .off; loadedInfo = nil
+            if !registry.entries.contains(where: { $0.drafterFileName == name }) {
+                try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(name))
+            }
+        }
+    }
+
+    /// Con qué se guarda lo medido: cambia si cambia el modelo o el acelerador.
+    func draftKey(_ entry: ModelEntry) -> String { entry.fileName + "|" + (entry.drafterFileName ?? "") }
+
     func storeJPEG(_ image: UIImage) -> String? {
         guard let data = image.jpegData(compressionQuality: 0.85) else { return nil }
         let name = UUID().uuidString + ".jpg"
@@ -203,8 +271,16 @@ extension AppModel {
         let path = path(of: entry)
         if loadedInfo?.path != path || engineState != .ready { engineState = .loading }
         let info = try await LlamaEngine.shared.load(path: path, name: entry.name, contextSize: s.contextSize, gpu: s.gpu,
-                                                     projector: projectorPath(of: entry), tuning: EngineTuning(precision: s.precision))
+                                                     projector: projectorPath(of: entry),
+                                                     tuning: EngineTuning(precision: s.precision, drafting: s.drafting, drafter: drafterPath(of: entry)))
         let fresh = loadedInfo != info
+        if fresh {
+            if let saved = DraftLog.load(.standard).paces[draftKey(entry)] { await LlamaEngine.shared.resume(saved) }
+            if smart.quickReturn, let scope = kvScope {
+                let ready = await LlamaEngine.shared.wake(from: kvFolder, scope: scope)
+                if ready > 0 { diag.record(DiagEvent(kind: .modelLoaded, code: "charla_recuperada", model: entry.name, promptTokens: ready, generatedTokens: 0)) }
+            }
+        }
         loadedInfo = info
         engineState = .ready
         registry.clearFailure(entry.id)

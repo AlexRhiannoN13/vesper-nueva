@@ -9,7 +9,7 @@ La charla, la memoria y la voz corren en el iPhone, sin cuentas. Usan internet s
 | Carpeta | Qué hay | Se prueba |
 |---|---|---|
 | `Core/` | Lógica pura, sin UIKit/SwiftUI ni llama.cpp: limpiador de respuestas (Gemma 4), plantilla de prompt, recorte de historial, charlas, ajustes, registro de modelos, lector de cabecera GGUF, diseño del inicio, diagnóstico con redacción. | `swift test` (Linux y macOS) |
-| `App/Engine/` | `LlamaEngine` (actor sobre llama.cpp b11985), `AppModel` (estado de la app), `DeviceInfo`. | En el iPhone (`docs/PRUEBAS_PASO1.md`) |
+| `App/Engine/` | `LlamaEngine` (actor sobre llama.cpp b13368 (v1.2.0)), `AppModel` (estado de la app), `DeviceInfo`. | En el iPhone (`docs/PRUEBAS_PASO1.md`) |
 | `App/Design/` | `VesperKit`: colores Obsidiana, estrella Venus, tarjetas, botones, fondo. Copiado del VESPER anterior (solo diseño). | — |
 | `App/Shell/` | Inicio (tarjeta Chat + menú ☰ + «Editar interfaz»), Chat, Modelos, Configuración. | En el iPhone |
 
@@ -50,7 +50,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 
 ## Motor
 
-- llama.cpp b11985 por `swift-llama-cpp` (commit fijo) y XCFramework verificado por SHA-256 (`Scripts/prepare-swiftllama.sh`).
+- llama.cpp b13368 (v1.2.0) por `swift-llama-cpp` (commit fijo) y XCFramework verificado por SHA-256 (`Scripts/prepare-swiftllama.sh`).
 - Gemma 4: plantilla propia (`Gemma4Template`) con el pensamiento **apagado**: sin `<|think|>`; en los modelos grandes (12B) se pre-llena un bloque de pensamiento vacío. Otros modelos usan la plantilla del propio GGUF.
 - Contexto 4096 de fábrica (también para el 12B); si no entra, se prueba 4096 y 2048 y se avisa. GPU (Metal) encendida.
 - Se reutiliza el prefijo de KV entre turnos. Parada por fin de turno, máximo de tokens, Detener, contexto lleno o segundo plano.

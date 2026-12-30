@@ -119,6 +119,11 @@ extension AppModel {
                                                                     reserveTokens: job.reserveTokens, cancel: flag, probe: probe) { progress in
                     Task { @MainActor in self.receive(progress) }
                 }
+                if s.drafting {
+                    var log = DraftLog.load(.standard)
+                    log.keep(await LlamaEngine.shared.measuredPace, for: draftKey(entry))
+                    log.save(.standard)
+                }
                 finishReply(job, outcome: outcome, contextSize: info.contextSize)
             } catch {
                 fail(job, error: error as? VesperError ?? VesperError("error", error.localizedDescription))
@@ -262,7 +267,7 @@ extension AppModel {
                                tokensPerSecond: outcome.tokensPerSecond, finish: outcome.finish,
                                thinking: outcome.thinking, thinkingTokens: outcome.thinkingTokens,
                                firstVisibleMs: outcome.firstVisibleMs, totalMs: outcome.elapsedMs,
-                               thinkingCapped: outcome.thinkingCapped)
+                               thinkingCapped: outcome.thinkingCapped, drafted: outcome.drafted, draftHits: outcome.draftHits)
         if outcome.finish == "background" {
             markInterrupted(id, text: visible, reason: "segundo_plano")
             archive.update(id) { $0.stats = stats }

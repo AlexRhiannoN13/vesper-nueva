@@ -107,8 +107,35 @@ struct ModelsScreen: View {
             Button { visionFor = entry.id; pickingVision = true } label: { Label(app.projectorPath(of: entry) == nil ? "Agregar visión (mmproj)" : "Cambiar mmproj", systemImage: "eye") }
                 .buttonStyle(VKButtonStyle())
                 .disabled(app.busy || app.importing != nil)
+            if app.drafterPath(of: entry) != nil {
+                HStack {
+                    Label(speed(entry), systemImage: "hare").font(.footnote).foregroundStyle(VK.ok)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Quitar") { app.removeDrafter(entry.id) }
+                        .buttonStyle(VKButtonStyle())
+                        .disabled(app.busy || app.importing != nil)
+                        .accessibilityLabel("Quitar el acelerador de \(entry.name)")
+                }
+            } else if case .gemma4 = entry.family {
+                Text("Este modelo admite un acelerador: un archivo aparte de 60 a 250 MB («mtp-gemma-4…», en GGUF). Importalo con el botón de arriba y se asocia solo.")
+                    .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
+
+    /// Lo que se midió en este iPhone, no una promesa.
+    private func speed(_ entry: ModelEntry) -> String {
+        guard let pace = DraftLog.load(.standard).paces[app.draftKey(entry)], pace.arms[0].speed > 0, pace.arms.dropFirst().contains(where: { $0.speed > 0 }) else {
+            return "Acelerador listo. Se mide solo en las primeras respuestas."
+        }
+        let plain = pace.arms[0].speed, best = pace.arms[pace.best].speed
+        return pace.best == 0
+            ? "Acelerador en pausa: acá no rinde (\(rate(plain)) tok/s sin él)."
+            : "Acelerador en uso: \(rate(best)) tok/s contra \(rate(plain)) sin él."
+    }
+
+    private func rate(_ value: Double) -> String { String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") }
 
     private func details(_ e: ModelEntry) -> String {
         var parts = [ByteFormat.short(e.bytes)]

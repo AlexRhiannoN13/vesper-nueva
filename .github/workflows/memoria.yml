@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Preparar llama.cpp b11985 verificado por SHA-256
+      - name: Preparar llama.cpp b13368 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
       - name: Bajar modelos de prueba verificados por SHA-256
         run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos" memoria

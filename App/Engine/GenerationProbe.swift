@@ -90,6 +90,15 @@ final class GenerationProbe: @unchecked Sendable {
         queue.sync { metrics?.firstTokenMs = Double(elapsed) / 1e6 }
     }
 
+    func drafted(kind: DraftKind, proposed: Int, accepted: Int, rounds: Int) {
+        queue.sync {
+            metrics?.draftKind = kind.rawValue
+            metrics?.draftProposed = proposed
+            metrics?.draftAccepted = accepted
+            metrics?.draftRounds = rounds
+        }
+    }
+
     func finish(generated: Int, reason: String) {
         let now = DispatchTime.now().uptimeNanoseconds
         timer.cancel()

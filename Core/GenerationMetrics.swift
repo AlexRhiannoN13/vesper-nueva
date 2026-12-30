@@ -4,7 +4,7 @@ import Foundation
 struct GenerationMetrics: Encodable, Sendable {
     enum End: String, Encodable, Sendable { case stop, length, context, cancelled, background, repeticion, failed }
     let id = UUID()
-    let schema = 2
+    let schema = 3
     let configuredContext: Int
     let effectiveContext: Int
     let memory: Bool
@@ -37,6 +37,11 @@ struct GenerationMetrics: Encodable, Sendable {
     /// 0.11: el turno anterior quedó procesado de antemano, con la app quieta.
     var settledBefore: Bool?
     var checkpointRestored: Bool?
+    /// 0.12: borrador usado, cuántos tokens propuso, cuántos acertó y en cuántas vueltas se escribió.
+    var draftKind: String?
+    var draftProposed: Int?
+    var draftAccepted: Int?
+    var draftRounds: Int?
 
     mutating func prefilled(tokens: Int, reused: Int, milliseconds: Double) {
         promptTokens = tokens

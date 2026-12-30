@@ -17,6 +17,9 @@ struct ReplyStats: Codable, Equatable {
     var totalMs: Int? = nil
     /// El motor cerró el pensamiento porque llegó a su tope.
     var thinkingCapped: Bool? = nil
+    /// 0.12: tokens que propuso el borrador y cuántos acertó.
+    var drafted: Int? = nil
+    var draftHits: Int? = nil
 
     var answerTokens: Int { max(0, generatedTokens - (thinkingTokens ?? 0)) }
 
@@ -27,6 +30,7 @@ struct ReplyStats: Codable, Equatable {
             s += " · pensó \(thinkingTokens ?? 0) tok · respuesta \(answerTokens) tok"
             if thinkingCapped == true { s += " (pensamiento cortado en su tope)" }
         }
+        if let drafted, drafted > 0 { s += " · acertó \(draftHits ?? 0) de \(drafted)" }
         if let first = firstVisibleMs, let total = totalMs {
             s += " · 1.ª palabra \(Self.seconds(first)) de \(Self.seconds(total))"
         } else if let total = totalMs {

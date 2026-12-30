@@ -23,6 +23,8 @@ struct ModelEntry: Codable, Equatable, Identifiable {
     var lastError: String?
     /// mmproj copiado al lado del modelo. Sin este archivo, el chat no manda fotos.
     var projectorFileName: String? = nil
+    /// 0.12: acelerador («assistant») copiado al lado. Dos modelos del mismo tamaño pueden compartirlo.
+    var drafterFileName: String? = nil
 
     var family: PromptFamily {
         PromptFamily.detect(architecture: architecture, name: name, sizeLabel: sizeLabel, fileName: fileName)
@@ -116,6 +118,7 @@ struct ModelRegistry: Codable, Equatable {
     static func validateForChat(_ info: GGUFInfo) throws {
         if info.isAdapter { throw VesperError("es_adaptador", "Ese archivo es un adaptador LoRA, no un modelo para chatear.") }
         if info.isProjector { throw VesperError("es_proyector", "Ese archivo es un proyector de visión (mmproj), no un modelo para chatear.") }
+        if info.isDrafter { throw VesperError("es_acelerador", "Ese archivo es un acelerador de Gemma 4, no un modelo para chatear.") }
         if info.isEncoder { throw VesperError("es_embeddings", "Ese archivo es un modelo de embeddings, no sirve para chatear.") }
     }
 

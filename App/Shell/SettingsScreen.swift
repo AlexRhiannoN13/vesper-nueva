@@ -72,6 +72,13 @@ struct SettingsScreen: View {
                     .disabled(app.busy)
             }
 
+            VKCard(title: "Escribir de a varias palabras", symbol: "hare",
+                   caption: "Adivina las próximas y el modelo las comprueba juntas. Lo que escribe es lo mismo. La app mide y lo usa solo cuando en este iPhone es más rápido.") {
+                Toggle("Usar cuando rinda", isOn: $app.settings.drafting)
+                    .tint(VK.venus)
+                    .disabled(app.busy)
+            }
+
             VKCard(title: "Indicaciones privadas", symbol: "lock.fill",
                    caption: "Se suman a la persona de VESPER. Se guardan solo en este iPhone: no van al código ni al registro de diagnóstico.") {
                 TextField("Por ejemplo: llamame por mi apodo", text: $app.settings.customNote, axis: .vertical)
@@ -162,6 +169,7 @@ struct SettingsScreen: View {
             helper("Leer las páginas de una búsqueda", "Abre hasta cuatro resultados y contesta con citas. Apagado, usa solo los recortes.", $app.smart.readPages)
             helper("Cancelar el eco en «Interrumpir»", "Si la voz se escucha rara con algún parlante, apagalo.", $app.smart.echoCancel)
             helper("Preparar al entrar al chat", "Carga el modelo apenas abrís el chat. La primera respuesta empieza antes y gasta más batería.", $app.smart.warmUp)
+            helper("Volver rápido a la charla", "Al salir, guarda lo que el modelo ya leyó. Si iOS cierra la app, no lo lee de nuevo. Ocupa hasta unos cientos de MB, solo en este iPhone.", $app.smart.quickReturn)
             helper("Usar el modelo de Apple para clasificar", AuxiliaryModel.appleStatus().text, $app.smart.appleModel)
             Divider()
             if let memoryStatus {

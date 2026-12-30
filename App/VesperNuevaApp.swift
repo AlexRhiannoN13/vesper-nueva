@@ -20,7 +20,7 @@ struct VesperNuevaApp: App {
                 .preferredColorScheme(app.appearance.family.isLight ? .light : .dark)
         }
         .onChange(of: scenePhase) { _, phase in
-            app.scenePhaseChanged(active: phase == .active)
+            app.scenePhaseChanged(phase)
         }
     }
 }

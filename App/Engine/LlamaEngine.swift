@@ -16,13 +16,22 @@ final class CancelFlag: @unchecked Sendable {
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }
 
-/// iOS no deja usar Metal con la app en segundo plano: si pasa a segundo plano, el motor corta antes del próximo lote.
+/// iOS no deja usar Metal con la app en segundo plano: ahí el motor corta antes del próximo lote.
+/// Con el Centro de control o un cartel del sistema encima, la app sigue adelante: el motor espera y después sigue donde estaba.
 final class ComputeGate: @unchecked Sendable {
+    enum State { case open, paused, closed }
     static let shared = ComputeGate()
     private let lock = NSLock()
-    private var allowed = true
-    var gpuAllowed: Bool { lock.lock(); defer { lock.unlock() }; return allowed }
-    func set(_ value: Bool) { lock.lock(); allowed = value; lock.unlock() }
+    private var state = State.open
+    /// El lote que ya empezó se puede terminar. Solo se corta en segundo plano.
+    var gpuAllowed: Bool { current != .closed }
+    var current: State { lock.lock(); defer { lock.unlock() }; return state }
+    func set(_ value: State) { lock.lock(); state = value; lock.unlock() }
+
+    /// Se llama antes de cada lote.
+    func hold(_ cancel: CancelFlag) {
+        while current == .paused, !cancel.isCancelled { Thread.sleep(forTimeInterval: 0.02) }
+    }
 }
 
 struct LoadedModel: Sendable, Equatable {
@@ -51,6 +60,8 @@ struct LoadedModel: Sendable, Equatable {
     var estimatedKV: Int64 = 0
     /// Contexto más grande que entraría cómodo, si se pudo calcular.
     var suggestedContext: Int? = nil
+    /// 0.12: con qué borrador escribe de a varios tokens.
+    var draft: DraftKind = .off
 }
 
 /// Lo que cambia cómo se carga. Todo tiene un valor de fábrica que mira la memoria real del iPhone.
@@ -59,6 +70,10 @@ struct EngineTuning: Equatable, Sendable {
     var precision: KVPrecision? = nil
     /// Ventana deslizante entera (como la 0.10.17). Gasta mucha más memoria en Gemma; queda para comparar.
     var fullWindow: Bool = false
+    /// 0.12: escribir de a varios tokens cuando rinde. Lo que se escribe es lo mismo.
+    var drafting: Bool = true
+    /// Archivo del acelerador de Gemma 4, si hay.
+    var drafter: String? = nil
 }
 
 /// Lo que se ve mientras genera (todo contado por el motor).
@@ -98,6 +113,9 @@ struct GenerationOutcome: Sendable {
     var thinkingCapped: Bool = false
     /// Cuánto del lugar para el prompt se usó: decide si conviene compactar.
     var promptBudget: Int = 0
+    /// 0.12: propuestos por el borrador y cuántos acertó.
+    var drafted: Int = 0
+    var draftHits: Int = 0
 }
 
 /// Cadena de muestreo propia: el envoltorio no expone min-p ni DRY.
@@ -137,7 +155,8 @@ final class SamplerChain {
 
     deinit { llama_sampler_free(chain) }
 
-    func sample(_ context: LlamaContext) -> llama_token { llama_sampler_sample(chain, context.contextPointer, -1) }
+    /// - Parameter index: qué salida del último lote. -1 = la última.
+    func sample(_ context: LlamaContext, at index: Int = -1) -> llama_token { llama_sampler_sample(chain, context.contextPointer, Int32(index)) }
 }
 
 actor LlamaEngine {
@@ -160,9 +179,29 @@ actor LlamaEngine {
     /// Lo que quedó procesado de antemano después de la última respuesta.
     private var settled = 0
 
+    // 0.12: borradores.
+    private var drafter: Drafter?
+    private var draftKind: DraftKind = .off
+    private var pace = DraftPace()
+    private var echo = EchoDraft()
+    /// Lo que el modelo grande «pensaba» en la última salida. Lo necesita el acelerador.
+    private var hidden: [Float] = []
+    /// Lo más que se propone por vuelta: también fija cuántas salidas reserva el motor.
+    private static let draftLimit = DraftPace.choices.max() ?? 0
+
+    /// Lo medido con este modelo, para seguir desde ahí la próxima vez.
+    var measuredPace: DraftPace { pace }
+    func resume(_ saved: DraftPace) { pace = saved }
+
     var current: LoadedModel? { loaded }
 
     func unload() {
+        // El acelerador usa la memoria del modelo grande: se va primero.
+        drafter = nil
+        draftKind = .off
+        pace = DraftPace()
+        echo = EchoDraft()
+        hidden = []
         if let vision { mtmd_free(vision) }
         vision = nil
         batch = nil
@@ -227,6 +266,10 @@ actor LlamaEngine {
             params.n_batch = UInt32(batchSize)
             params.n_ubatch = UInt32(batchSize)
             params.swa_full = tuning.fullWindow
+            // Sin esto, el motor reserva lugar para las probabilidades de todo el lote: con vocabularios de 250.000 palabras son unos 500 MB.
+            params.n_outputs_max = UInt32(1 + (tuning.drafting ? Self.draftLimit : 0))
+            // Qwen 3.5 guarda un estado que no se deshace solo: estas copias permiten volver unos pocos tokens.
+            params.n_rs_seq = recurrent && tuning.drafting ? UInt32(Self.draftLimit) : 0
             if attempt.precision == .compact {
                 params.type_k = GGML_TYPE_Q8_0
                 params.type_v = GGML_TYPE_Q8_0
@@ -268,13 +311,22 @@ actor LlamaEngine {
                         note = [note, "El mmproj no se pudo usar: las fotos no se van a ver."].compactMap { $0 }.joined(separator: " ")
                     }
                 }
+                draftKind = !tuning.drafting ? .off : (!recurrent || llama_n_rs_seq(created.contextPointer) > 0) ? .echo : .off
+                if tuning.drafting, let file = tuning.drafter, FileManager.default.fileExists(atPath: file) {
+                    do {
+                        drafter = try Drafter(path: file, target: created.contextPointer, targetModel: m.modelPointer, gpu: useGPU, threads: params.n_threads)
+                        draftKind = .assistant
+                    } catch {
+                        note = [note, ((error as? VesperError)?.message ?? "El acelerador no se pudo usar.") + " Se sigue sin él."].compactMap { $0 }.joined(separator: " ")
+                    }
+                }
                 let info = LoadedModel(path: path, name: name, family: family, contextSize: real, requestedContext: contextSize,
                                        gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport, projector: sees ? projector : nil, vision: sees,
                                        qwen35: QwenThink.matches(name: m.metaValue(forKey: "general.name") ?? name, fileName: (path as NSString).lastPathComponent),
                                        precision: attempt.precision, batch: batchSize,
                                        usesCheckpoints: recurrent || (window > 0 && !tuning.fullWindow),
                                        estimatedKV: LoadPlan.kvBytes(shape, context: real, precision: attempt.precision, batch: batchSize),
-                                       suggestedContext: suggested)
+                                       suggestedContext: suggested, draft: draftKind)
                 loaded = info
                 return info
             }
@@ -340,6 +392,7 @@ actor LlamaEngine {
         processed = []
         checkpoints = []
         settled = 0
+        hidden = []
     }
 
     private func saveCheckpoint(_ context: LlamaContext) {
@@ -363,6 +416,12 @@ actor LlamaEngine {
     private func rewind(to target: Int, context: LlamaContext) {
         guard target < processed.count else { return }
         if target <= 0 { forget(context); return }
+        // Qwen 3.5: si lo que sobra son los tokens del último lote chico, alcanza con sus copias.
+        if recurrent, processed.count - target <= Int(llama_n_rs_seq(context.contextPointer)), context.clearKVCacheFromPosition(Int32(target)) {
+            processed.removeLast(processed.count - target)
+            checkpoints.removeAll { $0.count > target }
+            return
+        }
         let memory = llama_get_memory(context.contextPointer)
         let minimum = Int(llama_memory_seq_pos_min(memory, 0))
         let slides = tuning.fullWindow ? 0 : window
@@ -425,6 +484,45 @@ actor LlamaEngine {
         return processed.count - before
     }
 
+    // MARK: Guardar lo procesado
+
+    /// Escribe en disco lo que ya está leído de la charla, para no leerla de nuevo si iOS cierra la app. No usa la GPU.
+    /// - Returns: bytes escritos, o 0 si no valía la pena.
+    @discardableResult
+    func hibernate(to folder: URL, scope: String) -> Int64 {
+        guard let context, let loaded, !processed.isEmpty else { return 0 }
+        // Lo último lleva la hora y los recuerdos de ese mensaje, que en el próximo ya no van a estar: se guarda desde el punto estable.
+        if loaded.usesCheckpoints, settled != processed.count {
+            guard let stable = checkpoints.last?.count else { return 0 }
+            rewind(to: stable, context: context)
+        }
+        guard processed.count >= KVSnapshot.minimumTokens, !processed.contains(where: { $0 < 0 }) else { return 0 }
+        let files = KVSnapshot.files(in: folder)
+        KVSnapshot.remove(in: folder)
+        let written = llama_state_seq_save_file(context.contextPointer, files.state.path, 0, processed, processed.count)
+        guard written > 0 else { KVSnapshot.remove(in: folder); return 0 }
+        let header = KVSnapshot(engine: LlamaBuild.id, model: KVSnapshot.fingerprint(loaded.path), scope: scope, context: loaded.contextSize,
+                                precision: loaded.precision, tokens: processed.count, bytes: Int64(written))
+        guard header.save(in: folder) else { KVSnapshot.remove(in: folder); return 0 }
+        return Int64(written)
+    }
+
+    /// Trae lo guardado si es de este modelo, de esta charla y con estos ajustes. Si algo no coincide, no se usa.
+    @discardableResult
+    func wake(from folder: URL, scope: String) -> Int {
+        guard let context, let loaded, processed.isEmpty, let header = KVSnapshot.load(in: folder) else { return 0 }
+        guard header.engine == LlamaBuild.id, header.model == KVSnapshot.fingerprint(loaded.path), header.scope == scope,
+              header.context == loaded.contextSize, header.precision == loaded.precision, header.tokens < loaded.contextSize else { return 0 }
+        var tokens = [llama_token](repeating: 0, count: header.tokens)
+        var count = 0
+        let read = llama_state_seq_load_file(context.contextPointer, KVSnapshot.files(in: folder).state.path, 0, &tokens, tokens.count, &count)
+        guard read > 0, count == header.tokens else { forget(context); return 0 }
+        processed = tokens
+        saveCheckpoint(context)
+        settled = count
+        return count
+    }
+
     private func thinks(_ wanted: Bool, _ loaded: LoadedModel) -> Bool { wanted && (loaded.thinking.isSupported || loaded.qwen35) }
 
     /// Cuántos tokens ocupa cada mensaje del historial, y cuántos el sistema con el resumen. Para decidir si se compacta.
@@ -461,20 +559,104 @@ actor LlamaEngine {
         let fixed = PrefixReuse.common(stable(Array(messages.dropLast()), model: model, loaded: loaded, thinking: think), tokens)
         defer { rewind(to: min(fixed, processed.count), context: context) }
         _ = try sync(tokens, stable: fixed, context: context, batch: batch, cancel: cancel)
-        let sampler = try SamplerChain(model: model, params: GenerationParams(maxTokens: maxTokens, temperature: 0, antiRepeat: grammar == nil), grammar: grammar)
+        var writer = Writer(try SamplerChain(model: model, params: GenerationParams(maxTokens: maxTokens, temperature: 0, antiRepeat: grammar == nil), grammar: grammar))
         var decoder = UTF8StreamDecoder()
         var raw = ""
         for _ in 0..<maxTokens {
             if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
             if !ComputeGate.shared.gpuAllowed { throw VesperError("segundo_plano", "La app pasó a segundo plano.") }
             if processed.count >= loaded.contextSize - 1 { break }
-            let token = sampler.sample(context)
-            if model.isEogToken(token) { break }
+            if writer.ready.isEmpty { try write(&writer, model: model, context: context, batch: batch, cancel: cancel) }
+            guard let token = writer.take(), !model.isEogToken(token) else { break }
             raw += decoder.append(model.pieceBytes(from: token, renderSpecial: true))
             if ReplySanitizer.parse(raw, streaming: true).ended { break }
-            try feed([token], context: context, batch: batch, cancel: cancel)
         }
         return raw + decoder.finish()
+    }
+
+    // MARK: Escribir
+
+    /// Los tokens ya elegidos por el modelo, en orden. El último de `ready` (o `last`, si no queda ninguno) todavía no está en la caché.
+    private struct Writer {
+        let sampler: SamplerChain
+        var ready: ArraySlice<llama_token> = []
+        var last: llama_token?
+        var drafted = 0
+        var hits = 0
+        var rounds = 0
+
+        init(_ sampler: SamplerChain) { self.sampler = sampler }
+
+        mutating func take() -> llama_token? {
+            guard let token = ready.popFirst() else { return nil }
+            last = token
+            return token
+        }
+    }
+
+    /// Elige los próximos tokens: uno, o varios si el borrador acierta.
+    private func write(_ writer: inout Writer, model: LlamaModel, context: LlamaContext, batch: LlamaBatch, cancel: CancelFlag) throws {
+        guard let last = writer.last else {
+            // Recién se procesó el mensaje: la salida ya está.
+            writer.ready = [writer.sampler.sample(context)]
+            remember(context, row: -1)
+            return
+        }
+        let room = Int(context.contextSize()) - processed.count - 2
+        let asked = draftKind == .off ? 0 : min(pace.next(), room)
+        let began = DispatchTime.now().uptimeNanoseconds
+        var guesses: [llama_token] = []
+        if asked > 0 {
+            echo.track(processed)
+            guesses = echo.propose(after: processed, last: last, limit: asked)
+            if guesses.isEmpty, let drafter {
+                guesses = drafter.propose(after: last, at: processed.count, hidden: hidden, limit: asked, floor: 0.6)
+            }
+        }
+        if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
+        let start = processed.count
+        try decode([last] + guesses, everyOutput: true, context: context, batch: batch)
+        var chosen: [llama_token] = []
+        var hits = 0
+        for index in 0...guesses.count {
+            let token = writer.sampler.sample(context, at: index)
+            chosen.append(token)
+            guard index < guesses.count, token == guesses[index], !model.isEogToken(token) else { break }
+            hits += 1
+        }
+        remember(context, row: hits)
+        if hits < guesses.count { try trim(to: start + 1 + hits, context: context, batch: batch, cancel: cancel) }
+        writer.ready = chosen[...]
+        writer.rounds += 1
+        writer.drafted += guesses.count
+        writer.hits += hits
+        // Si no hubo nada para proponer sin modelo, fue una vuelta común.
+        let honest = guesses.isEmpty && drafter == nil ? 0 : asked
+        pace.record(asked: honest, proposed: guesses.count, accepted: hits, milliseconds: Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000)
+    }
+
+    private func remember(_ context: LlamaContext, row: Int) {
+        guard let drafter else { return }
+        guard let values = llama_get_embeddings_nextn_ith(context.contextPointer, Int32(row)) else { hidden = []; return }
+        hidden = Array(UnsafeBufferPointer(start: values, count: drafter.width))
+    }
+
+    /// Deja la caché en `target` tokens exactos. Si no se puede volver de a poco, se rehace lo que falte.
+    private func trim(to target: Int, context: LlamaContext, batch: LlamaBatch, cancel: CancelFlag) throws {
+        guard target < processed.count else { return }
+        let wanted = Array(processed.prefix(target))
+        rewind(to: target, context: context)
+        if processed.count < target { try feed(Array(wanted[processed.count...]), context: context, batch: batch, cancel: cancel) }
+    }
+
+    /// Corta lo que se estaba escribiendo y sigue con estos tokens (cerrar un pensamiento que llegó a su tope).
+    private func force(_ tokens: [llama_token], writer: inout Writer, context: LlamaContext, batch: LlamaBatch, cancel: CancelFlag) throws {
+        // De lo que falta entregar, todo menos el último ya está en la caché.
+        try trim(to: processed.count - max(0, writer.ready.count - 1) - (writer.ready.isEmpty ? 0 : 1), context: context, batch: batch, cancel: cancel)
+        let bridge = writer.last.map { [$0] } ?? []
+        try feed(bridge + tokens, context: context, batch: batch, cancel: cancel)
+        writer.ready = []
+        writer.last = nil
     }
 
     // MARK: Generación
@@ -536,7 +718,8 @@ actor LlamaEngine {
         }
         let promptDone = Date()
 
-        let sampler = try SamplerChain(model: model, params: params)
+        var writer = Writer(try SamplerChain(model: model, params: params))
+        defer { probe?.drafted(kind: draftKind, proposed: writer.drafted, accepted: writer.hits, rounds: writer.rounds) }
         var decoder = UTF8StreamDecoder()
         var meter = ThinkingMeter(startsInThought: openedThink)
         var raw = openedThink ? "<think>\n" : ""
@@ -568,25 +751,25 @@ actor LlamaEngine {
                         }
                     }
                 } else if generated >= params.maxTokens { break }
+                ComputeGate.shared.hold(cancel)
                 if cancel.isCancelled { finish = "cancelled"; break }
                 if !ComputeGate.shared.gpuAllowed { finish = "background"; break }
-                if processed.count >= loaded.contextSize - 1 { finish = "context"; break }
+                if writer.ready.isEmpty, processed.count >= loaded.contextSize - 2 { finish = "context"; break }
                 if think && meter.inThought && meter.thinkingTokens >= plan.thinking {
                     // Gemma cierra con <channel|>. Qwen 3.5 y 3.8 cierran con </think>. Después sigue la respuesta.
                     let close = model.tokenize(text: closeToken, addBos: false, special: true)
-                    try feed(close, context: context, batch: batch, cancel: cancel)
+                    try force(close, writer: &writer, context: context, batch: batch, cancel: cancel)
                     raw += closeToken
                     meter.forceClose(token: closeToken)
                     capped = true
                     continue
                 }
-                let token = sampler.sample(context)
-                if model.isEogToken(token) { finish = "stop"; break }
+                if writer.ready.isEmpty { try write(&writer, model: model, context: context, batch: batch, cancel: cancel) }
+                guard let token = writer.take(), !model.isEogToken(token) else { finish = "stop"; break }
                 // renderSpecial: true → los marcadores de Gemma 4 llegan como texto y el limpiador los saca
                 // (con false, un pensamiento podría llegar sin marcas y verse como respuesta).
                 if generated == 0 { probe?.firstToken() }
                 let bytes = model.pieceBytes(from: token, renderSpecial: true)
-                try feed([token], context: context, batch: batch, cancel: cancel)
                 generated += 1
                 let piece = decoder.append(bytes)
                 meter.add(piece: piece, elapsedMs: elapsed())
@@ -609,7 +792,7 @@ actor LlamaEngine {
                                  tokensPerSecond: tps.isFinite ? (tps * 10).rounded() / 10 : 0, finish: finish,
                                  droppedMessages: dropped, elapsedMs: elapsed(), thinking: think,
                                  thinkingTokens: meter.thinkingTokens, firstVisibleMs: meter.firstVisibleMs, thinkingCapped: capped,
-                                 promptBudget: plan.promptBudget)
+                                 promptBudget: plan.promptBudget, drafted: writer.drafted, draftHits: writer.hits)
     }
 
     /// Cuenta los tokens de cada foto con el mmproj y los del sistema, la charla y el texto, sin generar y sin borrar la charla.
@@ -811,25 +994,30 @@ actor LlamaEngine {
 
     /// Decodifica en lotes. Si Metal corta (segundo plano) o falla, la memoria de la charla se limpia entera.
     private func feed(_ chunk: [llama_token], context: LlamaContext, batch: LlamaBatch, cancel: CancelFlag) throws {
-        var pending = chunk
-        while !pending.isEmpty {
+        var start = 0
+        while start < chunk.count {
+            ComputeGate.shared.hold(cancel)
             if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
-            let count = min(batchSize, pending.count)
-            batch.reset()
-            for offset in 0..<count {
-                batch.addToken(pending[offset], at: Int32(processed.count + offset), logits: offset == pending.count - 1)
-            }
-            do {
-                try context.decode(batch: batch)
-            } catch {
-                forget(context)
-                if !ComputeGate.shared.gpuAllowed {
-                    throw VesperError("segundo_plano", "La respuesta se cortó porque la app pasó a segundo plano.")
-                }
-                throw VesperError("decodificacion_fallida", "El motor no pudo procesar el mensaje (posible falta de memoria).")
-            }
-            processed.append(contentsOf: pending.prefix(count))
-            pending.removeFirst(count)
+            let end = min(chunk.count, start + batchSize)
+            try decode(chunk[start..<end], lastOutput: end == chunk.count, context: context, batch: batch)
+            start = end
         }
+    }
+
+    private func decode(_ tokens: some RandomAccessCollection<llama_token>, everyOutput: Bool = false, lastOutput: Bool = true, context: LlamaContext, batch: LlamaBatch) throws {
+        batch.reset()
+        for (offset, token) in tokens.enumerated() {
+            batch.addToken(token, at: Int32(processed.count + offset), logits: everyOutput || (lastOutput && offset == tokens.count - 1))
+        }
+        do {
+            try context.decode(batch: batch)
+        } catch {
+            forget(context)
+            if !ComputeGate.shared.gpuAllowed {
+                throw VesperError("segundo_plano", "La respuesta se cortó porque la app pasó a segundo plano.")
+            }
+            throw VesperError("decodificacion_fallida", "El motor no pudo procesar el mensaje (posible falta de memoria).")
+        }
+        processed.append(contentsOf: tokens)
     }
 }

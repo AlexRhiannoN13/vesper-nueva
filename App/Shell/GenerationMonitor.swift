@@ -37,7 +37,7 @@ struct GenerationMonitor: View {
             }
             .buttonStyle(VKButtonStyle())
             .fileExporter(isPresented: $exporting, document: file, contentType: .json,
-                          defaultFilename: "VESPER-0.11.0") { result in
+                          defaultFilename: "VESPER-\(AppModel.version)") { result in
                 if case .failure = result { failed = true }
                 file = nil
             }
@@ -63,6 +63,7 @@ struct GenerationMonitor: View {
         Generados \(number(r.generatedTokens)) · descartados \(number(r.droppedMessages)) mensajes
         Primer token \(rate(r.firstTokenMs)) ms
         Prefill \(rate(r.prefillTPS)) · generación \(rate(r.generationTPS)) tok/s
+        Borrador \(r.draftKind ?? "N/D") · acertó \(number(r.draftAccepted)) de \(number(r.draftProposed)) en \(number(r.draftRounds)) vueltas
         Memoria \(yes(r.memory)) · web \(yes(r.search)) · foto \(yes(r.images))
         Pensar \(yes(r.thinking)) · topes respuesta + pensamiento \(r.answerLimit) + \(r.thinkingLimit)
         Disponible antes / mínimo observado / después

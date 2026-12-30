@@ -31,6 +31,7 @@ extension AppModel {
     func deleteThread(_ id: String) {
         guard !busy else { return }
         stopIdle()
+        forgetSnapshot()
         archive.delete(id)
         saveChats()
         loadActiveChat()

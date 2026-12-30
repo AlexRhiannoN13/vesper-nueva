@@ -1,14 +1,32 @@
 name: VESPER Nueva - laboratorio
 # Experimentos de la 0.12: corre Tools/Laboratorio/<guion>.sh en Linux o en Mac. No toca la app ni publica nada.
-# Uso: [solo lab:<guion>] o [solo lab-mac:<guion>] en el mensaje del commit.
+# Uso, en el mensaje del commit: [solo lab:escritura/e2b,sonda] o [solo lab-mac:<guion>]. Cada uno corre en su propia máquina.
 on:
   push:
     branches: [vesper-0.12.0]
 permissions:
   contents: read
 jobs:
+  elegir:
+    if: contains(github.event.head_commit.message, '[solo lab')
+    runs-on: ubuntu-latest
+    outputs:
+      linux: ${{ steps.e.outputs.linux }}
+      mac: ${{ steps.e.outputs.mac }}
+    steps:
+      - id: e
+        env:
+          MENSAJE: ${{ github.event.head_commit.message }}
+        run: |
+          lista() { printf '%s' "$MENSAJE" | grep -oE "\[solo $1:[a-z0-9.,/-]+\]" | head -1 | sed -E 's/^[^:]*:(.*)\]$/\1/' | jq -Rc 'split(",")' ; }
+          echo "linux=$(lista lab)" >> "$GITHUB_OUTPUT"; echo "mac=$(lista lab-mac)" >> "$GITHUB_OUTPUT"
   linux:
-    if: contains(github.event.head_commit.message, '[solo lab:')
+    needs: elegir
+    if: needs.elegir.outputs.linux != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        guion: ${{ fromJSON(needs.elegir.outputs.linux) }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -18,10 +36,15 @@ jobs:
           fetch-depth: 0
       - name: Correr
         env:
-          MENSAJE: ${{ github.event.head_commit.message }}
-        run: bash Tools/Laboratorio/correr.sh lab "$RUNNER_TEMP/lab"
+          GUION: ${{ matrix.guion }}
+        run: bash Tools/Laboratorio/correr.sh "$GUION" "$RUNNER_TEMP/lab"
   mac:
-    if: contains(github.event.head_commit.message, '[solo lab-mac:')
+    needs: elegir
+    if: needs.elegir.outputs.mac != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        guion: ${{ fromJSON(needs.elegir.outputs.mac) }}
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -33,5 +56,5 @@ jobs:
           fetch-depth: 0
       - name: Correr
         env:
-          MENSAJE: ${{ github.event.head_commit.message }}
-        run: bash Tools/Laboratorio/correr.sh lab-mac "$RUNNER_TEMP/lab"
+          GUION: ${{ matrix.guion }}
+        run: bash Tools/Laboratorio/correr.sh "$GUION" "$RUNNER_TEMP/lab"

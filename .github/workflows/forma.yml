@@ -15,10 +15,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Compilar llama-server b11985
+      - name: Compilar llama-server b13368
         run: |
           set -euo pipefail
-          c=6d194531e1e5876d5d1a0641ce3ca7dae23f94ad
+          c=7b923e60af99239b876f33c192b736623ab573cf
           git init -q "$RUNNER_TEMP/l"; cd "$RUNNER_TEMP/l"
           git fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git "$c"; git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$c"

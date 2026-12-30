@@ -30,10 +30,22 @@ extension AppModel {
 
     // MARK: Ciclo de vida
 
-    func scenePhaseChanged(active: Bool) {
-        appActive = active
-        ComputeGate.shared.set(active)
-        guard !active else { return }
+    func scenePhaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            appActive = true
+            ComputeGate.shared.set(.open)
+            return
+        case .inactive:
+            // Centro de control, un cartel de permiso, el selector de apps: la respuesta espera y después sigue.
+            // Lo escrito se guarda ya, por si después iOS cierra la app.
+            if appActive { ComputeGate.shared.set(.paused) }
+            store.save(archive)
+            return
+        default: break
+        }
+        appActive = false
+        ComputeGate.shared.set(.closed)
         // Segundo plano: se calla la voz y se corta el dictado. Lo que ya se escribió queda guardado
         // como respuesta interrumpida (si iOS cierra la app, al volver se puede retomar).
         stopIdle()
@@ -45,8 +57,38 @@ extension AppModel {
         let app = UIApplication.shared
         let token = app.beginBackgroundTask()
         store.flush(archive)
-        app.endBackgroundTask(token)
+        let scope = kvScope, folder = kvFolder, keep = smart.quickReturn && engineState == .ready
+        Task {
+            if keep, let scope, DiskSpace.available(at: folder).map({ $0 > 3_000_000_000 }) ?? false {
+                await LlamaEngine.shared.hibernate(to: folder, scope: scope)
+            }
+            app.endBackgroundTask(token)
+        }
     }
+
+    // MARK: Lo ya leído de la charla
+
+    /// Carpeta fuera de la copia de iCloud: son datos que se pueden volver a calcular.
+    var kvFolder: URL {
+        var folder = root.appendingPathComponent("Motor", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                     attributes: [.protectionKey: FileProtectionType.completeUnlessOpen])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? folder.setResourceValues(values)
+        }
+        return folder
+    }
+
+    /// Lo guardado sirve solo para esta charla, con estas indicaciones, este resumen y el mismo día.
+    var kvScope: String? {
+        guard let thread = archive.active else { return nil }
+        return KVSnapshot.mark(thread.id, systemPrompt, thread.summary?.block ?? "", settings.thinking ? "piensa" : "")
+    }
+
+    /// Lo leído de una charla borrada no queda en el disco.
+    func forgetSnapshot() { KVSnapshot.remove(in: kvFolder) }
 
     /// El chat avisa cuándo está en pantalla. Al salir se corta la lectura y el dictado.
     func chatAppeared() {

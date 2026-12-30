@@ -16,6 +16,9 @@ struct GGUFInfo: Equatable {
     var adapterType: String?          // "lora"
     var loraAlpha: Double?
     var truncatedScan = false
+    /// Ancho interno. En un acelerador, `embeddingOut` es el del modelo grande al que sirve.
+    var embedding: Int?
+    var embeddingOut: Int?
 
     var isAdapter: Bool { generalType == "adapter" || adapterType != nil }
     var isProjector: Bool { architecture == "clip" || generalType == "mmproj" }
@@ -23,7 +26,11 @@ struct GGUFInfo: Equatable {
     static let encoderArchitectures: Set<String> = ["bert", "nomic-bert", "nomic-bert-moe", "jina-bert-v2", "jina-bert-v3",
                                                     "modern-bert", "neo-bert", "eurobert", "roberta", "xlm-roberta", "gemma-embedding"]
     var isEncoder: Bool { architecture.map { Self.encoderArchitectures.contains($0) } ?? false }
-    var kind: String { isAdapter ? "lora" : (isProjector ? "mmproj" : (isEncoder ? "embed" : "base")) }
+    /// El acelerador («assistant») de Gemma 4: no charla, ayuda a uno que sí.
+    var isDrafter: Bool { architecture == "gemma4-assistant" }
+    /// ¿Este acelerador sirve para ese modelo? Lo dice el ancho, no el nombre del archivo.
+    func speedsUp(_ model: GGUFInfo) -> Bool { isDrafter && model.architecture == "gemma4" && embeddingOut != nil && embeddingOut == model.embedding }
+    var kind: String { isDrafter ? "assistant" : isAdapter ? "lora" : (isProjector ? "mmproj" : (isEncoder ? "embed" : "base")) }
 }
 
 enum GGUFError: Error, Equatable {
@@ -145,7 +152,11 @@ enum GGUFReader {
             case ("adapter.lora.alpha", .double(let v)): info.loraAlpha = v
             case ("adapter.lora.alpha", .int(let v)): info.loraAlpha = Double(v)
             default:
-                if !archKeyPrefix.isEmpty, key == archKeyPrefix + "context_length", case .int(let v) = value { info.contextLength = Int(v) }
+                if !archKeyPrefix.isEmpty, case .int(let v) = value {
+                    if key == archKeyPrefix + "context_length" { info.contextLength = Int(v) }
+                    if key == archKeyPrefix + "embedding_length" { info.embedding = Int(v) }
+                    if key == archKeyPrefix + "embedding_length_out" { info.embeddingOut = Int(v) }
+                }
             }
         }
         return info

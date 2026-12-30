@@ -26,5 +26,18 @@ bajar grande-qwen3.5-9b-q4_k_m.gguf "https://huggingface.co/bartowski/Qwen_Qwen3
 bajar grande-qwen3.8-9b-q4_k_m.gguf "https://huggingface.co/empero-ai/Qwen3.8-9B-Distill-GGUF/resolve/main/Qwen3.8-9B-Q4_K_M.gguf" df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a
 # Apache-2.0
 bajar grande-gemma-4-12B-it-iq3_xxs.gguf "https://huggingface.co/bartowski/gemma-4-12B-it-GGUF/resolve/main/gemma-4-12B-it-IQ3_XXS.gguf" 3a85fa01d72d3f5c30c4ae723f6a42e8ad0f6d4df366776b9628e1135e06f4c3
+# Apache-2.0. Versión QAT de Google (entrenada para la cuantización), en el formato de unsloth.
+u=https://huggingface.co/unsloth
+bajar grande-gemma-4-E4B-it-qat.gguf "$u/gemma-4-E4B-it-qat-GGUF/resolve/main/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf" df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3
+bajar grande-gemma-4-E2B-it-qat.gguf "$u/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf" e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889
 }
 if [[ "$only" == grande* ]]; then grandes; fi
+# Apache-2.0. Aceleradores oficiales de Gemma 4 (cabezas MTP): solo sirven con el modelo del mismo tamaño.
+aceleradores() {
+u=https://huggingface.co/unsloth
+bajar acelerador-gemma-4-E2B-it-qat.gguf "$u/gemma-4-E2B-it-qat-GGUF/resolve/main/MTP/mtp-gemma-4-E2B-it-Q4_0.gguf" 586f2460b909008640981ec34060aa864e03c144fbabfb3173c4335087e4aae0
+bajar acelerador-gemma-4-E4B-it-qat.gguf "$u/gemma-4-E4B-it-qat-GGUF/resolve/main/MTP/mtp-gemma-4-E4B-it-Q4_0.gguf" 423074e537504b4f9ec5eafed5c639fac82c96631626efccacdd3c4039b20605
+bajar acelerador-gemma-4-E2B-it.gguf "$u/gemma-4-E2B-it-GGUF/resolve/main/MTP/mtp-gemma-4-E2B-it-Q8_0.gguf" 9eba819938efccfd6044f8af84e3bbfddc639a2bcf32ebc36420e6a649191919
+bajar acelerador-gemma-4-12B-it.gguf "https://huggingface.co/bartowski/gemma-4-12B-it-GGUF/resolve/main/mtp-gemma-4-12B-it-Q4_0.gguf" 2fd5d63c1d303215deb0d045c6fcd34960217d3076ba1743ddcf3cf816b95590
+}
+if [[ "$only" == acelerador* ]]; then aceleradores; fi

@@ -6,7 +6,7 @@ options:
   xcodeVersion: "26.0"
 packages:
   SwiftLlama:
-    # Wrapper Swift exacto + binario llama.cpp b11985, ambos fijados por hash.
+    # Wrapper Swift exacto + binario llama.cpp b13368 (v1.2.0), ambos fijados por hash.
     # Scripts/prepare-swiftllama.sh prepara Vendor/SwiftLlama antes de xcodegen.
     path: Vendor/SwiftLlama
 targets:

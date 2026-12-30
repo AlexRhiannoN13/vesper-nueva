@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Elige el guion que pide el mensaje del commit. Solo nombres de esta carpeta.
+# Corre un guion de esta carpeta: correr.sh <guion[/argumento]> <carpeta>. Solo nombres simples.
 set -euo pipefail
 aqui="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-nombre="$(printf '%s' "${MENSAJE:-}" | grep -oE "\[solo $1:[a-z0-9-]+\]" | head -1 | sed -E 's/.*:([a-z0-9-]+)\]/\1/')"
-test -n "$nombre"; test -f "$aqui/$nombre.sh"
-mkdir -p "$2"; bash "$aqui/$nombre.sh" "$2"
+[[ "$1" =~ ^([a-z0-9-]+)(/([a-z0-9.-]+))?$ ]]
+guion="${BASH_REMATCH[1]}"; arg="${BASH_REMATCH[3]:-}"; test -f "$aqui/$guion.sh"
+mkdir -p "$2"; bash "$aqui/$guion.sh" "$2" $arg

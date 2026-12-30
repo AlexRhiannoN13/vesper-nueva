@@ -12,9 +12,11 @@ struct EngineSettings: Codable, Equatable {
     var thinking: Bool = false
     /// 0.11: cómo se guarda la memoria de la charla. `nil` = decide la app según la memoria libre.
     var precision: KVPrecision? = nil
+    /// 0.12: escribir de a varios tokens cuando este iPhone lo hace más rápido.
+    var drafting: Bool = true
 
     init(contextSize: Int = 4096, maxOutputTokens: Int = 1024, temperature: Double = 0.8, gpu: Bool = true,
-         customNote: String = "", thinking: Bool = false, precision: KVPrecision? = nil) {
+         customNote: String = "", thinking: Bool = false, precision: KVPrecision? = nil, drafting: Bool = true) {
         self.contextSize = contextSize
         self.maxOutputTokens = maxOutputTokens
         self.temperature = temperature
@@ -22,6 +24,7 @@ struct EngineSettings: Codable, Equatable {
         self.customNote = customNote
         self.thinking = thinking
         self.precision = precision
+        self.drafting = drafting
     }
 
     /// Los ajustes guardados por versiones anteriores (sin los campos nuevos) se siguen leyendo.
@@ -35,6 +38,7 @@ struct EngineSettings: Codable, Equatable {
         customNote = try c.decodeIfPresent(String.self, forKey: .customNote) ?? d.customNote
         thinking = try c.decodeIfPresent(Bool.self, forKey: .thinking) ?? d.thinking
         precision = (try? c.decodeIfPresent(KVPrecision.self, forKey: .precision)) ?? nil
+        drafting = (try? c.decodeIfPresent(Bool.self, forKey: .drafting)) ?? nil ?? true
     }
 
     static let contextChoices = [2048, 4096, 8192, 16384, 32768]
@@ -60,7 +64,7 @@ struct EngineSettings: Codable, Equatable {
     }
 
     /// Lo que cambia la carga del modelo (si cambia, hay que recargar).
-    var loadKey: String { "\(contextSize)|\(gpu)|\(precision?.rawValue ?? "auto")" }
+    var loadKey: String { "\(contextSize)|\(gpu)|\(precision?.rawValue ?? "auto")|\(drafting)" }
 
     static let key = "vesper.nueva.engine.v1"
 
@@ -92,6 +96,8 @@ struct SmartPrefs: Codable, Equatable {
     var appleModel = true
     /// Cargar el modelo y dejar lista la charla al entrar al chat.
     var warmUp = false
+    /// Guardar lo ya leído de la charla al salir, para no leerla de nuevo si iOS cierra la app.
+    var quickReturn = true
 
     static let key = "vesper.nueva.smart.v1"
 
@@ -108,6 +114,7 @@ struct SmartPrefs: Codable, Equatable {
         echoCancel = flag(.echoCancel, true)
         appleModel = flag(.appleModel, true)
         warmUp = flag(.warmUp, false)
+        quickReturn = flag(.quickReturn, true)
     }
 
     static func load(_ defaults: UserDefaults) -> SmartPrefs {

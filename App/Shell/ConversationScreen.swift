@@ -29,7 +29,7 @@ struct ConversationScreen: View {
             session.hangUp()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase != .active else { return }
+            guard phase == .background else { return }
             session.hangUp()
             dismiss()
         }
