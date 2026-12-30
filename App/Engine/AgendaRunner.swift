@@ -205,6 +205,47 @@ enum AgendaRunner {
         return (event.title.isEmpty ? draft.title : event.title, pair.start, pair.end)
     }
 
+    /// Lee solo el período que se preguntó. No guarda nada aparte ni sale del iPhone.
+    static func answer(_ query: AgendaQuery, timeZone: TimeZone) async -> String? {
+        do {
+            let items = try await items(query, timeZone: timeZone)
+            return AgendaAsk.say(query, items: items, now: Date(), timeZone: timeZone)
+        } catch let error as AgendaFailure {
+            return "No pude mirar la agenda: \(error.message)."
+        } catch {
+            return "No pude mirar la agenda."
+        }
+    }
+
+    private static func items(_ query: AgendaQuery, timeZone: TimeZone) async throws -> [AgendaItem] {
+        let store = EKEventStore()
+        var out: [AgendaItem] = []
+        if query.want == .all {
+            guard try await store.requestFullAccessToEvents() else { throw AgendaFailure("el iPhone no dejó usar el Calendario. Se cambia en Ajustes › VESPER") }
+            let found = store.events(matching: store.predicateForEvents(withStart: query.range.start, end: query.range.end, calendars: nil))
+            out = found.filter { $0.status != .canceled }.map { AgendaItem(title: $0.title ?? "", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay) }
+        }
+        // Junto con los eventos van los recordatorios solo si ya tienen permiso: una pregunta no abre dos carteles.
+        if query.want == .reminders {
+            guard try await store.requestFullAccessToReminders() else { throw AgendaFailure("el iPhone no dejó usar Recordatorios. Se cambia en Ajustes › VESPER") }
+        } else if reminderPermit() != .allowed { return out }
+        let undated = query.want == .reminders && query.label.isEmpty
+        let range = query.range
+        let pending: [AgendaItem] = await withCheckedContinuation { continuation in
+            store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { found in
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = timeZone
+                continuation.resume(returning: (found ?? []).compactMap { reminder in
+                    let parts = reminder.dueDateComponents
+                    let due = parts.flatMap { calendar.date(from: $0) }
+                    guard undated || due.map({ $0 >= range.start && $0 < range.end }) == true else { return nil }
+                    return AgendaItem(title: reminder.title ?? "", start: due, allDay: parts?.hour == nil, reminder: true)
+                })
+            }
+        }
+        return out + pending
+    }
+
     private static func findReminder(_ title: String, store: EKEventStore) async throws -> EKReminder? {
         let needle = fold(title)
         guard !needle.isEmpty else { return nil }

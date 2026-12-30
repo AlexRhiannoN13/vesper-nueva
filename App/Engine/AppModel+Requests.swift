@@ -82,7 +82,13 @@ extension AppModel {
             return true
         }
         let reading = Agenda.parse(text, now: Date(), timeZone: .current)
-        if case .none = reading { return false }
+        if case .none = reading {
+            guard let query = AgendaAsk.parse(text, now: Date(), timeZone: .current) else { return false }
+            begin()
+            guard board.agendaEnabled else { finishTool(text: text, reply: SpecialistBoard.agendaOff.replacingOccurrences(of: " No puse nada.", with: "")); return true }
+            readAgenda(query, said: text)
+            return true
+        }
         begin()
         guard board.agendaEnabled else { finishTool(text: text, reply: SpecialistBoard.agendaOff); return true }
         runAgenda(reading, said: text)
@@ -150,6 +156,15 @@ extension AppModel {
         Task {
             let reply = await AgendaRunner.perform(reading, timeZone: .current)
             finishTool(text: said, reply: reply, record: { self.board.noteAgenda($0) })
+        }
+    }
+
+    /// Contesta la app con lo que hay. Si se buscaba algo por su nombre y no está, sigue el modelo, avisado.
+    private func readAgenda(_ query: AgendaQuery, said: String) {
+        Task {
+            if let reply = await AgendaRunner.answer(query, timeZone: .current) { finishTool(text: said, reply: reply); return }
+            guard let entry = activeModel else { finishTool(text: said, reply: "No encontré eso en el Calendario ni en Recordatorios."); return }
+            post(text: said, entry: entry, notes: ["La app buscó en el Calendario y en Recordatorios y no encontró nada con ese nombre. Si tampoco está en la memoria, decilo: no inventes un día ni una hora."])
         }
     }
 
@@ -264,7 +279,7 @@ extension AppModel {
     // MARK: Mensajes para el modelo
 
     private func post(text: String, entry: ModelEntry, photos: [String] = [], bitmaps: [VisionBitmap] = [], files: [OutgoingFile] = [],
-                      summaryShape: String? = nil, summaryWords: Int? = nil, reserveTokens: Int = 0, clock: String? = nil) {
+                      summaryShape: String? = nil, summaryWords: Int? = nil, reserveTokens: Int = 0, clock: String? = nil, notes: [String] = []) {
         let stored = files.map { ChatFile(name: $0.name, pages: $0.pages, text: $0.body, keptChars: $0.body.count, totalChars: $0.body.count) }
         let userID = archive.append(ChatMessage(role: .user, text: text, photos: photos.isEmpty ? nil : photos, files: stored.isEmpty ? nil : stored,
                                                 summaryShape: files.isEmpty ? nil : summaryShape, summaryWords: files.isEmpty ? nil : summaryWords))
@@ -275,8 +290,9 @@ extension AppModel {
         job.userID = userID
         job.images = bitmaps
         job.reserveTokens = reserveTokens
+        job.notes = notes + (files.isEmpty ? ExactFacts.notes(for: text, now: Date(), timeZone: .current) : [])
         if let clock { job.clock = clock }
-        if bitmaps.isEmpty && files.isEmpty { job.classify = text }
+        if bitmaps.isEmpty && files.isEmpty && notes.isEmpty { job.classify = text }
         job.question = text
         run(job)
     }
