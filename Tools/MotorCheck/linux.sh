@@ -30,6 +30,7 @@ armar() { # nombre, raíz del código, carpeta con main.swift, carpeta de llama.
   printf 'enum LlamaLog {\n    static func marker() -> UInt64 { 0 }\n    static func diagnostics(since: UInt64) -> String? { nil }\n}\n' > "$pkg/Sources/SwiftLlama/LlamaLog.swift"
   sed -i 's/^    let modelPointer:/    public let modelPointer:/' "$pkg/Sources/SwiftLlama/LlamaModel.swift"
   sed -i 's/^    let contextPointer:/    public let contextPointer:/' "$pkg/Sources/SwiftLlama/LlamaContext.swift"
+  sed -i '/public func setWarmup(/d' "$pkg/Sources/SwiftLlama/LlamaContext.swift"
   # Se usan todos los núcleos, igual en las dos versiones; lo demás del motor queda como está.
   sed -i 's/activeProcessorCount - 2/activeProcessorCount/' "$pkg/Sources/Motor/LlamaEngine.swift"
   python3 - "$pkg/Sources/Motor/GenerationProbe.swift" <<'PY'

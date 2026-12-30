@@ -37,6 +37,8 @@ context = pathlib.Path(sys.argv[1]).parent / "Sources/SwiftLlama/LlamaContext.sw
 for header in (model, context):
     text = header.read_text()
     updated = text.replace("\n    let modelPointer:", "\n    public let modelPointer:").replace("\n    let contextPointer:", "\n    public let contextPointer:")
+    # llama.cpp v1 sacó esta función; la app nunca la usó.
+    updated = re.sub(r"\n    public func setWarmup\(.*", "", updated)
     if updated != text:
         header.write_text(updated)
         print("Punteros públicos para visión:", header.name)
