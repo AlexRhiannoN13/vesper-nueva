@@ -47,6 +47,7 @@ El VESPER anterior no tenía barra de pestañas real: tenía un inicio con tarje
 26. **0.10.16.** El mismo cierre vale para Qwen 3.8 (el 9B Q4_K_M). El 3.5 y Gemma no cambian.
 27. **0.10.17.** Medir generaciones y exportar el diagnóstico.
 28. **0.11.0.** Motor, memoria, datos, voz y búsqueda nuevos. Ver «Cambios de la 0.11.0».
+29. **0.12.0.** Escribe de a varias palabras, usa menos RAM, vuelve rápido a la charla y recuerda por fechas. Ver «Cambios de la 0.12.0».
 
 ## Motor
 
