@@ -10,7 +10,7 @@ struct AgentsScreen: View {
         VKScreen(title: "Agentes", purpose: Feature.agents.subtitle, symbol: Feature.agents.symbol,
                  accent: VK.accent(Feature.agents.accentHex)) {
             VKCard(title: "Agenda", symbol: "calendar", accent: VK.accent(Feature.agents.accentHex),
-                   caption: "Alarmas, turnos, recordatorios y mover un turno por el nombre. No consulta ni borra. El modelo no la ejecuta.") {
+                   caption: "Alarmas, turnos, recordatorios y mover un turno por el nombre. También contesta «¿qué tengo mañana?» con lo que hay en el Calendario. No borra. El modelo no la ejecuta.") {
                 HStack {
                     Text(app.board.agendaBadge)
                         .font(.subheadline.weight(.semibold))

@@ -89,7 +89,8 @@ actor EmbeddingEngine {
         let name = ((m.metaValue(forKey: "general.name") ?? "") + " " + (path as NSString).lastPathComponent).lowercased()
         let size = m.modelSizeBytes()
         let gemma = (m.metaValue(forKey: "general.architecture") ?? "").contains("gemma")
-        if gemma { prefixes = ("task: search result | query: ", "title: none | text: ") }
+        if name.contains("harrier") { prefixes = ("Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ", "") }
+        else if gemma { prefixes = ("task: search result | query: ", "title: none | text: ") }
         else if name.contains("e5") { prefixes = ("query: ", "passage: ") }
         else { prefixes = ("", "") }
         var made = name.contains("granite") ? Self.graniteProfile : name.contains("e5") ? Self.e5Profile : EmbeddingProfile(id: "", floor: 0.45, ceiling: 0.80, duplicate: 0.90)

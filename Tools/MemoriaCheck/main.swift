@@ -42,9 +42,38 @@ let preguntas2: [(String, Int)] = [
 let ajenas2 = ["buen día", "¿cómo se hace un nudo de corbata?", "decime la capital de Mongolia", "¿qué es un agujero negro?", "corregí esta frase: me fui a el cine", "¿cuántos litros tiene un galón?",
                "inventá un nombre para un barco pirata", "¿quién ganó el mundial 86?", "explicame qué es la inflación", "gracias, sos muy amable"]
 
+// Tercera batería (0.12): más grande, con fichas parecidas entre sí que compiten y preguntas ajenas que rozan los temas. No se usó para elegir nada.
+let fichas3: [(String, String)] = [
+    ("Mora", "Empieza las clases de natación los miércoles a las seis."), ("Mora", "Es alérgica a la penicilina."), ("Mora", "Su mejor amiga del jardín se llama Juana."), ("Mora", "Calza 28 y crece rápido."),
+    ("Nico", "Juega al fútbol en el club de San Miguel, de arquero."), ("Nico", "Es celíaco, nada de harina de trigo."), ("Papá", "Se jubiló del ferrocarril y arregla relojes."), ("Papá", "Lo operaron de la rodilla derecha, no puede caminar mucho."),
+    ("Auto", "La cubierta delantera izquierda está gastada."), ("Auto", "La verificación técnica vence en septiembre."), ("Auto", "Carga nafta súper, unos cuarenta litros."), ("Moto", "La Honda está guardada en lo de Martín."),
+    ("Casa", "El alquiler se ajusta cada seis meses por inflación."), ("Casa", "La térmica del living salta si prenden el horno y el aire juntos."), ("Casa", "El gasista matriculado es Osvaldo."), ("Casa", "La pintura del comedor es blanco tiza."),
+    ("Trabajo", "El informe mensual se entrega el último viernes."), ("Trabajo", "Romina es la nueva jefa de compras."), ("Trabajo", "La contraseña del wifi de la oficina está pegada en la heladera."), ("Trabajo", "Le prometieron home office los martes."),
+    ("Juego", "El personaje principal salta doble con el botón A."), ("Juego", "Falta componer la música del nivel del bosque."), ("Juego", "Los sprites se exportan a 512 píxeles."), ("Salud", "El dermatólogo le recetó una crema para los codos."),
+    ("Salud", "Duerme mal si toma café después de las cinco."), ("Salud", "Hace pilates por una contractura en el cuello."), ("Viaje", "El pasaporte vence en noviembre del año que viene."), ("Viaje", "Quieren alquilar una cabaña con parrilla en Tandil."),
+    ("Finanzas", "Está juntando para cambiar la computadora."), ("Finanzas", "La tarjeta cierra el día veinte."), ("Gustos", "No soporta el cilantro."), ("Gustos", "Su película preferida es El secreto de sus ojos."),
+    ("Mascotas", "La gata Frida se vacuna en abril."), ("Mascotas", "Toby le tiene terror a los fuegos artificiales."), ("Amigos", "Martín se casa en octubre en una quinta de Pilar."), ("Amigos", "Lucía se mudó a Barcelona por trabajo.")
+]
+let preguntas3: [(String, Int)] = [
+    ("¿qué día va a la pileta la nena?", 0), ("me piden en la guardia si Mora no puede tomar algún antibiótico", 1), ("¿a quién invito para que juegue con Mora?", 2), ("quiero comprarle zapatillas a Mora, ¿qué número?", 3),
+    ("¿en qué puesto ataja Nico?", 4), ("¿qué torta le puedo hacer a Nico?", 5), ("se me paró el reloj de pared, ¿quién me lo arregla?", 6), ("¿vamos a pata con mi viejo hasta la plaza?", 7),
+    ("¿qué goma tengo que cambiar?", 8), ("¿hasta cuándo tengo la VTV?", 9), ("¿qué le pongo al tanque?", 10), ("¿dónde quedó la Honda?", 11),
+    ("¿cada cuánto me aumentan el alquiler?", 12), ("se corta la luz en el living, ¿por qué será?", 13), ("hay olor a gas, ¿a quién llamo?", 14), ("quiero retocar la pared del comedor, ¿qué color era?", 15),
+    ("¿cuándo hay que mandar el informe?", 16), ("¿con quién hablo en compras?", 17), ("no me acuerdo la clave de internet de la oficina", 18), ("¿qué día trabajo desde casa?", 19),
+    ("¿con qué tecla salta el personaje?", 20), ("¿qué me falta para terminar el bosque?", 21), ("¿a qué resolución saco los dibujos del juego?", 22), ("se me resecó la piel de los brazos, ¿qué me habían dado?", 23),
+    ("¿me hace mal un cafecito a esta hora?", 24), ("¿por qué voy a pilates?", 25), ("¿tengo los documentos al día para viajar afuera?", 26), ("¿a dónde queríamos ir a hacer un asado?", 27),
+    ("¿para qué estoy ahorrando?", 28), ("¿conviene comprar hoy o después del cierre?", 29), ("¿qué hierba no le pongo a los tacos?", 30), ("recomendame qué volver a ver esta noche", 31),
+    ("¿cuándo la llevo a la veterinaria a Frida?", 32), ("¿qué hago con el perro en Año Nuevo?", 33), ("¿qué casamiento tengo este año?", 34), ("¿quién de mis amigos vive en España?", 35)
+]
+let ajenas3 = ["hola che, todo bien?", "¿cómo se juega al truco?", "escribí un mail pidiendo vacaciones", "¿qué es la inflación núcleo?", "¿cuánto mide el Aconcagua?", "decime sinónimos de rápido", "¿por qué el cielo es azul?",
+               "explicame qué es un sprite", "¿cuántos litros de nafta entran en un tanque común?", "¿quién inventó el reloj?", "contame la historia del ferrocarril argentino", "¿qué diferencia hay entre un gato y un tigre?",
+               "traducí al inglés: la casa es grande", "¿cómo se hace el pan?", "dame un consejo para hablar en público", "¿qué película ganó el Oscar en 2010?", "¿cómo funciona un pasaporte electrónico?", "ordená estos números: 5, 3, 9",
+               "¿qué ejercicios sirven para la espalda?", "inventá un trabalenguas", "¿qué es pilates?", "¿cuál es la capital de España?", "gracias, me re sirvió", "¿qué opinás del home office?"]
+
 func evaluar(_ etiqueta: String, gguf: String?, soloPalabras: Bool = false) async throws {
     try await evaluar(etiqueta + ", batería 1", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas, preguntas: preguntas, ajenas: ajenas)
     try await evaluar(etiqueta + ", batería 2 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas2, preguntas: preguntas2, ajenas: ajenas2)
+    try await evaluar(etiqueta + ", batería 3 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas3, preguntas: preguntas3, ajenas: ajenas3)
 }
 func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool, fichas: [(String, String)], preguntas: [(String, Int)], ajenas: [String]) async throws {
     let motor = EmbeddingEngine.shared
