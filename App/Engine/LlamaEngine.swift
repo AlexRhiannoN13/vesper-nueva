@@ -120,7 +120,7 @@ struct GenerationOutcome: Sendable {
 
 /// Cadena de muestreo propia: el envoltorio no expone min-p ni DRY.
 final class SamplerChain {
-    private let chain: UnsafeMutablePointer<llama_sampler>
+    let chain: UnsafeMutablePointer<llama_sampler>
 
     init(model: LlamaModel, params: GenerationParams, grammar: String? = nil) throws {
         guard let vocab = llama_model_get_vocab(model.modelPointer),
@@ -191,6 +191,8 @@ actor LlamaEngine {
 
     /// Lo medido con este modelo, para seguir desde ahí la próxima vez.
     var measuredPace: DraftPace { pace }
+    /// Lo que está leído ahora. Solo para comprobar el motor desde Tools/Laboratorio.
+    var cachedTokens: [llama_token] { processed }
     func resume(_ saved: DraftPace) { pace = saved }
 
     var current: LoadedModel? { loaded }
