@@ -7,6 +7,8 @@ final class CharlaLargaTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        // Si la pantalla se traba, cada consulta espera medio minuto: se corta y se informa.
+        executionTimeAllowance = 600
         app = XCUIApplication()
     }
 

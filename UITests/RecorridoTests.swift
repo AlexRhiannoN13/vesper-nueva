@@ -8,6 +8,7 @@ final class RecorridoTests: XCTestCase {
     override func setUp() {
         // Una corrida cuenta todo lo que falla. Solo se corta si el modelo no contesta: sin eso no hay qué mirar.
         continueAfterFailure = true
+        executionTimeAllowance = 3000
         app = XCUIApplication()
         // Permisos del sistema: se aceptan para que no tapen la pantalla.
         addUIInterruptionMonitor(withDescription: "permisos") { alert in

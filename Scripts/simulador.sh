@@ -53,7 +53,7 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
 code=0
-compilar test-without-building ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
+compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
 grep -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
 for n in 1 2 3 4; do
   [[ -f "$work/hilos-$n.txt" ]] || continue
