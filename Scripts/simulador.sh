@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compila la app para el simulador, siembra datos de la 0.10.17 y un modelo real, y corre el recorrido.
-# Uso: simulador.sh <modelo.gguf> <carpeta nueva de trabajo>
+# Uso: simulador.sh <modelo.gguf> <carpeta nueva de trabajo> [clase de pruebas, para correr solo esa]
 set -euo pipefail
-model="$1"; work="$2"; mkdir -p "$work"
+model="$1"; work="$2"; solo="${3:-}"; mkdir -p "$work"
 id=com.redskystudios.vespernueva
 udid="$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -23,7 +23,10 @@ data, model = sys.argv[1:]
 m = [{"id": "u1", "role": "user", "text": "Hola, soy un mensaje sembrado por la 0.10.17", "at": "2026-12-20T10:00:00Z"},
      {"id": "a1", "role": "assistant", "text": "Hola, ¿cómo va?", "at": "2026-12-20T10:00:05Z"}]
 old = [{"id": f"v{i}", "role": "user" if i % 2 == 0 else "assistant", "text": f"mensaje viejo número {i}", "at": "2026-11-20T10:00:00Z"} for i in range(40)]
-json.dump({"threads": [{"id": "t1", "title": "Charla de antes", "createdAt": "2026-12-20T10:00:00Z", "updatedAt": "2026-12-20T10:00:05Z", "messages": m},
+cuerpos = ["Sí.", "Dale, contame un poco más de eso.", "Lo más simple es separarlo en partes:\n\n- Primero lo urgente.\n- Después lo que se puede hacer sentado.\n- Al final, **lo que da fiaca**.",
+           "La idea es que cada paso sirva solo. " * 9, "Esto quedaría así:\n\n```\nfor paso in lista:\n    hacer(paso)\n```\n\nY listo.", "Un párrafo.\n\nOtro párrafo más largo, para que la altura cambie de una burbuja a la otra y la lista tenga que calcularla.\n\n1. Uno\n2. Dos\n3. Tres"]
+larga = [{"id": f"l{i}", "role": "user" if i % 2 == 0 else "assistant", "text": f"Paso {i}. " + cuerpos[(i * 7 + i // 5) % len(cuerpos)], "at": "2026-11-10T10:00:00Z"} for i in range(240)]
+json.dump({"threads": [{"id": "t2", "title": "Charla larga", "createdAt": "2026-11-10T10:00:00Z", "updatedAt": "2026-11-10T10:00:00Z", "messages": larga}, {"id": "t1", "title": "Charla de antes", "createdAt": "2026-12-20T10:00:00Z", "updatedAt": "2026-12-20T10:00:05Z", "messages": m},
                        {"id": "t0", "title": "Otra más vieja", "createdAt": "2026-11-20T10:00:00Z", "updatedAt": "2026-11-20T10:00:00Z", "messages": old}], "activeID": "t1"},
           open(f"{data}/chats.json", "w"))
 json.dump({"enabled": True, "groups": []}, open(f"{data}/memory.json", "w"))
@@ -50,8 +53,8 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
 code=0
-compilar test-without-building > "$work/test.log" 2>&1 || code=$?
-grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
+compilar test-without-building ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
+grep -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
 for n in 1 2 3 4; do
   [[ -f "$work/hilos-$n.txt" ]] || continue
   echo "== Qué hacía la app ($n)"; cat "$work/hilos-$n.txt"

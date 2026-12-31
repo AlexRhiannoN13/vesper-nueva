@@ -63,6 +63,7 @@ En CPU no se gana: verificar dos tokens cuesta casi el doble que uno. En una GPU
 |---|---|---|---|---|
 | E2B Q4_K_M, EPYC 7763 | 14,71 tok/s | 14,77 | 14,49 → 16,63 | 55 % |
 | 12B IQ3_XXS, Xeon 6975P, política anterior | 1,81 tok/s | 1,78 | 1,83 → 1,77 | 74 % (con 3: 53 %, 2,32 tokens por vuelta) |
+| 12B IQ3_XXS, Xeon 8370C, política actual | 1,25 tok/s | 1,21 | sin medir aparte | 91 % en lo que propone sola, 1,41 tokens por vuelta |
 | E4B QAT, EPYC 7763 | 8,52 tok/s | 7,86 | 8,73 → 8,64 | 57 % |
 | E4B QAT, Xeon 8573C, siempre 3 | 7,29 tok/s | 8,13 | 7,22 → 10,90 | 63 % |
 
@@ -76,6 +77,11 @@ Las primeras respuestas con un modelo nuevo salen más lentas, porque ahí prueb
 - `[memoria]`, `[simulador]`, `[forma]`: como en la 0.11.0.
 - No hay Swift en la máquina de trabajo: todo se compila en GitHub.
 - Las Mac de GitHub con Apple Silicon (`macos-26`) pueden no aparecer: cancela a los 15 minutos. Por eso se usa `macos-26-intel`, con el mismo Xcode 26.6; el IPA es igual, para arm64.
+
+- El simulador de GitHub (Mac Intel, todo en CPU) tarda minutos en dar la primera respuesta después de instalar: el motor escribe en unos 40 s y el resto es espera. En la 0.11.0 también pasaba (141,6 s en una Mac con Apple Silicon). Desde `1ba45b0` la consulta a iOS por el motor de memoria va en un hilo aparte y no puede demorar una respuesta.
+
+- `[solo simulador/charla]`: solo la pantalla del chat con 240 mensajes, sin modelo. Mide el procesador que pide quieta y al recorrerla, y que responda después de cerrar y reabrir.
+- **La pantalla del chat no guarda en `@State` nada que salga de medir las filas.** Hasta `3ef2055` (y en la 0.11.0) lo hacía siempre: cada medida redibujaba la charla entera, y al reabrir una charla larga el hilo principal podía no terminar nunca (corrida `52891263153`). Ahora se mide solo al elegir burbujas, y lo caro de cada fila queda en `RowCache`.
 
 ## Próximos pasos, por valor
 1. Medir en el iPhone (`PRUEBAS_0.12.0.md`) y ajustar con esos números.

@@ -23,7 +23,8 @@ struct ChatScreen: View {
     @State private var stickToTail = true
     @State private var choosing = false
     @State private var picked = BubbleSelection()
-    @State private var rowFrames: [String: CGRect] = [:]
+    /// Dónde está cada burbuja, solo mientras se eligen. Fuera del estado de la vista: guardarlo no redibuja la charla.
+    @State private var rows = RowFrames()
     @State private var showPlus = false
     @State private var copiedSelection = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -59,7 +60,7 @@ struct ChatScreen: View {
                             .padding(.horizontal, VK.Space.m)
                             .padding(.vertical, VK.Space.s)
                             .coordinateSpace(name: "chatList")
-                            .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
+                            .onPreferenceChange(RowFrameKey.self) { [rows] in rows.frames = $0 }
                             .background(alignment: .top) {
                                 TailScrollProbe { distance, userMoving in
                                     let near = ScrollFollow.isNearTail(distanceFromTail: distance)
@@ -317,7 +318,7 @@ struct ChatScreen: View {
                     .gesture(
                         DragGesture(minimumDistance: 2, coordinateSpace: .named("chatList"))
                             .onChanged { drag in
-                                guard let hit = rowFrames.first(where: { $0.value.minY <= drag.location.y && drag.location.y <= $0.value.maxY })?.key else { return }
+                                guard let hit = rows.frames.first(where: { $0.value.minY <= drag.location.y && drag.location.y <= $0.value.maxY })?.key else { return }
                                 guard !picked.contains(hit) else { return }
                                 picked.insert(hit)
                                 UISelectionFeedbackGenerator().selectionChanged()
@@ -328,9 +329,10 @@ struct ChatScreen: View {
             row(m)
         }
         .background(
-            GeometryReader { g in
+            // Medir cada fila todo el tiempo redibujaba la charla entera en cada cuadro, y al reabrirla podía no terminar nunca.
+            Group { if choosing { GeometryReader { g in
                 Color.clear.preference(key: RowFrameKey.self, value: [m.id: g.frame(in: .named("chatList"))])
-            }
+            } } }
         )
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? VK.venus.opacity(0.12) : Color.clear))
         .contentShape(Rectangle())
@@ -381,7 +383,7 @@ struct ChatScreen: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(Array(photos.enumerated()), id: \.offset) { _, name in
-                    if let url = app.attachmentURL(name), let image = UIImage(contentsOfFile: url.path) {
+                    if let url = app.attachmentURL(name), let image = RowCache.thumbnail(url) {
                         Button {
                             guard !choosing else { return }
                             openPhoto = name
@@ -461,7 +463,7 @@ struct ChatScreen: View {
                         }
                         Text(hour(m.at)).font(.caption2).foregroundStyle(VK.muted)
                         Spacer(minLength: 0)
-                        if SpeechText.prepare(m.text) != nil {
+                        if RowCache.speakable(m.text) {
                             let reading = speech.playingID == m.id
                             Button { app.toggleReadAloud(m) } label: {
                                 Image(systemName: reading ? "stop.circle.fill" : "speaker.wave.2")
@@ -643,12 +645,7 @@ struct ChatScreen: View {
         .accessibilityLabel("Aviso de la app: \(m.text)")
     }
 
-    private func hour(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "es_AR")
-        f.dateFormat = "HH:mm"
-        return f.string(from: date)
-    }
+    private func hour(_ date: Date) -> String { RowCache.hour(date) }
 
     // MARK: Compositor
 
@@ -974,13 +971,7 @@ struct ChatScreen: View {
 }
 
 enum ChatLinks {
-    static func view(_ text: String) -> Text {
-        guard text.contains("<http"),
-              let attr = try? AttributedString(markdown: text, options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
-            return Text(text)
-        }
-        return Text(attr)
-    }
+    @MainActor static func view(_ text: String) -> Text { RowCache.links(text).map { Text($0) } ?? Text(text) }
 }
 
 /// Imagen del chat, a pantalla completa, con guardar en Fotos.
@@ -1174,6 +1165,8 @@ private extension UIColor {
         self.init(red: CGFloat((vkHex >> 16) & 0xFF) / 255, green: CGFloat((vkHex >> 8) & 0xFF) / 255, blue: CGFloat(vkHex & 0xFF) / 255, alpha: 1)
     }
 }
+
+private final class RowFrames: @unchecked Sendable { var frames: [String: CGRect] = [:] }
 
 private struct RowFrameKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
