@@ -100,6 +100,11 @@ final class ToolRouterTests: XCTestCase {
     func testOnlySuspiciousMessagesReachTheModel() {
         XCTAssertTrue(ToolRouter.worthAsking("no me dejes olvidar de llamar al plomero"))
         XCTAssertTrue(ToolRouter.worthAsking("¿a cuánto está el dólar?"))
+        XCTAssertFalse(ToolRouter.worthAsking("ayer saqué una foto hermosa de mi perro"))
+        XCTAssertFalse(ToolRouter.worthAsking("me encantó el logo de esa marca"))
+        XCTAssertTrue(ToolRouter.worthAsking("quiero ver un dibujo de un gato"))
+        XCTAssertTrue(ToolRouter.worthAsking("mandá la foto al calendario del turno"))
+        XCTAssertEqual(ToolDecision.parse(#"{"accion":"ninguna"}"#), ToolDecision(action: .none, what: "", when: "", sure: false))
         XCTAssertFalse(ToolRouter.worthAsking("hola, cómo estás"))
         XCTAssertFalse(ToolRouter.worthAsking("contame un cuento de piratas"))
     }

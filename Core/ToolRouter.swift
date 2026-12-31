@@ -37,6 +37,17 @@ struct ToolDecision: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case action = "accion", what = "que", when = "cuando", sure = "seguro" }
 
+    init(action: Action, what: String, when: String, sure: Bool) { self.action = action; self.what = what; self.when = when; self.sure = sure }
+
+    /// «ninguna» viene sola: no hay nada más que escribir ni que esperar.
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        action = try box.decode(Action.self, forKey: .action)
+        what = try box.decodeIfPresent(String.self, forKey: .what) ?? ""
+        when = try box.decodeIfPresent(String.self, forKey: .when) ?? ""
+        sure = try box.decodeIfPresent(Bool.self, forKey: .sure) ?? false
+    }
+
     /// Acepta el JSON aunque venga con texto alrededor; si no cierra, `nil`.
     static func parse(_ raw: String) -> ToolDecision? {
         guard let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close else { return nil }
@@ -47,8 +58,8 @@ struct ToolDecision: Codable, Equatable, Sendable {
 enum ToolRouter {
     /// Fuerza la forma del JSON en llama.cpp: el modelo no puede escribir otra cosa.
     static let grammar = #"""
-    root ::= "{\"accion\":" accion ",\"que\":" texto ",\"cuando\":" texto ",\"seguro\":" logico "}"
-    accion ::= "\"ninguna\"" | "\"buscar\"" | "\"imagen\"" | "\"alarma\"" | "\"recordatorio\"" | "\"evento\"" | "\"mover\"" | "\"memorizar\""
+    root ::= "{\"accion\":\"ninguna\"}" | "{\"accion\":" accion ",\"que\":" texto ",\"cuando\":" texto ",\"seguro\":" logico "}"
+    accion ::= "\"buscar\"" | "\"imagen\"" | "\"alarma\"" | "\"recordatorio\"" | "\"evento\"" | "\"mover\"" | "\"memorizar\""
     texto ::= "\"" letra{0,240} "\""
     letra ::= [^"\\\x00-\x1F]
     logico ::= "true" | "false"
@@ -64,15 +75,15 @@ enum ToolRouter {
     - evento: pide anotar algo en el calendario con día u hora.
     - mover: pide cambiar de hora algo que ya está en el calendario.
     - memorizar: pide que VESPER recuerde un dato para siempre.
-    - ninguna: cualquier otra cosa. Contar algo, opinar, preguntar o charlar es ninguna.
+    - ninguna: cualquier otra cosa. Contar algo, opinar, preguntar o charlar es ninguna. En ese caso el JSON lleva solo accion.
     que: copiá del mensaje el asunto, sin inventar. cuando: copiá del mensaje el día y la hora, o dejalo vacío.
-    seguro: true solo si el pedido es claro. Si dudás, accion ninguna y seguro false.
+    seguro: true solo si el pedido es claro. Si dudás, accion ninguna.
     """
 
     /// Pocos ejemplos, para modelos chicos.
     static let examples: [(String, String)] = [
         ("no me dejes olvidar de llamar al plomero mañana a las 10", #"{"accion":"recordatorio","que":"llamar al plomero","cuando":"mañana a las 10","seguro":true}"#),
-        ("ayer fui al dentista y me dolió", #"{"accion":"ninguna","que":"","cuando":"","seguro":true}"#),
+        ("ayer fui al dentista y me dolió", #"{"accion":"ninguna"}"#),
         ("¿a cuánto está el dólar hoy?", #"{"accion":"buscar","que":"a cuánto está el dólar hoy","cuando":"","seguro":true}"#)
     ]
 
@@ -89,14 +100,17 @@ enum ToolRouter {
         "imagen", "dibuj", "ilustra", "foto", "logo", "memoriz", "anota", "tene en cuenta", "guarda", "programa", "mueve", "movel", "movem", "reprogram"
     ]
 
+    private static let imageCues: Set<String> = ["imagen", "dibuj", "ilustra", "foto", "logo"]
+
     /// Barato y sin modelo: la mayoría de los mensajes no pasa de acá y no pierde tiempo.
     static func worthAsking(_ text: String) -> Bool {
         let folded = SecretGuard.fold(text)
         let words = RequestShape.words(text)
         guard (2...60).contains(words.count) else { return false }
-        return cues.contains { cue in
-            cue.contains(" ") ? folded.contains(cue) : words.contains { $0.hasPrefix(cue) }
-        }
+        let found = cues.filter { cue in cue.contains(" ") ? folded.contains(cue) : words.contains { $0.hasPrefix(cue) } }
+        // «Ayer saqué una foto hermosa»: nombra una imagen sin pedir ninguna. Preguntarle al modelo sería esperar para nada.
+        if !found.isEmpty, found.allSatisfy(imageCues.contains) { return asksForAnImage(text) }
+        return !found.isEmpty
     }
 
     // MARK: Validación
