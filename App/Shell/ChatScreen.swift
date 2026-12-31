@@ -473,7 +473,7 @@ struct ChatScreen: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel(reading ? "Detener la lectura" : "Leer en voz alta")
                         }
-                        if app.remote.ready, app.remoteQuestion(for: m.id) != nil {
+                        if app.remote.ready, app.hasRemoteQuestion(for: m.id) {
                             Button { cover = .remote(m.id) } label: {
                                 Image(systemName: "server.rack").foregroundStyle(VK.muted).frame(minWidth: 28, minHeight: 28)
                             }

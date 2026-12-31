@@ -244,6 +244,12 @@ extension AppModel {
         return (messages[asked].text, Array(messages[..<asked]))
     }
 
+    /// Lo mismo sin copiar la charla: se pregunta por cada burbuja que se dibuja.
+    func hasRemoteQuestion(for replyID: String) -> Bool {
+        guard let messages = archive.active?.messages, let reply = messages.lastIndex(where: { $0.id == replyID }) else { return false }
+        return messages[..<reply].contains { $0.role == .user }
+    }
+
     /// Se llama solo desde el botón Enviar de la hoja que muestra el texto.
     func askRemote(_ draft: RemoteDraft) {
         guard !busy, remote.ready else { return }
