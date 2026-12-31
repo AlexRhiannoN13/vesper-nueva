@@ -2,10 +2,16 @@
 
 ## La 0.13.0 en corto
 Rama `vesper-0.13.0`, salida de `vesper-0.12.0`, que ya está entregada y no se toca. Lo que suma:
-- **«Probar este iPhone»** (`Core/PhoneTest.swift`, `AppModel+PhoneTest.swift`): doce textos fijos, en el orden con, sin, sin, con acelerador, para que el calor pese igual. Deja un informe para copiar. Con esos números de Alex se decide lo siguiente.
+- **«Probar este iPhone»** (`Core/PhoneTest.swift`, `AppModel+PhoneTest.swift`): doce textos fijos, en el orden con, sin, sin, con acelerador, para que el calor pese igual. Deja un informe para copiar. Con esos números de Alex se decide lo siguiente. Antes de medir guarda lo ya leído de la charla abierta (`keepRead`), para no releerla después.
 - **Dictado de iOS 26** (`ModernEar.swift`): opcional, apagado de fábrica. Solo se comprueba en el iPhone.
 - **Ruteo corto:** si el mensaje no es un pedido, el modelo contesta `{"accion":"ninguna"}`. Con Qwen 3.5 y 3.8 9B Q4_K_M: 6 de 6 pedidos útiles, 0 de más (`058f247`). Con Gemma 4 12B IQ3_XXS: 6 de 6 y 1 de más, «me acordé de que mañana juega Boca»; esa frase ya no llega al modelo.
 - **Galería y fotos del chat con miniaturas** (`RowCache.thumbnail`). Tocar una foto sigue abriendo la original.
+
+**Pruebas en el simulador** (Mac Intel de GitHub, Qwen 3.5 0.8B Q4_K_M, sin iPhone): `RecorridoTests` pasó entero en `0742eb5` (job 163953184502), `CharlaLargaTests` en `da9bd09` y `VueltaTests` en `be419f4` (job 163971923260): después de cerrar la app retomó 348 de 409 tokens, y después de la prueba de velocidad 374 de 393. Se repite con `solo simulador/vuelta`.
+
+**Entregada:** código `be419f4`, IPA en la corrida 52960498843.
+
+**La espera de varios minutos en la primera respuesta del simulador** venía de llama.cpp: al abrir compila sus funciones para la placa gráfica, aunque en el simulador el modelo corra en el procesador. Las pruebas la saltean con `GGML_METAL_DEVICES=0`. En el iPhone la placa sí se usa, así que esa preparación existe. El paquete oficial de llama.cpp trae esas funciones como texto y las compila en el teléfono; iOS debería guardarlas para la próxima vez (sin medir). «Probar este iPhone» informa cuánto tarda en cargar: si es mucho, la mejora es armar un paquete propio con `default.metallib` y `ggml-tensor.metallib` ya compilados.
 
 El próximo paso depende de los números del iPhone. Lo de abajo es de la 0.12.0 y sigue valiendo.
 
