@@ -63,8 +63,8 @@ final class Drafter {
     /// - Parameters:
     ///   - last: el último token elegido, que todavía no está en la memoria; `position` es el lugar que va a ocupar.
     ///   - hidden: lo que el modelo grande «pensaba» al elegirlo.
-    ///   - floor: si duda más que esto, deja de proponer.
-    func propose(after last: llama_token, at position: Int, hidden: [Float], limit: Int, floor: Float) -> [llama_token] {
+    ///   - judge: con cada propuesta y su confianza, dice si va y si conviene pedir otra.
+    func propose(after last: llama_token, at position: Int, hidden: [Float], limit: Int, judge: (llama_token, Float) -> DraftPace.Verdict) -> [llama_token] {
         guard limit > 0, hidden.count == width else { return [] }
         var out: [llama_token] = []
         var token = last
@@ -80,9 +80,10 @@ final class Drafter {
             }
             guard ready, llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0, let logits = llama_get_logits_ith(context, index) else { break }
             let (best, sure) = Self.top(logits, count: vocabulary)
-            guard sure >= floor else { break }
+            let verdict = judge(best, sure)
+            guard verdict != .stop else { break }
             out.append(best)
-            guard out.count < limit, let row = llama_get_embeddings_nextn_ith(context, index) else { break }
+            guard verdict == .more, out.count < limit, let row = llama_get_embeddings_nextn_ith(context, index) else { break }
             token = best
             state = Array(UnsafeBufferPointer(start: row, count: width))
         }

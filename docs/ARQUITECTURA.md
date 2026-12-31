@@ -248,7 +248,7 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 ### Escribir de a varios tokens
 - Un borrador propone los próximos tokens y el modelo grande los comprueba en un solo lote. En cada lugar se muestrea igual que siempre; si coincide con lo propuesto, se sigue; si no, vale lo muestreado y se tira el resto. Lo que se escribe lo decide siempre el modelo grande.
 - Dos fuentes: repetir lo que siguió la última vez que aparecieron estos cuatro tokens (sin archivo, sirve al copiar o citar), y el acelerador de Gemma 4, que lee la caché del grande y no escribe en ella.
-- `DraftPace` mide tokens por segundo con 0, 1, 2, 3 y 5 propuestas, usa la que más rinde y vuelve a probar sus vecinas cada 28 vueltas. Si nada rinde, queda en 0: escribir de a uno, como en la 0.11.0. Lo aprendido se guarda por modelo.
+- `DraftPace` aprende en el iPhone tres cosas: cuánto tarda una vuelta sola y cuánto suma cada propuesto, cuánto tarda el borrador, y cuántas veces acierta cuando dice estar así de seguro. Un token se propone solo si lo que se espera ganar por milisegundo supera lo que ya se viene logrando. Así se suelta al copiar o listar y se frena en la charla libre, palabra por palabra. Si no rinde, queda escribiendo de a uno, como en la 0.11.0.
 - Gemma vuelve atrás borrando de la caché. Qwen 3.5 y 3.8 usan `n_rs_seq` (copias del estado de los últimos tokens).
 - A temperatura 0 el texto puede no ser idéntico letra por letra: el tamaño del lote cambia el redondeo de punto flotante, y en un empate gana otro token. `Tools/Laboratorio/escritura` repasa cada token de a uno y dice cuán cerca estaba.
 

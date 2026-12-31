@@ -187,7 +187,7 @@ actor LlamaEngine {
     /// Lo que el modelo grande «pensaba» en la última salida. Lo necesita el acelerador.
     private var hidden: [Float] = []
     /// Lo más que se propone por vuelta: también fija cuántas salidas reserva el motor.
-    private static let draftLimit = DraftPace.choices.max() ?? 0
+    private static let draftLimit = DraftPace.limit
 
     /// Lo medido con este modelo, para seguir desde ahí la próxima vez.
     var measuredPace: DraftPace { pace }
@@ -610,16 +610,29 @@ actor LlamaEngine {
             return
         }
         let room = Int(context.contextSize()) - processed.count - 2
-        let asked = draftKind == .off ? 0 : min(pace.next(), room)
-        let began = DispatchTime.now().uptimeNanoseconds
-        var guesses: [llama_token] = []
-        if asked > 0 {
-            echo.track(processed)
-            guesses = echo.propose(after: processed, last: last, limit: asked)
-            if guesses.isEmpty, let drafter {
-                guesses = drafter.propose(after: last, at: processed.count, hidden: hidden, limit: asked, floor: 0.6)
+        func clock() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000 }
+        let began = clock()
+        var guesses: [llama_token] = [], asked = 0
+        if draftKind != .off {
+            let open = pace.begin(room: room, draftCosts: drafter != nil)
+            if open > 0 {
+                echo.track(processed)
+                let repeated = echo.propose(after: processed, last: last, limit: open)
+                if !repeated.isEmpty {
+                    for token in repeated {
+                        let verdict = pace.weigh(token: token, confidence: nil)
+                        if verdict != .stop { guesses.append(token) }
+                        if verdict != .more { break }
+                    }
+                } else if let drafter {
+                    guesses = drafter.propose(after: last, at: processed.count, hidden: hidden, limit: open) { token, confidence in
+                        asked += 1
+                        return pace.weigh(token: token, confidence: confidence)
+                    }
+                }
             }
         }
+        let checking = clock()
         if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
         let start = processed.count
         try decode([last] + guesses, everyOutput: true, context: context, batch: batch)
@@ -637,9 +650,7 @@ actor LlamaEngine {
         writer.rounds += 1
         writer.drafted += guesses.count
         writer.hits += hits
-        // Si no hubo nada para proponer sin modelo, fue una vuelta común.
-        let honest = guesses.isEmpty && drafter == nil ? 0 : asked
-        pace.record(asked: honest, proposed: guesses.count, accepted: hits, milliseconds: Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000)
+        if draftKind != .off { pace.record(chosen: chosen, verify: clock() - checking, draft: checking - began, asked: asked) }
     }
 
     private func remember(_ context: LlamaContext, row: Int) {

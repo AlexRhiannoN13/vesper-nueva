@@ -2,83 +2,165 @@ import Foundation
 
 /// Escribir de a varios tokens. Un borrador barato propone los próximos y el modelo grande los comprueba todos juntos:
 /// lo que se escribe lo decide siempre el modelo grande, con el mismo muestreo de siempre. Si el borrador se equivoca, solo se pierde tiempo.
-/// Cuánto conviene arriesgar depende del iPhone, del modelo, del tema y de la temperatura: por eso se mide en vivo.
+///
+/// Acá se decide cuánto arriesgar, vuelta por vuelta. Se aprende en este iPhone, con este modelo:
+/// - cuánto tarda una vuelta sola y cuánto suma cada token propuesto (una recta sobre lo medido, que olvida lo viejo: el calor la mueve);
+/// - cuánto tarda el borrador;
+/// - cuántas veces acierta cuando dice estar así de seguro.
+/// Un token se propone solo si lo que se espera ganar por milisegundo supera lo que ya se viene logrando.
 struct DraftPace: Codable, Equatable, Sendable {
-    /// Cuántos tokens se proponen por vuelta. 0 = de a uno, como siempre.
-    static let choices = [0, 1, 2, 3, 5]
-    /// Peso de lo viejo en cada vuelta nueva: el calor cambia la velocidad, así que lo medido envejece.
-    static let memory = 0.94
-    static let trials = 3
-    static let recheck = 28
+    /// Lo más que se propone por vuelta.
+    static let limit = 5
+    /// Cada cuántas vueltas con propuestas se hace una sola, para saber cuánto tarda sin ellas.
+    static let plainEvery = 48
 
-    struct Arm: Codable, Equatable, Sendable {
-        var tokens = 0.0
-        var milliseconds = 0.0
-        var rounds = 0
-        /// Tokens por segundo medidos con esta cantidad.
-        var speed: Double { milliseconds > 0 ? tokens * 1000 / milliseconds : 0 }
-    }
+    enum Verdict: Equatable, Sendable { case stop, last, more }
 
-    private(set) var arms: [Arm] = Array(repeating: Arm(), count: DraftPace.choices.count)
+    /// Confianza del borrador, de «empate» a «sin dudas». La última casilla es para lo repetido, que no trae confianza.
+    private static let edges: [Float] = [0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.995]
+    private static let middles = [0.55, 0.65, 0.75, 0.85, 0.925, 0.965, 0.9875, 0.9975, 0.7]
+    private static let echoSlot = 8
+    private static let slots = middles.count
+
+    /// Aciertos y casos por casilla; las primeras son del primer token propuesto, las otras de los siguientes.
+    private(set) var hits: [Double] = Self.middles.map { $0 * 4 } + Self.middles.map { $0 * 4 }
+    private(set) var cases: [Double] = Array(repeating: 4, count: Self.slots * 2)
+    /// Sumas para la recta tiempo = sola + porToken × propuestos.
+    private var fit: [Double] = [0, 0, 0, 0, 0]
+    /// Lo que tarda el borrador en cada token, en ms.
+    private var step: Double?
+    /// Velocidad lograda: rápida para decidir, lenta para mostrar.
+    private var recent = Speed(), overall = Speed()
     private(set) var rounds = 0
+    private var sincePlain = 0
     private(set) var proposed = 0
     private(set) var accepted = 0
+
     /// Solo para medir: siempre esta cantidad.
     var fixed: Int?
 
-    init() {}
-
-    private enum CodingKeys: String, CodingKey { case arms }
-
-    /// Lo guardado sirve de punto de partida: se vuelve a comprobar una vez cada cantidad que valga la pena.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let saved = try c.decode([Arm].self, forKey: .arms)
-        guard saved.count == Self.choices.count, saved.allSatisfy({ $0.speed.isFinite && $0.speed >= 0 && $0.rounds >= 0 }) else { return }
-        arms = saved.map { arm in
-            guard arm.milliseconds > 0 else { return Arm() }
-            // Poco peso: dos vueltas de verdad alcanzan para corregirlo.
-            let share = min(1, 2 * 100 / arm.milliseconds)
-            return Arm(tokens: arm.tokens * share, milliseconds: arm.milliseconds * share, rounds: min(arm.rounds, Self.trials))
-        }
+    private struct Speed: Codable, Equatable, Sendable {
+        var tokens = 0.0
+        var milliseconds = 0.0
+        mutating func add(_ t: Double, _ ms: Double, keep: Double) { tokens = tokens * keep + t; milliseconds = milliseconds * keep + ms }
+        var perMillisecond: Double { milliseconds > 0 ? tokens / milliseconds : 0 }
     }
 
-    /// Qué cantidad rinde más según lo medido.
-    var best: Int { arms.indices.max { arms[$0].speed < arms[$1].speed } ?? 0 }
-    var bestChoice: Int { Self.choices[best] }
+    // La vuelta en curso.
+    private struct Try: Equatable, Sendable { var slot: Int; var token: Int32 }
+    private var tries: [Try] = []
+    private var chance = 1.0
+    private var sent = 0
+    private var ceiling = 0
+
+    private enum CodingKeys: String, CodingKey { case hits, cases, fit, step, overall, rounds }
+
+    init() {}
+
+    /// Lo guardado es un punto de partida: pesa poco, para corregirse en pocas vueltas si el teléfono está en otro estado.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let h = try c.decode([Double].self, forKey: .hits), n = try c.decode([Double].self, forKey: .cases)
+        let f = try c.decode([Double].self, forKey: .fit)
+        guard h.count == Self.slots * 2, n.count == h.count, f.count == 5, zip(h, n).allSatisfy({ $0 >= 0 && $1 > 0 && $0 <= $1 && $1.isFinite }), f.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return }
+        for i in h.indices {
+            let share = min(1, 12 / n[i])
+            hits[i] = h[i] * share
+            cases[i] = n[i] * share
+        }
+        if f[0] > 0 { fit = f.map { $0 * min(1, 6 / f[0]) } }
+        step = try c.decodeIfPresent(Double.self, forKey: .step).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        overall = (try? c.decode(Speed.self, forKey: .overall)) ?? Speed()
+        rounds = try c.decodeIfPresent(Int.self, forKey: .rounds) ?? 0
+    }
+
+    /// (vuelta sola, lo que suma cada propuesto), en ms.
+    private var cost: (alone: Double, each: Double)? {
+        let (w, k, kk, t, kt) = (fit[0], fit[1], fit[2], fit[3], fit[4])
+        guard w > 0, t > 0 else { return nil }
+        let spread = w * kk - k * k
+        if spread / (w * w) > 0.02 {
+            let each = (w * kt - k * t) / spread, alone = (t - each * k) / w
+            if alone > 0 { return (alone, max(each, alone * 0.02)) }
+        }
+        // Todavía no hay variedad: se supone que cada uno suma un 30 %.
+        let alone = t / (w + 0.3 * k)
+        return (alone, 0.3 * alone)
+    }
+
+    /// Tokens por segundo escribiendo de a uno, según la recta.
+    var plainSpeed: Double { cost.map { 1000 / $0.alone } ?? 0 }
+    /// Tokens por segundo que se vienen logrando.
+    var speed: Double { overall.perMillisecond * 1000 }
     var acceptance: Double { proposed > 0 ? Double(accepted) / Double(proposed) : 0 }
+    /// Hay bastante medido como para mostrarlo.
+    var settled: Bool { rounds >= 40 && speed > 0 && plainSpeed > 0 }
+    var helps: Bool { speed > plainSpeed * 1.02 }
 
-    /// Cuántos proponer ahora.
-    func next() -> Int { fixed ?? Self.choices[arm()] }
+    /// Lo mínimo que tiene que rendir algo para valer la pena, en tokens por ms.
+    private func bar(_ alone: Double) -> Double { max(1 / alone, recent.perMillisecond) }
 
-    private func arm() -> Int {
-        // Primero, unas vueltas con cada una, de menor a mayor; se corta si crecer ya no rinde.
-        for index in arms.indices where arms[index].rounds < Self.trials {
-            if index >= 3, arms[index - 1].speed < arms[index - 2].speed * 0.97 { break }
-            return index
+    // MARK: Una vuelta
+
+    /// - Returns: cuántos se pueden proponer; 0 = de a uno.
+    mutating func begin(room: Int, draftCosts: Bool) -> Int {
+        tries = []
+        chance = 1
+        sent = 0
+        ceiling = max(0, min(Self.limit, room))
+        if let fixed { ceiling = min(ceiling, fixed); return ceiling }
+        guard let (alone, each) = cost else { ceiling = 0; return 0 }
+        if sincePlain >= Self.plainEvery { ceiling = 0; return 0 }
+        guard draftCosts else { return ceiling }
+        // Preguntarle al borrador también cuesta. Si es caro y viene errando, se le pregunta de vez en cuando.
+        let ask = step ?? alone * 0.1
+        if ask <= alone * 0.15 || rounds % 8 == 0 { return ceiling }
+        let first = hits[..<Self.echoSlot].reduce(0, +) / cases[..<Self.echoSlot].reduce(0, +)
+        if first / (each + ask) <= bar(alone) { ceiling = 0 }
+        return ceiling
+    }
+
+    /// ¿Se manda este token propuesto? ¿Se pide otro? `confidence` nil = es una repetición.
+    mutating func weigh(token: Int32, confidence: Float?) -> Verdict {
+        guard sent < ceiling else { return .stop }
+        let slot = (confidence.map { c in Self.edges.filter { c >= $0 }.count } ?? Self.echoSlot) + (sent > 0 ? Self.slots : 0)
+        // Aunque no se mande, sirve para aprender: al comprobar se ve si habría acertado.
+        tries.append(Try(slot: slot, token: token))
+        if fixed == nil {
+            guard let (alone, each) = cost else { return .stop }
+            let reach = chance * hits[slot] / cases[slot]
+            guard reach / each > bar(alone) else { return .stop }
+            chance = reach
+            sent += 1
+            let ask = confidence == nil ? 0 : step ?? alone * 0.1
+            return sent < ceiling && chance * 0.7 / (each + ask) > bar(alone) ? .more : .last
         }
-        // De tanto en tanto se mira a los vecinos de la mejor: el tema o el calor pueden haber cambiado.
-        let top = best
-        if rounds % Self.recheck == Self.recheck - 1 {
-            let side = (rounds / Self.recheck) % 2 == 0 ? top + 1 : top - 1
-            if arms.indices.contains(side) { return side }
-            return top == 0 ? 1 : 0
-        }
-        return top
+        sent += 1
+        return sent < ceiling ? .more : .last
     }
 
     /// - Parameters:
-    ///   - asked: lo que devolvió `next()`.
-    ///   - proposed: cuántos propuso de verdad el borrador (puede cortar antes si duda).
-    ///   - accepted: cuántos coincidieron.
-    mutating func record(asked: Int, proposed: Int, accepted: Int, milliseconds: Double) {
-        guard let index = Self.choices.firstIndex(of: asked), milliseconds > 0, milliseconds.isFinite else { return }
+    ///   - chosen: lo que eligió el modelo grande, en orden. El último es el que cortó.
+    ///   - verify: ms de comprobar y elegir. `draft`: ms del borrador, para `asked` tokens.
+    mutating func record(chosen: [Int32], verify: Double, draft: Double, asked: Int) {
         rounds += 1
-        self.proposed += proposed
-        self.accepted += accepted
-        arms[index].tokens = arms[index].tokens * Self.memory + Double(accepted + 1)
-        arms[index].milliseconds = arms[index].milliseconds * Self.memory + milliseconds
-        arms[index].rounds += 1
+        let good = max(0, chosen.count - 1)
+        proposed += sent
+        accepted += good
+        for (i, item) in tries.enumerated() where i < chosen.count {
+            hits[item.slot] = hits[item.slot] * 0.99 + (chosen[i] == item.token ? 1 : 0)
+            cases[item.slot] = cases[item.slot] * 0.99 + 1
+        }
+        guard verify > 0, verify.isFinite, draft >= 0, draft.isFinite else { return }
+        // Un tropiezo del sistema (otra app, un cartel) no cuenta.
+        if cost.map({ verify < 4 * ($0.alone + $0.each * Double(sent)) }) ?? true {
+            let k = Double(sent), new = [1, k, k * k, verify, verify * k]
+            fit = zip(fit, new).map { $0 * 0.97 + $1 }
+            recent.add(Double(chosen.count), verify + draft, keep: 0.95)
+            overall.add(Double(chosen.count), verify + draft, keep: 0.995)
+        }
+        if asked > 0 { step = step.map { $0 * 0.9 + draft / Double(asked) * 0.1 } ?? draft / Double(asked) }
+        sincePlain = sent == 0 ? 0 : sincePlain + 1
     }
 }
 

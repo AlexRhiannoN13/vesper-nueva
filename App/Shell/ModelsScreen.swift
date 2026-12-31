@@ -128,13 +128,12 @@ struct ModelsScreen: View {
 
     /// Lo que se midió en este iPhone, no una promesa.
     private func speed(_ entry: ModelEntry) -> String {
-        guard let pace = DraftLog.load(.standard).paces[app.draftKey(entry)], pace.arms[0].speed > 0, pace.arms.dropFirst().contains(where: { $0.speed > 0 }) else {
+        guard let pace = DraftLog.load(.standard).paces[app.draftKey(entry)], pace.settled else {
             return "Acelerador listo. Se mide solo en las primeras respuestas."
         }
-        let plain = pace.arms[0].speed, best = pace.arms[pace.best].speed
-        return pace.best == 0
-            ? "Acelerador en pausa: acá no rinde (\(rate(plain)) tok/s sin él)."
-            : "Acelerador en uso: \(rate(best)) tok/s contra \(rate(plain)) sin él."
+        return pace.helps
+            ? "Acelerador en uso: \(rate(pace.speed)) tok/s contra \(rate(pace.plainSpeed)) sin él."
+            : "Acelerador en espera: por ahora acá no suma (\(rate(pace.plainSpeed)) tok/s)."
     }
 
     private func rate(_ value: Double) -> String { String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") }

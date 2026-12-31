@@ -2,80 +2,117 @@ import XCTest
 @testable import VesperNuevaCore
 
 final class DraftPaceTests: XCTestCase {
-    /// Un iPhone inventado: escribir de a uno cuesta `one`; cada token propuesto suma `extra`; cada propuesta acierta con probabilidad `hit`.
+    /// Un iPhone inventado. `alone`: ms de una vuelta sola; `each`: lo que suma cada propuesto; `step`: lo que tarda el borrador por token.
+    /// `easy`: qué parte del texto es fácil de adivinar.
     private struct Phone {
-        var one = 100.0, extra = 12.0, hit = 0.6, overhead = 15.0
+        var alone = 100.0, each = 15.0, step = 6.0, easy = 0.45
         var seed: UInt64 = 42
         mutating func random() -> Double {
             seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Double(seed >> 11) / Double(1 << 53)
         }
-        mutating func round(_ n: Int) -> (accepted: Int, ms: Double) {
-            var ok = 0
-            while ok < n, random() < hit { ok += 1 }
-            return (ok, n == 0 ? one : one + overhead + extra * Double(n))
+        mutating func guess(_ depth: Int) -> (confidence: Float, right: Bool) {
+            let c = random() < easy ? 0.95 + 0.05 * random() : 0.5 + 0.45 * random()
+            return (Float(c), random() < pow(c, depth == 0 ? 1.5 : 2.5) * 0.97)
         }
     }
 
+    /// - Returns: tokens por segundo.
     private func write(_ pace: inout DraftPace, _ phone: inout Phone, tokens: Int) -> Double {
         var done = 0, ms = 0.0
         while done < tokens {
-            let n = pace.next()
-            let r = phone.round(n)
-            pace.record(asked: n, proposed: n, accepted: r.accepted, milliseconds: r.ms)
-            done += r.accepted + 1
-            ms += r.ms
+            var sent = 0, asked = 0, right: [Bool] = []
+            if pace.begin(room: 100, draftCosts: true) > 0 {
+                ask: while true {
+                    let g = phone.guess(sent)
+                    asked += 1
+                    right.append(g.right)
+                    switch pace.weigh(token: 1, confidence: g.confidence) {
+                    case .stop: break ask
+                    case .last: sent += 1; break ask
+                    case .more: sent += 1
+                    }
+                }
+            }
+            let good = right.prefix(sent).prefix { $0 }.count
+            // Lo que elige el modelo: 1 si coincide con lo propuesto.
+            let last: Int32 = good < right.count && right[good] ? 1 : 2
+            let verify = phone.alone + phone.each * Double(sent), draft = phone.step * Double(asked)
+            pace.record(chosen: Array(repeating: 1, count: good) + [last], verify: verify, draft: draft, asked: asked)
+            done += good + 1
+            ms += verify + draft
         }
         return Double(done) * 1000 / ms
     }
 
     func testStartsWritingOneByOne() {
-        XCTAssertEqual(DraftPace().next(), 0, "Lo primero es saber cuánto tarda sin arriesgar")
+        var pace = DraftPace()
+        XCTAssertEqual(pace.begin(room: 100, draftCosts: true), 0, "Lo primero es saber cuánto tarda sin arriesgar")
+        XCTAssertFalse(pace.settled)
     }
 
-    func testGoodDraftEndsFasterThanPlain() {
-        var pace = DraftPace(), phone = Phone(hit: 0.75)
-        let speed = write(&pace, &phone, tokens: 1500)
-        XCTAssertGreaterThan(speed, 13, "De a uno serían 10 por segundo")
-        XCTAssertGreaterThanOrEqual(pace.bestChoice, 2)
-        XCTAssertEqual(pace.acceptance, 0.6, accuracy: 0.25)
+    func testGoodDraftWritesFaster() {
+        var pace = DraftPace(), phone = Phone()
+        XCTAssertGreaterThan(write(&pace, &phone, tokens: 600), 14.5, "De a uno serían 10 por segundo")
+        XCTAssertTrue(pace.settled && pace.helps)
+        XCTAssertEqual(pace.plainSpeed, 10, accuracy: 0.6, "Lo que se muestra como «sin él» tiene que ser verdad")
+        XCTAssertGreaterThan(pace.acceptance, 0.6)
     }
 
-    func testBadDraftIsAbandoned() {
-        var pace = DraftPace(), phone = Phone(extra: 40, hit: 0.1, overhead: 40)
-        let speed = write(&pace, &phone, tokens: 1500)
-        XCTAssertEqual(pace.bestChoice, 0)
-        XCTAssertGreaterThan(speed, 9.3, "Probar no puede costar más de unos puntos sobre 10 por segundo")
+    func testWorthlessDraftCostsAlmostNothing() {
+        var pace = DraftPace(), phone = Phone(each: 90, step: 20)
+        XCTAssertGreaterThan(write(&pace, &phone, tokens: 1500), 9.6, "Probar no puede costar más de unos puntos sobre 10 por segundo")
+        XCTAssertFalse(pace.helps)
     }
 
-    func testFollowsAChangeOfTopicAndHeat() {
-        var pace = DraftPace(), phone = Phone(hit: 0.8)
-        _ = write(&pace, &phone, tokens: 800)
-        XCTAssertGreaterThan(pace.bestChoice, 0)
-        phone.hit = 0.05; phone.one = 180; phone.extra = 60; phone.overhead = 60
-        _ = write(&pace, &phone, tokens: 1500)
-        XCTAssertEqual(pace.bestChoice, 0)
-        phone = Phone(hit: 0.85)
-        _ = write(&pace, &phone, tokens: 2500)
-        XCTAssertGreaterThan(pace.bestChoice, 0, "Si vuelve a convenir, lo tiene que descubrir")
+    func testFollowsTheTopicWithoutWaiting() {
+        var pace = DraftPace(), phone = Phone(easy: 0.1)
+        _ = write(&pace, &phone, tokens: 500)
+        phone.easy = 0.95
+        XCTAssertGreaterThan(write(&pace, &phone, tokens: 200), 18, "Al copiar o listar tiene que soltarse enseguida")
+    }
+
+    func testFollowsTheHeat() {
+        var pace = DraftPace(), phone = Phone()
+        _ = write(&pace, &phone, tokens: 500)
+        phone.alone = 180; phone.each = 27; phone.step = 11
+        _ = write(&pace, &phone, tokens: 500)
+        XCTAssertEqual(pace.plainSpeed, 1000 / 180, accuracy: 0.6)
+    }
+
+    func testHiccupsAreIgnored() {
+        var pace = DraftPace(), phone = Phone()
+        _ = write(&pace, &phone, tokens: 300)
+        let before = pace.plainSpeed
+        _ = pace.begin(room: 100, draftCosts: true)
+        pace.record(chosen: [1], verify: 9_000, draft: 0, asked: 0)
+        XCTAssertEqual(pace.plainSpeed, before, accuracy: 0.01)
+    }
+
+    func testRoomIsRespected() {
+        var pace = DraftPace(), phone = Phone(easy: 1)
+        _ = write(&pace, &phone, tokens: 200)
+        XCTAssertLessThanOrEqual(pace.begin(room: 1, draftCosts: true), 1)
+        XCTAssertEqual(pace.begin(room: -3, draftCosts: true), 0)
+        XCTAssertEqual(pace.weigh(token: 1, confidence: 1), .stop)
+    }
+
+    func testRepetitionsAreFree() {
+        var pace = DraftPace()
+        for _ in 0..<3 { _ = pace.begin(room: 100, draftCosts: false); pace.record(chosen: [7], verify: 100, draft: 0, asked: 0) }
+        XCTAssertEqual(pace.begin(room: 100, draftCosts: false), DraftPace.limit)
+        XCTAssertNotEqual(pace.weigh(token: 7, confidence: nil), .stop)
     }
 
     func testSavedPaceIsAStartingPoint() throws {
-        var pace = DraftPace(), phone = Phone(hit: 0.8)
+        var pace = DraftPace(), phone = Phone()
         _ = write(&pace, &phone, tokens: 1000)
-        let back = try JSONDecoder().decode(DraftPace.self, from: JSONEncoder().encode(pace))
-        XCTAssertEqual(back.bestChoice, pace.bestChoice)
-        XCTAssertEqual(back.next(), pace.bestChoice, "No repite toda la prueba en cada carga")
-        let broken = try JSONDecoder().decode(DraftPace.self, from: Data(#"{"arms":[]}"#.utf8))
-        XCTAssertEqual(broken, DraftPace())
-    }
-
-    func testIgnoresNonsense() {
-        var pace = DraftPace()
-        pace.record(asked: 4, proposed: 4, accepted: 4, milliseconds: 10)
-        pace.record(asked: 1, proposed: 1, accepted: 1, milliseconds: 0)
-        pace.record(asked: 1, proposed: 1, accepted: 1, milliseconds: .nan)
-        XCTAssertEqual(pace, DraftPace())
+        var back = try JSONDecoder().decode(DraftPace.self, from: JSONEncoder().encode(pace))
+        XCTAssertEqual(back.plainSpeed, pace.plainSpeed, accuracy: 0.1)
+        XCTAssertGreaterThan(back.begin(room: 100, draftCosts: true), 0, "No empieza de cero en cada carga")
+        for broken in [#"{"hits":[],"cases":[],"fit":[]}"#, #"{"hits":[1],"cases":[0],"fit":[0,0,0,0,0]}"#] {
+            XCTAssertEqual(try JSONDecoder().decode(DraftPace.self, from: Data(broken.utf8)), DraftPace())
+        }
     }
 
     func testLogKeepsOnlyAFewModels() {
