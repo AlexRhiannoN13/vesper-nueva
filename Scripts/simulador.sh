@@ -32,10 +32,16 @@ json.dump({"entries": [{"id": "prueba", "name": "Qwen 3.5 0.8B", "fileName": "pr
 PY
 ajustes="$(printf '{"contextSize":4096,"maxOutputTokens":128,"temperature":0.2,"gpu":true,"customNote":"","thinking":false}' | xxd -p | tr -d '\n')"
 xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.engine.v1 -data "$ajustes"
+# «Otro modelo», contra un servidor de mentira en esta misma máquina que anota qué le llegó.
+otro="$(printf '{"enabled":true,"address":"http://127.0.0.1:8099","model":"prueba","history":0}' | xxd -p | tr -d '\n')"
+xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$otro"
+python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
+trap 'kill $servidor' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
 code=0
 compilar test-without-building > "$work/test.log" 2>&1 || code=$?
 grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
+echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
 echo "== Lo que quedó en la base"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
 ls "$data"; ls -l "$data/Motor" 2>/dev/null || true; cat "$data/Motor/charla.json" 2>/dev/null || true; echo

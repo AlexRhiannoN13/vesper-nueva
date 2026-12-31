@@ -84,6 +84,15 @@ final class RecorridoTests: XCTestCase {
         say("¿de qué hablamos el 20 de noviembre?", step: "recuerdo por fecha")
         XCTAssertGreaterThan(app.buttons.matching(identifier: "Ver los recuerdos que consulté").count, 1, "tenía que mirar las charlas de ese día")
         say("¿cuánto es 48392 por 7731?", step: "cuenta")
+        // Otro modelo: muestra qué manda, espera el toque y trae la respuesta a la charla.
+        let other = app.buttons.matching(identifier: "Preguntarle a otro modelo").allElementsBoundByIndex.last(where: \.isHittable)
+        XCTAssertNotNil(other, "falta el botón de otro modelo")
+        other?.tap()
+        XCTAssertTrue(text(containing: "Se manda solo la pregunta").waitForExistence(timeout: 10), "tenía que mostrar qué se manda")
+        note("antes de mandar a otro modelo")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Enviar a'")).firstMatch.tap()
+        XCTAssertTrue(text(containing: "recibí tu pregunta").waitForExistence(timeout: 30), "no llegó la respuesta del otro modelo")
+        note("respuesta de otro modelo")
 
         back()
         for name in ["Memoria", "Agentes"] {

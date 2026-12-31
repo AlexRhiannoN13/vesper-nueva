@@ -119,6 +119,9 @@ struct ModelsScreen: View {
                         .disabled(app.busy || app.importing != nil)
                         .accessibilityLabel("Quitar el acelerador de \(entry.name)")
                 }
+            } else if app.loadedInfo?.path == app.path(of: entry), app.loadedInfo?.draft == .builtin {
+                Label(speed(entry), systemImage: "hare").font(.footnote).foregroundStyle(VK.ok)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if case .gemma4 = entry.family {
                 Text("Este modelo admite un acelerador: un archivo aparte de 60 a 250 MB («mtp-gemma-4…», en GGUF). Bajalo de la lista de arriba, o importalo, y se asocia solo.")
                     .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
