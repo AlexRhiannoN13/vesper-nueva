@@ -57,6 +57,12 @@ code=0; [[ "$solo" == CharlaLargaTests ]] && tope=600
 ( tail -n +1 -F "$work/test.log" 2>/dev/null | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' ) & visor=$!
 trap 'kill $servidor $mirador $visor 2>/dev/null || true; pkill -P $visor 2>/dev/null || true' EXIT
 compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
+# A veces el simulador de GitHub ni siquiera arranca la prueba. Eso no dice nada de la app: se muestra por qué y se prueba una vez más.
+if (( code != 0 )) && ! grep -q "Test Case .* started" "$work/test.log"; then
+  echo "== La prueba no arrancó"; grep -v '^objc' "$work/test.log" | tail -25 | cut -c1-300
+  xcrun simctl shutdown "$udid" || true; xcrun simctl boot "$udid" || true; xcrun simctl bootstatus "$udid" -b > /dev/null || true
+  code=0; compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} >> "$work/test.log" 2>&1 || code=$?
+fi
 sleep 3; pkill -P $visor 2>/dev/null || true; kill $visor $mirador 2>/dev/null || true
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
 echo "== Lo que quedó en la base"
