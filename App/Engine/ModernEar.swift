@@ -2,10 +2,10 @@ import AVFoundation
 import Speech
 
 /// El reconocedor de iOS 26 (SpeechAnalyzer), para dictar sin límite de un minuto. Corre siempre en el iPhone.
-/// La primera vez iOS puede bajar el idioma de Apple. Si algo falta, quien lo usa vuelve al dictado de siempre.
+/// La primera vez iOS baja el idioma de Apple, sin hacer esperar: mientras tanto, y si algo falta, quien lo usa sigue con el dictado de siempre.
 @available(iOS 26.0, *)
 final class ModernEar: @unchecked Sendable {
-    enum Trouble: Error { case unsupported, noFormat }
+    enum Trouble: Error { case unsupported, downloading, noFormat }
 
     private let transcriber: SpeechTranscriber
     private let analyzer: SpeechAnalyzer
@@ -24,7 +24,10 @@ final class ModernEar: @unchecked Sendable {
         }
         guard let chosen else { throw Trouble.unsupported }
         let transcriber = SpeechTranscriber(locale: chosen, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await request.downloadAndInstall() }
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            Task { try? await request.downloadAndInstall() }
+            throw Trouble.downloading
+        }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw Trouble.noFormat }
         let (stream, sound) = AsyncStream.makeStream(of: AnalyzerInput.self)
         let ear = ModernEar(transcriber: transcriber, format: format, sound: sound)

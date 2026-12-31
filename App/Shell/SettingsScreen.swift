@@ -303,7 +303,7 @@ struct SettingsScreen: View {
             .tint(VK.venus)
 
             if #available(iOS 26.0, *) {
-                helper("Dictado de iOS 26", "Para dictar al chat sin límite de un minuto, también dentro del iPhone. La primera vez iOS puede bajar el idioma. Si no está, dicta como siempre.",
+                helper("Dictado de iOS 26", "Para dictar al chat sin límite de un minuto, también dentro del iPhone. La primera vez iOS baja el idioma; hasta que esté, dicta como siempre.",
                        Binding(get: { app.voice.modernDictation ?? false }, set: { app.voice.modernDictation = $0; app.dictation.prefersModern = $0 }))
             }
 
