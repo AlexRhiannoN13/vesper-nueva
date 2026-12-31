@@ -103,7 +103,7 @@ func correr(_ modo: String, drafting: Bool, capas: Bool = false, archivo: String
     }
     notas["\(modo): huella MB"] = String(Int(huellaMB()))
     let ritmo = await motor.measuredPace
-    notas["\(modo): eligió"] = String(format: "de a uno %.1f tok/s, logrado %.1f", ritmo.plainSpeed, ritmo.speed)
+    notas["\(modo): eligió"] = String(format: "de a uno %.1f tok/s, logrado %.1f", ritmo.plainSpeed, ritmo.speed) + " · ms por cantidad: " + ritmo.table
     try guardar()
 }
 func guardar() throws {

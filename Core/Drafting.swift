@@ -127,6 +127,8 @@ struct DraftPace: Codable, Equatable, Sendable {
     var plainSpeed: Double { cost.map { 1000 / milliseconds(0, $0) } ?? 0 }
     /// Tokens por segundo que se vienen logrando.
     var speed: Double { overall.perMillisecond * 1000 }
+    /// Lo medido por cantidad, para el laboratorio.
+    var table: String { zip(samples, means).enumerated().filter { $0.element.0 > 0 }.map { "\($0.offset): \(Int($0.element.1))" }.joined(separator: ", ") }
     var acceptance: Double { proposed > 0 ? Double(accepted) / Double(proposed) : 0 }
     /// Hay bastante medido como para mostrarlo.
     var settled: Bool { rounds >= 40 && speed > 0 && plainSpeed > 0 }
