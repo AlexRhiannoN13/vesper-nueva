@@ -1,0 +1,18 @@
+name: VESPER Nueva - qué Mac hay
+# [solo sonda-mac] en el mensaje: cuáles de estas máquinas toma GitHub y qué Xcode traen. No compila nada.
+on:
+  push:
+    branches: [vesper-0.12.0]
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: contains(github.event.head_commit.message, '[solo sonda-mac]')
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [macos-26, macos-15, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize; ls -d /Applications/Xcode*
