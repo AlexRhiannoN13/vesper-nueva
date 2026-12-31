@@ -337,15 +337,16 @@ struct ImageGenStudio: View {
         }
     }
 
-    private func picture(_ item: GalleryItem) -> Image? {
-        store.data(item).flatMap { UIImage(data: $0) }.map { Image(uiImage: $0) }
+    /// Miniatura guardada: antes cada letra del pedido volvía a leer y abrir entera cada imagen de la galería.
+    private func picture(_ item: GalleryItem, side: Int = 1600) -> Image? {
+        RowCache.thumbnail(store.url(item), side: side).map { Image(uiImage: $0) }
     }
 
     @ViewBuilder private func actions(_ item: GalleryItem) -> some View {
         HStack(spacing: VK.Space.s) {
             saveButton(item)
-            if let data = store.data(item), let ui = UIImage(data: data) {
-                ShareLink(item: Image(uiImage: ui), preview: SharePreview("Imagen de VESPER", image: Image(uiImage: ui))) { Image(systemName: "square.and.arrow.up") }
+            if let small = picture(item) {
+                ShareLink(item: store.url(item), preview: SharePreview("Imagen de VESPER", image: small)) { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(VKButtonStyle())
             }
         }
@@ -380,7 +381,7 @@ struct ImageGenStudio: View {
                 ForEach(store.gallery.items) { item in
                     Button { viewing = item } label: {
                         ZStack(alignment: .bottomTrailing) {
-                            if let img = picture(item) { img.resizable().scaledToFill().frame(width: 92, height: 92).clipped() }
+                            if let img = picture(item, side: 560) { img.resizable().scaledToFill().frame(width: 92, height: 92).clipped() }
                             else { Color.black.frame(width: 92, height: 92) }
                             Image(systemName: item.generator == .flux ? "cloud.fill" : "apple.logo")
                                 .font(.caption2).padding(4).background(Circle().fill(.black.opacity(0.6))).foregroundStyle(.white).padding(4)

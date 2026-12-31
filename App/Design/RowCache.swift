@@ -37,11 +37,11 @@ import UIKit
     }
 
     /// Miniatura para la burbuja: una foto de la cámara abierta entera ocupa más de 100 MB. Tocarla sigue abriendo la original.
-    static func thumbnail(_ url: URL) -> UIImage? {
-        let key = url.path as NSString
+    static func thumbnail(_ url: URL, side: Int = 1080) -> UIImage? {
+        let key = "\(side)|\(url.path)" as NSString
         if let known = photos.object(forKey: key) { return known }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 1080]
+                                        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return UIImage(contentsOfFile: url.path) }
         let image = UIImage(cgImage: small)
