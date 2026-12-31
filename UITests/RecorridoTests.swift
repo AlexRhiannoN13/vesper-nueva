@@ -47,8 +47,9 @@ final class RecorridoTests: XCTestCase {
         field.tap()
         field.typeText(message)
         // En una computadora lenta las letras siguen llegando después: si se envía antes, sale el mensaje cortado.
-        for _ in 0..<60 where (field.value as? String) != message { sleep(1) }
-        XCTAssertEqual(field.value as? String, message, "no terminó de escribirse")
+        // Con texto adentro el campo ya no muestra su ayuda, así que se lo busca por lo que tiene escrito.
+        let written = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", message)).firstMatch
+        XCTAssertTrue(written.waitForExistence(timeout: 90), "no terminó de escribirse")
         let send = app.buttons["Enviar"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         let start = Date()
