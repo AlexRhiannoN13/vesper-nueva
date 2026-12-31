@@ -27,6 +27,21 @@ jobs:
           set -euo pipefail
           swift --version
           swift test 2>&1 | grep -vE "^Test Case .*(started|passed)"
+  core-mac:
+    # Las mismas pruebas con Accelerate y las bibliotecas de Apple, en paralelo con el IPA.
+    needs: core
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Pruebas de lógica (sin modelos, sin red, sin APIs pagas)
+        run: |
+          set -euo pipefail
+          swift test 2>&1 | grep -vE "^Test Case .*(started|passed)"
   ipa:
     # Por trabajo: un push que no corre este trabajo no saca de la cola a uno que sí.
     concurrency:
@@ -45,17 +60,10 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
-      - name: Pruebas de lógica (sin modelos, sin red, sin APIs pagas)
-        run: |
-          set -euo pipefail
-          swift test
       - name: Preparar llama.cpp b13368 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
       - name: Generar proyecto
-        run: |
-          set -euo pipefail
-          brew install xcodegen
-          xcodegen generate
+        run: bash Scripts/generar-proyecto.sh
       - name: Compilar iOS
         run: |
           set -o pipefail
