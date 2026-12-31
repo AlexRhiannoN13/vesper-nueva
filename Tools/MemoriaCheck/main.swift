@@ -42,7 +42,7 @@ let preguntas2: [(String, Int)] = [
 let ajenas2 = ["buen día", "¿cómo se hace un nudo de corbata?", "decime la capital de Mongolia", "¿qué es un agujero negro?", "corregí esta frase: me fui a el cine", "¿cuántos litros tiene un galón?",
                "inventá un nombre para un barco pirata", "¿quién ganó el mundial 86?", "explicame qué es la inflación", "gracias, sos muy amable"]
 
-// Tercera batería (0.12): más grande, con fichas parecidas entre sí que compiten y preguntas ajenas que rozan los temas. No se usó para elegir nada.
+// Tercera batería (0.12): más grande, con fichas parecidas entre sí que compiten y preguntas ajenas que rozan los temas.
 let fichas3: [(String, String)] = [
     ("Mora", "Empieza las clases de natación los miércoles a las seis."), ("Mora", "Es alérgica a la penicilina."), ("Mora", "Su mejor amiga del jardín se llama Juana."), ("Mora", "Calza 28 y crece rápido."),
     ("Nico", "Juega al fútbol en el club de San Miguel, de arquero."), ("Nico", "Es celíaco, nada de harina de trigo."), ("Papá", "Se jubiló del ferrocarril y arregla relojes."), ("Papá", "Lo operaron de la rodilla derecha, no puede caminar mucho."),
@@ -70,7 +70,7 @@ let ajenas3 = ["hola che, todo bien?", "¿cómo se juega al truco?", "escribí u
                "traducí al inglés: la casa es grande", "¿cómo se hace el pan?", "dame un consejo para hablar en público", "¿qué película ganó el Oscar en 2010?", "¿cómo funciona un pasaporte electrónico?", "ordená estos números: 5, 3, 9",
                "¿qué ejercicios sirven para la espalda?", "inventá un trabalenguas", "¿qué es pilates?", "¿cuál es la capital de España?", "gracias, me re sirvió", "¿qué opinás del home office?"]
 
-// Cuarta batería (0.12): escrita antes de tocar los umbrales y sin mirar los resultados de la tercera caso por caso. Es la que dice si lo nuevo sirve.
+// Cuarta batería (0.12): escrita antes de tocar los umbrales y sin mirar los resultados de la tercera caso por caso. Los números se eligieron con las tres primeras y se comprobaron acá.
 let fichas4: [(String, String)] = [
     ("Abuela", "Vive en el tercer piso sin ascensor."), ("Abuela", "Toma la pastilla de la presión a las ocho de la mañana."), ("Hermano", "Trabaja de noche, no llamarlo antes del mediodía."), ("Hermano", "Le debe plata desde el verano."),
     ("Paula", "Es vegetariana desde los veinte."), ("Paula", "Le encantan las novelas policiales."), ("Paula", "Cumple el 2 de julio."), ("Casa", "La llave de paso del gas está detrás de la heladera."),
@@ -97,11 +97,35 @@ let ajenas4 = ["¿qué tal?", "buenas noches, hasta mañana", "¿cómo se limpia
                "¿quién pintó La noche estrellada?", "ok, perfecto", "armá una tabla con los planetas", "¿cómo funciona un ascensor?", "¿es malo tomar mucho café?", "traducí al portugués: no hay luz",
                "¿qué me recomendás para dormir mejor?", "¿cómo saco una mancha de vino?", "¿qué diferencia hay entre alquiler y leasing?", "escribime un mensaje para felicitar a un compañero", "¿qué hora es en Japón?", "jajaja buenísimo"]
 
+// Quinta batería (0.12): escrita después de fijar los umbrales y la vara para las preguntas generales. Busca romperlos:
+// preguntas propias con forma de pregunta general, y generales con palabras de las fichas.
+let fichas5: [(String, String)] = [
+    ("Gastos", "El contador se llama Ricardo Paz."), ("Gastos", "El monotributo vence el día veinte."), ("Casa", "La clave de la alarma cambia cada enero."), ("Casa", "El lavarropas hace ruido desde que lo movieron."),
+    ("Casa", "La planta del balcón es un potus, va a la sombra."), ("Suegra", "Es fanática de Boca y no se le puede hablar en el partido."), ("Suegra", "Le cae mal el ajo."), ("Sofi", "Está en segundo año de medicina."),
+    ("Sofi", "Tiene el examen de anatomía el nueve de febrero."), ("Sofi", "Se levanta tarde los fines de semana."), ("Auto", "El mecánico es Beto, atiende hasta las seis."), ("Auto", "La patente se paga en cuotas."),
+    ("Trabajo", "El jefe pidió no usar siglas en los informes."), ("Trabajo", "La impresora del segundo piso no anda."), ("Salud", "El médico clínico atiende los lunes."), ("Salud", "El azúcar le dio un poco alta en el último análisis."),
+    ("Comida", "La pizza que más pide es la de rúcula."), ("Comida", "El pan lo compra en la panadería de la esquina."), ("Viaje", "El vuelo a Mendoza sale a las siete de la mañana."), ("Viaje", "Los pasajes los sacó con millas."),
+    ("Proyecto", "El servidor de pruebas se reinicia todas las noches."), ("Proyecto", "La contraseña del repositorio la tiene Julián."), ("Gato", "Pancho toma agua solo de la canilla."), ("Gato", "Pancho duerme arriba del modem.")
+]
+let preguntas5: [(String, Int)] = [
+    ("¿cómo se llama el contador?", 0), ("¿cuándo vence el monotributo?", 1), ("¿la clave de la alarma es la misma del año pasado?", 2), ("¿por qué el lavarropas hace tanto ruido?", 3),
+    ("¿el potus va al sol?", 4), ("¿es buen momento para llamar a la suegra? hoy juega Boca", 5), ("¿la suegra puede comer alioli?", 6), ("¿qué estudia Sofi?", 7),
+    ("¿cuándo rinde Sofi?", 8), ("¿es tarde para despertar a Sofi un domingo a las diez?", 9), ("¿hasta qué hora está abierto el taller?", 10), ("¿la patente se paga toda junta?", 11),
+    ("¿puedo poner siglas en el informe?", 12), ("¿qué impresora está rota?", 13), ("¿qué día atiende el clínico?", 14), ("¿por qué hay que aflojar con los postres?", 15),
+    ("pedí una pizza, la de siempre", 16), ("¿dónde se compra el pan?", 17), ("¿a qué hora sale el vuelo?", 18), ("¿cómo se pagaron los pasajes?", 19),
+    ("¿por qué el servidor se cae a la noche?", 20), ("¿quién es el que tiene la clave del repositorio?", 21), ("¿por qué Pancho no toma del plato?", 22), ("¿por qué se corta internet? ¿puede ser el gato?", 23)
+]
+let ajenas5 = ["¿qué es el monotributo?", "¿cómo se cuida un potus?", "¿cuánto dura la carrera de medicina?", "¿quién inventó la pizza?", "¿cómo funciona una alarma?", "¿qué diferencia hay entre un médico clínico y un cardiólogo?",
+               "¿cuándo se fundó Boca?", "¿cuántos gatos hay en el mundo?", "¿cómo se cambia una contraseña en Windows?", "escribí un poema sobre Mendoza", "¿qué es un servidor?", "¿el ajo es bueno para la salud?",
+               "decime tres razas de gatos", "¿cómo se hace pan de ajo?", "¿qué hace un contador?", "buenas, ¿cómo andás?", "gracias por todo", "¿cuál es el río más largo del mundo?",
+               "¿por qué los gatos ronronean?", "¿qué son las millas de avión?", "dame ideas para un cumpleaños", "traducí al francés: buenas noches", "¿cuánto pesa un auto?", "¿qué tiempo hace en Ushuaia en verano?"]
+
 func evaluar(_ etiqueta: String, gguf: String?, soloPalabras: Bool = false) async throws {
     try await evaluar(etiqueta + ", batería 1", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas, preguntas: preguntas, ajenas: ajenas)
     try await evaluar(etiqueta + ", batería 2 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas2, preguntas: preguntas2, ajenas: ajenas2)
     try await evaluar(etiqueta + ", batería 3 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas3, preguntas: preguntas3, ajenas: ajenas3)
     try await evaluar(etiqueta + ", batería 4 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas4, preguntas: preguntas4, ajenas: ajenas4)
+    try await evaluar(etiqueta + ", batería 5, para romperlo", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas5, preguntas: preguntas5, ajenas: ajenas5)
 }
 func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool, fichas: [(String, String)], preguntas: [(String, Int)], ajenas: [String]) async throws {
     let motor = EmbeddingEngine.shared

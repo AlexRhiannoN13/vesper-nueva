@@ -64,6 +64,14 @@ struct EmbeddingProfile: Equatable, Sendable {
     var ceiling: Float
     /// Parecido a partir del cual dos fichas dicen lo mismo.
     var duplicate: Float
+    /// 0.12: lo mismo, pero para las fichas, donde se midió con más preguntas. `nil` = como `floor` y `ceiling`.
+    var cardFloor: Float? = nil
+    var cardCeiling: Float? = nil
+
+    func cardStrength(_ cosine: Float) -> Double {
+        let low = cardFloor ?? floor, high = cardCeiling ?? ceiling
+        return high > low ? Double(min(1, max(0, (cosine - low) / (high - low)))) : 0
+    }
 
     func strength(_ cosine: Float) -> Double {
         guard ceiling > floor else { return 0 }
@@ -81,6 +89,10 @@ struct RecallHit: Equatable, Sendable {
 /// Mezcla palabras y significado, y descarta lo que no viene al caso.
 enum MemoryRecall {
     static let cardThreshold = 0.34
+    /// Con motor de memoria medido (`cardFloor`): umbral propio, y se descartan antes las que quedan lejos de la mejor.
+    static let measuredCardThreshold = 0.30
+    /// Lo que tiene que sobrar en una pregunta de cultura general para traer un recuerdo igual.
+    static let generalPenalty = 0.30
     static let chatThreshold = 0.50
     static let maxCards = 6
     static let maxChats = 3
@@ -120,6 +132,9 @@ enum MemoryRecall {
 
     static func rank(question: String, lexical: [MemoryChunk], semantic: [(MemoryChunk, Float)], profile: EmbeddingProfile?,
                      excludedRefs: Set<String> = [], allowChats: Bool = true) -> [RecallHit] {
+        guard !AskKind.isSmallTalk(question) else { return [] }
+        let penalty = AskKind.isGeneral(question) ? generalPenalty : 0
+        let measured = profile?.cardFloor != nil && semantic.count > 0
         let words = contentWords(question)
         var pool: [Int64: (MemoryChunk, Float?)] = [:]
         for chunk in lexical { pool[chunk.id] = (chunk, nil) }
@@ -130,24 +145,25 @@ enum MemoryRecall {
             if chunk.kind == .chat && !allowChats { continue }
             let named = chunk.kind == .card && MemoryTitle.matches(chunk.title, question: question)
             let covered = coverage(words, in: chunk)
-            let near = cosine.flatMap { value in profile.map { $0.strength(value) } } ?? 0
+            let near = cosine.flatMap { value in profile.map { chunk.kind == .card ? $0.cardStrength(value) : $0.strength(value) } } ?? 0
             // Una sola palabra en común en una pregunta larga no alcanza; el nombre del grupo ayuda pero no decide solo.
-            let score: Double
+            var score: Double
             if cosine == nil && (profile == nil || semantic.count < 30) {
                 // Sin vector (iOS no dio el idioma, o todavía no se calculó): deciden las palabras y el nombre del grupo, como en la 0.10.17.
                 score = 0.5 * (chunk.kind == .chat && words.count < 2 ? 0 : covered) + (named ? 0.35 : 0)
             } else {
                 score = 0.62 * near + 0.38 * covered + (named ? 0.22 : 0)
             }
+            if !named { score -= penalty }
             let hit = RecallHit(chunk: chunk, score: score, cosine: cosine, coverage: covered)
-            if chunk.kind == .card { if score >= cardThreshold { cards.append(hit) } }
+            if chunk.kind == .card { if score >= (measured ? measuredCardThreshold : cardThreshold) { cards.append(hit) } }
             else if score >= chatThreshold { chats.append(hit) }
         }
         let order: (RecallHit, RecallHit) -> Bool = { $0.score != $1.score ? $0.score > $1.score : $0.chunk.at > $1.chunk.at }
         cards.sort(by: order)
         chats.sort(by: order)
         // Lo que queda muy por debajo del mejor es ruido.
-        if let top = cards.first?.score { cards.removeAll { $0.score < top * 0.55 } }
+        if let top = cards.first?.score { cards.removeAll { $0.score < top * (measured ? 0.75 : 0.55) } }
         if let top = chats.first?.score { chats.removeAll { $0.score < top * 0.75 } }
         return Array(cards.prefix(maxCards)) + Array(chats.prefix(maxChats))
     }

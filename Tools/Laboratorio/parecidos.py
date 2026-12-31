@@ -18,7 +18,7 @@ def vectors(texts):
         out.append([x / size for x in v])
     return out
 
-for n in ["", "2", "3", "4"]:
+for n in ["", "2", "3", "4", "5"]:
     cards = re.findall(rf"\({string}, {string}\)", block("fichas", n))
     asked = [(q, int(i)) for q, i in re.findall(rf"\({string}, (\d+)\)", block("preguntas", n))]
     other = re.findall(string, block("ajenas", n))
