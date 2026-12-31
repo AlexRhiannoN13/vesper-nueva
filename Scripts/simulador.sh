@@ -41,25 +41,18 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$o
 python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
 trap 'kill $servidor' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
-# Si una respuesta tarda de más, esto dice en qué: qué hace la app al minuto, a los dos y a los cuatro.
+# Cada tanto, qué está haciendo la app. Todo sale al momento: si la corrida se corta, el registro ya lo tiene.
 (
-  for _ in $(seq 900); do pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && break; sleep 2; done
-  n=0
-  for espera in 40 60 60 120; do
-    sleep "$espera"; n=$((n + 1)); pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] || continue
-    { date; ps -o pid,%cpu,time,rss,etime -p "$pid"; top -l 1 -n 8 -o cpu -stats pid,command,cpu,mem | tail -14; } > "$work/hilos-$n.txt" 2>&1 || true
-    sample "$pid" 1 -mayDie -file "$work/pila-$n.txt" > /dev/null 2>&1 || true
+  for espera in 90 60 60 120 120 240 300 300 600; do
+    sleep "$espera"; pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] || continue
+    sample "$pid" 1 -mayDie -file "$work/pila.txt" > /dev/null 2>&1 || true
+    echo "== Qué hace la app, $(date +%T): $(ps -o %cpu,time,rss -p "$pid" | tail -1)"; python3 Scripts/pila.py "$work/pila.txt" || true
   done
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
 code=0
-compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
-grep -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
-for n in 1 2 3 4; do
-  [[ -f "$work/hilos-$n.txt" ]] || continue
-  echo "== Qué hacía la app ($n)"; cat "$work/hilos-$n.txt"
-  grep -E "Thread_|VesperNueva|NaturalLanguage|CoreNLP|llama|ggml|Metal|mach_msg|semaphore|pread|read " "$work/pila-$n.txt" 2>/dev/null | sed -E 's/ +\(in ([^)]*)\).*/ [\1]/' | cut -c1-140 | awk '!v[$0]++' | head -45 || true
-done
+compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} 2>&1 | tee "$work/test.log" \
+  | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' || code=$?
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
 echo "== Lo que quedó en la base"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
