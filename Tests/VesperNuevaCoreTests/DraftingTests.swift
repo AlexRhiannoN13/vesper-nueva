@@ -179,10 +179,15 @@ final class KVSnapshotTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
     func testSaveLoadRemove() throws {
-        let card = KVSnapshot(engine: LlamaBuild.id, model: "m", scope: KVSnapshot.mark("a", "b"), context: 4096, precision: .full, tokens: 900, bytes: 10)
+        let card = KVSnapshot(engine: LlamaBuild.id, model: "m", scope: KVSnapshot.mark("a", "b"), context: 4096, precision: .full, tokens: 900, content: KVSnapshot.content([1, 2]), bytes: 10)
         XCTAssertNil(KVSnapshot.load(in: folder))
         XCTAssertTrue(card.save(in: folder))
         XCTAssertEqual(KVSnapshot.load(in: folder), card)
+        var again = card
+        again.bytes = 0
+        XCTAssertTrue(card.holds(again))
+        again.content = KVSnapshot.content([1, 3])
+        XCTAssertFalse(card.holds(again))
         try Data([1]).write(to: KVSnapshot.files(in: folder).state)
         KVSnapshot.remove(in: folder)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)

@@ -505,11 +505,14 @@ actor LlamaEngine {
         }
         guard processed.count >= KVSnapshot.minimumTokens, !processed.contains(where: { $0 < 0 }) else { return 0 }
         let files = KVSnapshot.files(in: folder)
+        var header = KVSnapshot(engine: LlamaBuild.id, model: KVSnapshot.fingerprint(loaded.path), scope: scope, context: loaded.contextSize,
+                                precision: loaded.precision, tokens: processed.count, content: KVSnapshot.content(processed), bytes: 0)
+        // Entrar y salir de la app sin charlar no gasta la memoria del teléfono: son cientos de MB.
+        if let kept = KVSnapshot.load(in: folder), kept.holds(header), FileManager.default.fileExists(atPath: files.state.path) { return 0 }
         KVSnapshot.remove(in: folder)
         let written = llama_state_seq_save_file(context.contextPointer, files.state.path, 0, processed, processed.count)
         guard written > 0 else { KVSnapshot.remove(in: folder); return 0 }
-        let header = KVSnapshot(engine: LlamaBuild.id, model: KVSnapshot.fingerprint(loaded.path), scope: scope, context: loaded.contextSize,
-                                precision: loaded.precision, tokens: processed.count, bytes: Int64(written))
+        header.bytes = Int64(written)
         guard header.save(in: folder) else { KVSnapshot.remove(in: folder); return 0 }
         return Int64(written)
     }
@@ -523,7 +526,7 @@ actor LlamaEngine {
         var tokens = [llama_token](repeating: 0, count: header.tokens)
         var count = 0
         let read = llama_state_seq_load_file(context.contextPointer, KVSnapshot.files(in: folder).state.path, 0, &tokens, tokens.count, &count)
-        guard read > 0, count == header.tokens else { forget(context); return 0 }
+        guard read > 0, count == header.tokens, KVSnapshot.content(tokens) == header.content else { forget(context); return 0 }
         processed = tokens
         saveCheckpoint(context)
         settled = count

@@ -12,6 +12,8 @@ struct KVSnapshot: Codable, Equatable, Sendable {
     var context: Int
     var precision: KVPrecision
     var tokens: Int
+    /// Marca de esos tokens: si no cambió nada desde la última vez, no se vuelve a escribir.
+    var content: String
     var bytes: Int64
 
     /// Menos que esto se lee de nuevo en un momento.
@@ -42,6 +44,17 @@ struct KVSnapshot: Codable, Equatable, Sendable {
         let size = (values?[.size] as? NSNumber)?.int64Value ?? 0
         let date = (values?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
         return "\((path as NSString).lastPathComponent)|\(size)|\(Int(date))"
+    }
+
+    static func content(_ tokens: [Int32]) -> String {
+        String(tokens.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64(UInt32(bitPattern: $1))) &* 1_099_511_628_211 }, radix: 36)
+    }
+
+    /// ¿Ya está guardado exactamente esto?
+    func holds(_ other: KVSnapshot) -> Bool {
+        var same = other
+        same.bytes = bytes
+        return same == self
     }
 
     /// Una marca corta de un texto. No permite reconstruirlo.

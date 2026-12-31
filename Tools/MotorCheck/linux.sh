@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # El motor de la app (LlamaEngine.swift, el mismo archivo) en Linux, antes (0.11.0) y ahora, para los modelos que no entran en las Mac de CI.
-# Uso: linux.sh <modelo.gguf> <carpeta nueva de trabajo> [guion|escritura] [acelerador.gguf]
+# Uso: linux.sh <modelo.gguf> <carpeta nueva de trabajo> [guion|escritura|vuelta] [acelerador.gguf]
 set -euo pipefail
 model="$1"; work="$2"; que="${3:-guion}"; drafter="${4:--}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -58,12 +58,12 @@ PKG
     || { grep -E "error:" "$out/$1-compila.log" | sed "s/\x1b\[[0-9;]*m//g" | sort -u | cut -c1-240 | head -50; tail -n 3 "$out/$1-compila.log"; return 1; }
 }
 n="$(basename "$model" .gguf)"; fallas=0
-if [[ "$que" == escritura ]]; then
-  armar motor-escritura "$root" "$root/Tools/Laboratorio/escritura" llama-ahora
+if [[ "$que" != guion ]]; then
+  armar "motor-$que" "$root" "$root/Tools/Laboratorio/$que" llama-ahora
   free -g | head -2; lscpu | grep "Model name"
-  "$work/motor-escritura/.build/release/Motor" "$model" "$drafter" "$out/$n-escritura.json" "${TOPE:-160}" > "$out/$n-escritura.log" 2>&1 || { echo FALLÓ; tail -n 40 "$out/$n-escritura.log"; fallas=1; }
-  grep -E "buffer size|n_outputs_max|n_rs_seq" "$out/$n-escritura.log" | awk '!v[$0]++' | head -40 || true
-  if [[ -f "$out/$n-escritura.json" ]]; then python3 -I "$root/Tools/Laboratorio/escritura/tabla.py" "$out/$n-escritura.json"; fi
+  "$work/motor-$que/.build/release/Motor" "$model" "$drafter" "$out/$n-$que.json" "${TOPE:-160}" > "$out/$n-$que.log" 2>&1 || { echo FALLÓ; tail -n 40 "$out/$n-$que.log"; fallas=1; }
+  grep -E "buffer size|n_outputs_max|n_rs_seq|^RESULTADO" "$out/$n-$que.log" | awk '!v[$0]++' | head -40 || true
+  if [[ -f "$out/$n-$que.json" && -f "$root/Tools/Laboratorio/$que/tabla.py" ]]; then python3 -I "$root/Tools/Laboratorio/$que/tabla.py" "$out/$n-$que.json"; fi
   exit $fallas
 fi
 mkdir -p "$work/fuente-antes"; git -C "$root" archive "$base" Core App Tools/MotorCheck | tar -x -C "$work/fuente-antes"
