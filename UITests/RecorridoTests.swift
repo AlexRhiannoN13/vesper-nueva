@@ -53,7 +53,12 @@ final class RecorridoTests: XCTestCase {
         // Se mira de a ratos: con el modelo usando el procesador, preguntar sin parar traba al simulador.
         var done = false
         while !done, Date().timeIntervalSince(start) < seconds { sleep(6); done = app.buttons["Conversar"].exists }
-        if !done { continueAfterFailure = false }
+        if !done {
+            note("al cortar \(step)")
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            print("PANTALLA del sistema: estado \(app.state.rawValue), avisos: " + system.alerts.allElementsBoundByIndex.map(\.label).joined(separator: " ¦ "))
+            continueAfterFailure = false
+        }
         XCTAssertTrue(done, "no terminó: \(message)")
         print("TIEMPO \(step): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador, CPU)")
         note(step)
@@ -84,7 +89,9 @@ final class RecorridoTests: XCTestCase {
         say("¿qué recordatorios tengo?", wait: 40, step: "agenda")
         XCTAssertTrue(text(containing: "recordatorio pendiente").exists, "tenía que leer el recordatorio recién creado")
         say("¿de qué hablamos el 20 de noviembre?", step: "recuerdo por fecha")
-        XCTAssertGreaterThan(app.buttons.matching(identifier: "Ver los recuerdos que consulté").count, 1, "tenía que mirar las charlas de ese día")
+        // La lista solo tiene lo que se ve: alcanza con que esta respuesta diga que consultó varios.
+        let looked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Consulté ' AND label ENDSWITH 'recuerdos'"))
+        XCTAssertGreaterThan(looked.count, 0, "tenía que mirar las charlas de ese día")
         say("¿cuánto es 48392 por 7731?", step: "cuenta")
         // Otro modelo: muestra qué manda, espera el toque y trae la respuesta a la charla.
         let other = app.buttons.matching(identifier: "Preguntarle a otro modelo").allElementsBoundByIndex.last(where: \.isHittable)
