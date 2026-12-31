@@ -277,6 +277,13 @@ struct DraftLog: Codable, Equatable, Sendable {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(DraftLog.self, from: $0) } ?? DraftLog()
     }
 
+    /// Tener el acelerador cargado también cuesta: memoria y una capa más por token. Si con bastante uso no sumó, se deja afuera,
+    /// y cada tanto se le da otra oportunidad.
+    func worthLoading(_ model: String) -> Bool {
+        guard let pace = paces[model], pace.rounds >= 400, pace.settled, !pace.helps else { return true }
+        return pace.rounds % 8 == 0
+    }
+
     func save(_ defaults: UserDefaults) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }

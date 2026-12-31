@@ -96,6 +96,8 @@ final class AppModel: ObservableObject {
     @Published var streamingText = ""
     @Published var engineState: EngineState = .off
     @Published var loadedInfo: LoadedModel?
+    /// Si el acelerador de cada modelo se carga o descansa. Se decide una vez por apertura: cambiarlo obliga a cargar el modelo de nuevo.
+    var draftTrial: [String: Bool] = [:]
     /// Descargas terminadas que esperan para importarse.
     var waitingFiles: [URL] = []
     /// La conversación en curso con «Otro modelo», para poder cortarla.

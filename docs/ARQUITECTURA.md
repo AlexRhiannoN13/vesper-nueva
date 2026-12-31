@@ -249,7 +249,7 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 - Un borrador propone los próximos tokens y el modelo grande los comprueba en un solo lote. En cada lugar se muestrea igual que siempre; si coincide con lo propuesto, se sigue; si no, vale lo muestreado y se tira el resto. Lo que se escribe lo decide siempre el modelo grande.
 - Tres fuentes: repetir lo que siguió la última vez que aparecieron estos cuatro tokens (sin archivo, sirve al copiar o citar), el acelerador de Gemma 4, que lee la caché del grande y no escribe en ella; y las capas de predicción de Qwen.
 - Las de Qwen tienen su propia caché: hay que mostrarles cada token que lee el grande, junto con lo que el grande «pensaba» en el anterior (`llama_set_embeddings_nextn` sin máscara). `HeadDrafter.follow` lo junta y lo procesa pegado a la próxima pregunta, para no pagar una vuelta aparte. Cuesta una capa más de las 32 al leer y una caché de una capa; si no hay memoria de sobra, no se activan.
-- `DraftPace` aprende en el iPhone tres cosas: cuánto tarda una vuelta sola y cuánto suma cada propuesto, cuánto tarda el borrador, y cuántas veces acierta cuando dice estar así de seguro. Un token se propone solo si lo que se espera ganar por milisegundo supera lo que ya se viene logrando. Así se suelta al copiar o listar y se frena en la charla libre, palabra por palabra. Si no rinde, queda escribiendo de a uno, como en la 0.11.0.
+- `DraftPace` aprende en el iPhone tres cosas: cuánto tarda una vuelta con cada cantidad de propuestos (no es una recta: hay chips que hacen cuatro casi al costo de dos), cuánto tarda el borrador, y cuántas veces acierta cuando dice estar así de seguro. Un token se propone solo si lo que se espera ganar por milisegundo supera lo que ya se viene logrando. Así se suelta al copiar o listar y se frena en la charla libre, palabra por palabra. Si no rinde, queda escribiendo de a uno, como en la 0.11.0.
 - Gemma vuelve atrás borrando de la caché. Qwen 3.5 y 3.8 usan `n_rs_seq` (copias del estado de los últimos tokens).
 - A temperatura 0 el texto puede no ser idéntico letra por letra: el tamaño del lote cambia el redondeo de punto flotante, y en un empate gana otro token. `Tools/Laboratorio/escritura` repasa cada token de a uno y dice cuán cerca estaba.
 
@@ -274,6 +274,13 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 ### Agenda, cuentas
 - La respuesta sobre la agenda la arma la app con lo que devuelve EventKit. Los títulos pueden ser de otra persona: van en un renglón y cortados.
 - Las cuentas y las fechas se calculan con `Decimal` y `Calendar`, y van como nota del turno.
+
+### Lo que dejó la revisión del código
+- El motor ya no manda trabajo a la GPU con la app en segundo plano mientras lee un mensaje largo. Metal no se recupera de ese error: si pasa, la próxima carga arma el motor de nuevo.
+- La agenda y «¿de qué hablamos?» solo contestan si la pregunta es sobre eso. Las pruebas tienen una lista de frases de todos los días que no tienen que atrapar.
+- Las descargas se mueven a su lugar en vez de copiarse: no hace falta el doble de espacio. Cada dirección apunta a un commit fijo. iOS no despierta la app con el teléfono bloqueado.
+- La clave de «Otro modelo» es de un servidor: si se cambia la dirección, no viaja al nuevo.
+- Borrar una charla la borra también de la memoria del motor.
 
 ### Otro modelo (parte híbrida)
 - Apagado de fábrica. Manda solo lo que muestra la hoja, a la dirección que escribió la persona, después de tocar Enviar. Nunca van las indicaciones privadas, la memoria, los archivos ni las fotos. Fuera de la red de casa exige https; no sigue desvíos; la clave va en el Llavero; si el texto parece tener una clave o una tarjeta, no sale.

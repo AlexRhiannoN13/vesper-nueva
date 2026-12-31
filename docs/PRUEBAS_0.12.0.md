@@ -24,6 +24,7 @@ Con el teléfono sin funda, frío y desenchufado. Configuración, Diagnóstico, 
 1. En una charla larga, salí de la app, abrí varias pesadas (cámara, juegos) hasta que iOS cierre VESPER, y volvé. El primer mensaje tiene que arrancar casi como si no se hubiera cerrado.
 2. Mientras escribe, bajá el Centro de control y volvé: tiene que seguir sola, sin «Retomar».
 3. Mientras escribe, bloqueá la pantalla: ahí sí queda «Retomar».
+4. Mandá un archivo o un texto largo y salí de la app antes de que empiece a contestar. Volvé y mandá otro mensaje: tiene que contestar normal. En la 0.11.0 el motor podía quedar trabado hasta reabrir la app.
 
 ## 5. Memoria, agenda y cuentas
 1. «¿De qué hablamos ayer?», «¿qué te conté la semana pasada del auto?», «¿de qué hablamos el 3 de enero?» (sin charlas ese día: tiene que decir que no hay).

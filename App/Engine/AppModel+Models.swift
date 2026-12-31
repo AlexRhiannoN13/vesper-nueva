@@ -287,9 +287,12 @@ extension AppModel {
         let s = settings
         let path = path(of: entry)
         if loadedInfo?.path != path || engineState != .ready { engineState = .loading }
+        let key = draftKey(entry)
+        let useDrafter = draftTrial[key] ?? DraftLog.load(.standard).worthLoading(key)
+        draftTrial[key] = useDrafter
         let info = try await LlamaEngine.shared.load(path: path, name: entry.name, contextSize: s.contextSize, gpu: s.gpu,
                                                      projector: projectorPath(of: entry),
-                                                     tuning: EngineTuning(precision: s.precision, drafting: s.drafting, drafter: drafterPath(of: entry)))
+                                                     tuning: EngineTuning(precision: s.precision, drafting: s.drafting, drafter: useDrafter ? drafterPath(of: entry) : nil, heads: useDrafter))
         let fresh = loadedInfo != info
         if fresh {
             if let saved = DraftLog.load(.standard).paces[draftKey(entry)] { await LlamaEngine.shared.resume(saved) }

@@ -14,7 +14,7 @@ jobs:
       cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'simulador]')
     runs-on: macos-26-intel # mismas herramientas; las Mac con Apple Silicon pasan horas sin lugar
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:

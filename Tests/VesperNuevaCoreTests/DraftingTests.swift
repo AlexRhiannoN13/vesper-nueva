@@ -124,6 +124,17 @@ final class DraftPaceTests: XCTestCase {
         }
     }
 
+    func testUselessDrafterRests() {
+        var log = DraftLog(), bad = DraftPace(), good = DraftPace(), slow = Phone(each: 90, step: 20), fast = Phone()
+        XCTAssertTrue(log.worthLoading("nuevo"))
+        _ = write(&bad, &slow, tokens: 1500)
+        _ = write(&good, &fast, tokens: 1500)
+        log.keep(bad, for: "malo")
+        log.keep(good, for: "bueno")
+        XCTAssertTrue(log.worthLoading("bueno"))
+        XCTAssertEqual(log.worthLoading("malo"), bad.rounds % 8 == 0)
+    }
+
     func testLogKeepsOnlyAFewModels() {
         let defaults = UserDefaults(suiteName: "vn-test-\(UUID().uuidString)")!
         var log = DraftLog()
