@@ -10,6 +10,8 @@ final class CharlaLargaTests: XCTestCase {
         // Si la pantalla se traba, cada consulta espera medio minuto: se corta y se informa.
         executionTimeAllowance = 600
         app = XCUIApplication()
+        // En el simulador el modelo corre en el procesador. Sin esto, llama.cpp igual compila todo lo de la placa gráfica al abrir: varios minutos en estas Mac.
+        app.launchEnvironment["GGML_METAL_DEVICES"] = "0"
     }
 
     private func open() {

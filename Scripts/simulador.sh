@@ -42,8 +42,9 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$o
 python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
 trap 'kill $servidor 2>/dev/null || true' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
-# Cada tanto, qué está haciendo la app. Todo sale al momento: si la corrida se corta, el registro ya lo tiene.
+# Con PILA=1, cada tanto dice qué está haciendo la app. Apagado de fábrica: mirar cuesta minutos de procesador y falsea los tiempos.
 (
+  [[ "${PILA:-}" == 1 ]] || exec sleep 7200
   for espera in ${solo:+50 30 30 30 45 45 60} 90 60 60 120 120 240 300 300 600; do
     sleep "$espera"; pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] || continue
     sample "$pid" 1 -mayDie -file "$work/pila.txt" > /dev/null 2>&1 || true

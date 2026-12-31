@@ -10,6 +10,8 @@ final class RecorridoTests: XCTestCase {
         continueAfterFailure = true
         executionTimeAllowance = 3000
         app = XCUIApplication()
+        // En el simulador el modelo corre en el procesador. Sin esto, llama.cpp igual compila todo lo de la placa gráfica al abrir: varios minutos en estas Mac.
+        app.launchEnvironment["GGML_METAL_DEVICES"] = "0"
         // Permisos del sistema: se aceptan para que no tapen la pantalla.
         addUIInterruptionMonitor(withDescription: "permisos") { alert in
             for name in ["Permitir", "Allow", "OK", "Aceptar"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
