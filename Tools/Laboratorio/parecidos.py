@@ -31,8 +31,11 @@ for n in ["", "2", "3", "4", "5"]:
         print("P|" + "|".join([name, n or "1", str(i), ",".join(str(round(1000 * sum(a * b for a, b in zip(v, c)))) for c in cv)]))
 
 # Charlas anteriores en vez de fichas: 30 intercambios, una pregunta que vuelve sobre cada uno y 30 ajenas.
+# La batería 10 es la misma con 250 intercambios más de otros temas, como después de meses de uso.
 talks = json.load(open(source.replace("main.swift", "charlas.json"), encoding="utf8"))
-cv = vectors([keep + t.replace("\n", " ") for t in talks["charlas"]])
+cv = vectors([keep + t.replace("\n", " ") for t in talks["charlas"] + talks["relleno"]])
 for i, q in list(enumerate(talks["preguntas"])) + [(-1, q) for q in talks["ajenas"]]:
     v = vectors([ask + q])[0]
-    print("P|" + "|".join([name, "9", str(i), ",".join(str(round(1000 * sum(a * b for a, b in zip(v, c)))) for c in cv)]))
+    near = [str(round(1000 * sum(a * b for a, b in zip(v, c)))) for c in cv]
+    print("P|" + "|".join([name, "9", str(i), ",".join(near[:len(talks["charlas"])])]))
+    print("P|" + "|".join([name, "10", str(i), ",".join(near)]))
