@@ -214,6 +214,16 @@ final class DrafterFileTests: XCTestCase {
     }
 }
 
+final class AcceleratorRoomTests: XCTestCase {
+    func testOnlyWithAirLeft() {
+        XCTAssertTrue(LoadPlan.acceleratorFits(bytes: 323_000_000, available: 900_000_000))
+        XCTAssertFalse(LoadPlan.acceleratorFits(bytes: 323_000_000, available: 700_000_000))
+        XCTAssertTrue(LoadPlan.acceleratorFits(bytes: 60_000_000, available: 500_000_000))
+        XCTAssertFalse(LoadPlan.acceleratorFits(bytes: 60_000_000, available: 0))
+        XCTAssertFalse(LoadPlan.acceleratorFits(bytes: 0, available: 9_000_000_000))
+    }
+}
+
 final class ModelCatalogTests: XCTestCase {
     func testEveryItemIsPinnedAndHttps() throws {
         XCTAssertEqual(Set(ModelCatalog.items.map(\.id)).count, ModelCatalog.items.count)

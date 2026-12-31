@@ -316,6 +316,11 @@ actor LlamaEngine {
                 draftKind = !tuning.drafting ? .off : (!recurrent || llama_n_rs_seq(created.contextPointer) > 0) ? .echo : .off
                 if tuning.drafting, let file = tuning.drafter, FileManager.default.fileExists(atPath: file) {
                     do {
+                        let size = ((try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? NSNumber)?.int64Value ?? 0
+                        let left = min(DeviceInfo.availableMemory(), physical * 8 / 10 - bytes - LoadPlan.kvBytes(shape, context: attempt.size, precision: attempt.precision, batch: batchSize) - LoadPlan.compute)
+                        guard LoadPlan.acceleratorFits(bytes: size, available: left) else {
+                            throw VesperError("acelerador_sin_lugar", "El acelerador no entra en la memoria que queda (\(ByteFormat.short(max(0, left)))).")
+                        }
                         drafter = try Drafter(path: file, target: created.contextPointer, targetModel: m.modelPointer, gpu: useGPU, threads: params.n_threads)
                         draftKind = .assistant
                     } catch {

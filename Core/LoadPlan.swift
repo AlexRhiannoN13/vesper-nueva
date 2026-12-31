@@ -63,6 +63,9 @@ struct LoadPlan: Equatable, Sendable {
         return LoadPlan(context: last, precision: precision, batch: 256, estimatedBytes: total(shape, context: last, precision: precision, batch: 256))
     }
 
+    /// El acelerador es un lujo: entra solo si después queda aire. Si no se sabe cuánto queda, no se arriesga un cierre por él.
+    static func acceleratorFits(bytes: Int64, available: Int64) -> Bool { bytes > 0 && available >= bytes + bytes / 4 + 400_000_000 }
+
     /// El contexto más grande que entra cómodo, para sugerirlo en Configuración.
     static func suggestion(shape: ModelShape, trained: Int, available: Int64, choices: [Int], bigDevice: Bool) -> Int? {
         choices.sorted(by: >).first { size in
