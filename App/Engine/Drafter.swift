@@ -199,7 +199,8 @@ final class HeadDrafter {
         tail = Array(UnsafeBufferPointer(start: rows + (tokens.count - 1) * width, count: width))
         known = start + tokens.count
         asked = nil
-        if owed.count >= 32 { _ = flush(adding: nil) }
+        // La pregunta se lee después de mostrar la primera palabra, no antes: nadie espera por esta red.
+        if owed.count >= (tokens.count > 1 ? bulk : 32) { _ = flush(adding: nil) }
     }
 
     private func cut(to place: Int) {
