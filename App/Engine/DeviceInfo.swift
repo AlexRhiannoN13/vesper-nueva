@@ -7,6 +7,13 @@ enum DeviceInfo {
     static func availableMemory() -> Int64 { Int64(os_proc_available_memory()) }
     static var physicalMemory: Int64 { Int64(ProcessInfo.processInfo.physicalMemory) }
 
+    /// El nombre interno del aparato, como «iPhone18,2».
+    static var model: String {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+
     static var thermal: String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: return "normal"

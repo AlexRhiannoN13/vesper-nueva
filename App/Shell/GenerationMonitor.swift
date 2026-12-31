@@ -19,8 +19,11 @@ struct GenerationMonitor: View {
     @State private var file: MeasurementFile?
     @State private var exporting = false
     @State private var failed = false
+    @State private var copied = false
 
     var body: some View {
+        speedTest
+        Divider()
         Toggle("Medir generaciones", isOn: $app.measureGenerations).disabled(app.busy)
         Text("Solo esta sesión. Exportá antes de cerrar la app. N/D indica una medición no disponible.")
             .font(.caption).foregroundStyle(VK.muted)
@@ -44,6 +47,31 @@ struct GenerationMonitor: View {
             .alert("No se pudo exportar el diagnóstico", isPresented: $failed) { Button("OK") {} }
         }
         Divider()
+    }
+
+    @ViewBuilder private var speedTest: some View {
+        Text("Prueba de velocidad").font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+        Text("Escribe los mismos doce textos cortos, la mitad con acelerador y la mitad sin él. Tarda varios minutos y hay que dejar la app abierta. No lee tus charlas.")
+            .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+        if app.phoneTest.running {
+            HStack(spacing: VK.Space.s) {
+                ProgressView(value: Double(app.phoneTest.done), total: Double(PhoneTest.steps.count)).tint(VK.venus)
+                Text("\(app.phoneTest.done) de \(PhoneTest.steps.count)").font(.caption.monospacedDigit()).foregroundStyle(VK.muted)
+                Button("Detener", role: .cancel) { app.stop() }.buttonStyle(VKButtonStyle())
+            }
+        } else {
+            Button { copied = false; app.runPhoneTest() } label: { Label("Probar este iPhone", systemImage: "speedometer") }
+                .buttonStyle(VKButtonStyle()).disabled(app.busy || app.activeModel == nil)
+        }
+        if let report = app.phoneTest.report, !app.phoneTest.running {
+            Text(report).font(.caption.monospacedDigit()).foregroundStyle(VK.text)
+                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: VK.Space.s) {
+                Button { UIPasteboard.general.string = report; copied = true } label: { Label(copied ? "Copiado" : "Copiar", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(VKButtonStyle(primary: true))
+                ShareLink(item: report) { Image(systemName: "square.and.arrow.up") }.buttonStyle(VKButtonStyle())
+            }
+        }
     }
 
     private func summary(_ r: GenerationMetrics) -> String {

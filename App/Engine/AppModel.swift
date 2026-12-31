@@ -107,6 +107,7 @@ final class AppModel: ObservableObject {
     @Published var diag = DiagLog()
     @Published var measureGenerations = false
     @Published var measurements: [GenerationMetrics] = []
+    @Published var phoneTest = PhoneTestState()
 
     let speech = SpeechReader()
     let dictation = Dictation()

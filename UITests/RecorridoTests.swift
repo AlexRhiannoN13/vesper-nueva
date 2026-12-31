@@ -127,6 +127,19 @@ final class RecorridoTests: XCTestCase {
             if name == "Configuración" {
                 for _ in 0..<7 { app.swipeUp(velocity: .fast) }
                 note("Configuración, abajo")
+                // La prueba de velocidad arranca, avanza y se puede cortar.
+                let probe = app.buttons["Probar este iPhone"]
+                for _ in 0..<4 where !(probe.exists && probe.isHittable) { app.swipeDown(velocity: .slow) }
+                XCTAssertTrue(probe.exists && probe.isHittable, "no está la prueba de velocidad")
+                if probe.exists, probe.isHittable {
+                    probe.tap()
+                    let halt = app.buttons["Detener"].firstMatch
+                    XCTAssertTrue(halt.waitForExistence(timeout: 60), "no arrancó la prueba")
+                    XCTAssertTrue(text(containing: "1 de 12").waitForExistence(timeout: 400), "la prueba no avanzó")
+                    note("prueba de velocidad")
+                    if halt.exists { halt.tap() }
+                    XCTAssertTrue(probe.waitForExistence(timeout: 120), "no se detuvo")
+                }
             } else { back() }
         }
 
