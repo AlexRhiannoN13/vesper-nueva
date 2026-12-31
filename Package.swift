@@ -18,6 +18,6 @@ let package = Package(
     targets: sqlite + [
         .target(name: "VesperNuevaCore", dependencies: sqliteDependency, path: "Core",
                 linkerSettings: [.linkedLibrary("sqlite3")]),
-        .testTarget(name: "VesperNuevaCoreTests", dependencies: ["VesperNuevaCore"], path: "Tests/VesperNuevaCoreTests")
+        .testTarget(name: "VesperNuevaCoreTests", dependencies: ["VesperNuevaCore"], path: "Tests/VesperNuevaCoreTests", exclude: ["Datos"])
     ]
 )

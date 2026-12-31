@@ -265,6 +265,12 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 ### Memoria por fechas
 - La fecha la lee `PastTalk` sin el modelo. Con fecha, se buscan solo las charlas de ese período; el tema ordena adentro. Si no hay nada, la nota le dice al modelo que no hay nada, para que no invente.
 
+### Recuerdos de más
+- `AskKind` mira la forma de la pregunta. Un saludo no busca nada. Una de cultura general («¿qué es pilates?») necesita más parecido para traer una ficha, salvo que nombre un grupo de la memoria. Con esos datos se volvieron a elegir los umbrales de Granite para las fichas (`cardFloor`, `cardCeiling`); los de las charlas no cambiaron.
+- Granite Embedding 278M Q8_0, cinco baterías inventadas (122 preguntas propias, 98 ajenas), en GitHub. Antes: 116 encontradas, 102 en primer lugar, 65 ajenas con recuerdos de más, 2,4 fichas por pregunta. Ahora: 115, 107, 26 y 1,4. Los números se eligieron con las tres primeras baterías; las otras dos se escribieron para comprobarlos.
+- Se compararon EmbeddingGemma 300M, Harrier 270M y e5 small. EmbeddingGemma encuentra lo mismo que Granite, no trae menos de más y tarda casi el doble: queda Granite. Los otros dos rinden menos.
+- `RecallQualityTests` repite esa cuenta en cada push con los parecidos guardados, sin bajar el modelo.
+
 ### Agenda, cuentas
 - La respuesta sobre la agenda la arma la app con lo que devuelve EventKit. Los títulos pueden ser de otra persona: van en un renglón y cortados.
 - Las cuentas y las fechas se calculan con `Decimal` y `Calendar`, y van como nota del turno.
