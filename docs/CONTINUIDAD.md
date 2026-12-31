@@ -29,8 +29,10 @@ Todas en máquinas de GitHub y en CPU. Ninguna en un iPhone. La velocidad cambia
 
 | Qué | Modelo | Antes | Ahora | Corrida |
 |---|---|---|---|---|
-| Memoria de trabajo del motor | Qwen 3.8 9B Q4_K_M | 529 MB | 116 MB | `52872010071`, `[grandes]` |
-| Respuestas correctas del guion | Qwen 3.8 9B Q4_K_M | 12 de 12 | 12 de 12 | `52872010071` |
+| Memoria que reserva el motor para calcular | Qwen 3.5 y 3.8 9B Q4_K_M | 529 MB | 116 MB | `52872010071` |
+| Respuestas correctas del guion | Qwen 3.5 y 3.8 9B Q4_K_M | 12 de 12 | 12 de 12 | `52872010071` |
+| Pedidos bien entendidos (ruteo) | Qwen 3.5 / 3.8 9B Q4_K_M | sin medir | 10 y 9 de 10, sin propuestas falsas | `52872010071` |
+| Primer token, promedio de los turnos 2 a 12 | Qwen 3.5 9B / 3.8 9B Q4_K_M | 3665 / 1134 ms | 3908 / 1221 ms | `52872010071` |
 | Primera palabra al volver a una charla | Gemma 4 E2B Q4_K_M | 1159 ms | 303 ms | `lab:vuelta/e2b` |
 | Primera palabra al volver a una charla | Qwen 3.5 0.8B Q4_K_M | 969 ms | 104 ms | `lab:vuelta/qwen08` |
 | Recuerdos ajenos en 98 preguntas que no los piden | Granite 278M Q8_0 | 65 | 26 | `RecallQualityTests` |
@@ -38,6 +40,10 @@ Todas en máquinas de GitHub y en CPU. Ninguna en un iPhone. La velocidad cambia
 | Recuerdo buscado, en primer lugar | Granite 278M Q8_0 | 102 | 107 | `RecallQualityTests` |
 | Charla vieja buscada, en primer lugar, en 30 preguntas | Granite 278M Q8_0 | 30 | 29 | `testOldChats` |
 | Otras charlas arrastradas en esas 30 / en 30 ajenas | Granite 278M Q8_0 | 15 / 3 | 1 / 1 | `testOldChats` |
+
+Dos cosas en contra, para no contarlas de menos:
+- **Las capas propias de Qwen ocupan:** entre 100 y 250 MB de pesos, según el archivo, más unos 80 MB de trabajo. Con ellas cargadas, el ahorro neto en un Qwen 9B queda en unos 80 a 230 MB; si descansan, vuelve a 413. En Linux la huella no baja, porque ahí la memoria reservada y no usada no cuenta (8693 MB antes, 9044 ahora con Qwen 3.5 9B). En el iPhone la GPU fija los bloques enteros, así que debería contar: **falta medirlo**.
+- **El primer token tarda un 7 % más** en CPU con las capas cargadas: también leen la pregunta.
 
 ### Capas de predicción de Qwen 9B
 | Modelo | Borradores | Acierto | Tokens por vuelta | tok/s en CPU (sin borrador) |
@@ -47,7 +53,7 @@ Todas en máquinas de GitHub y en CPU. Ninguna en un iPhone. La velocidad cambia
 | Qwen 3.8 9B Q4_K_M | 1 | 77 % | 1,77 | 5,58 (5,84) |
 | Qwen 3.8 9B Q4_K_M | 3 | 45 % | 2,34 | 4,42 (5,84) |
 
-En CPU no se gana: verificar dos tokens cuesta casi el doble que uno. En una GPU cuesta bastante menos, y ahí está la ganancia posible, **sin medir**. Por eso la app mide sola: usa lo que conviene en ese teléfono y, si en 400 vueltas no sumó, deja de cargar el acelerador (`DraftLog.worthLoading`) y prueba de nuevo cada tanto.
+En CPU no se gana: verificar dos tokens cuesta casi el doble que uno. En una GPU cuesta bastante menos, y ahí está la ganancia posible, **sin medir**. Por eso la app mide sola: usa lo que conviene en ese teléfono y, si en 400 vueltas no sumó, deja de cargar el acelerador (`DraftLog.shouldLoad`) y prueba de nuevo cada diez aperturas.
 
 ## Cómo se prueba
 - `swift test` en cada push (trabajo `core`), y `[solo lab:core]` para correrlo sin esperar a la Mac.

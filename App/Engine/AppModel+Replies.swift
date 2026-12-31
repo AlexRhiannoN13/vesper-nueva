@@ -121,7 +121,7 @@ extension AppModel {
                 }
                 if s.drafting {
                     var log = DraftLog.load(.standard)
-                    log.keep(await LlamaEngine.shared.measuredPace, for: draftKey(entry))
+                    log.keep(await LlamaEngine.shared.measuredPace, for: paceKey(entry))
                     log.save(.standard)
                 }
                 finishReply(job, outcome: outcome, contextSize: info.contextSize)

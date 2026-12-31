@@ -238,6 +238,9 @@ extension AppModel {
     /// Con qué se guarda lo medido: cambia si cambia el modelo o el acelerador.
     func draftKey(_ entry: ModelEntry) -> String { entry.fileName + "|" + (entry.drafterFileName ?? "") }
 
+    /// Con el acelerador descansando se mide aparte: esos números no son suyos.
+    func paceKey(_ entry: ModelEntry) -> String { draftKey(entry) + (draftTrial[draftKey(entry)] == false ? "|eco" : "") }
+
     func storeJPEG(_ image: UIImage) -> String? {
         guard let data = image.jpegData(compressionQuality: 0.85) else { return nil }
         let name = UUID().uuidString + ".jpg"
@@ -288,14 +291,18 @@ extension AppModel {
         let path = path(of: entry)
         if loadedInfo?.path != path || engineState != .ready { engineState = .loading }
         let key = draftKey(entry)
-        let useDrafter = draftTrial[key] ?? DraftLog.load(.standard).worthLoading(key)
-        draftTrial[key] = useDrafter
+        if draftTrial[key] == nil {
+            var log = DraftLog.load(.standard)
+            draftTrial[key] = log.shouldLoad(key)
+            log.save(.standard)
+        }
+        let useDrafter = draftTrial[key] ?? true
         let info = try await LlamaEngine.shared.load(path: path, name: entry.name, contextSize: s.contextSize, gpu: s.gpu,
                                                      projector: projectorPath(of: entry),
                                                      tuning: EngineTuning(precision: s.precision, drafting: s.drafting, drafter: useDrafter ? drafterPath(of: entry) : nil, heads: useDrafter))
         let fresh = loadedInfo != info
         if fresh {
-            if let saved = DraftLog.load(.standard).paces[draftKey(entry)] { await LlamaEngine.shared.resume(saved) }
+            if let saved = DraftLog.load(.standard).paces[paceKey(entry)] { await LlamaEngine.shared.resume(saved) }
             if smart.quickReturn, let scope = kvScope {
                 let ready = await LlamaEngine.shared.wake(from: kvFolder, scope: scope)
                 if ready > 0 { diag.record(DiagEvent(kind: .modelLoaded, code: "charla_recuperada", model: entry.name, promptTokens: ready, generatedTokens: 0)) }

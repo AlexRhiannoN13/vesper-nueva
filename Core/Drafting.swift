@@ -270,6 +270,8 @@ enum DraftKind: String, Codable, Sendable, Equatable {
 /// Recuerda en este iPhone qué cantidad rindió con cada modelo. Solo números.
 struct DraftLog: Codable, Equatable, Sendable {
     var paces: [String: DraftPace] = [:]
+    /// Cuántas aperturas lleva descansando el acelerador de cada modelo.
+    var rests: [String: Int]?
     static let key = "vesper.nueva.draft.v1"
     static let maxModels = 12
 
@@ -278,10 +280,12 @@ struct DraftLog: Codable, Equatable, Sendable {
     }
 
     /// Tener el acelerador cargado también cuesta: memoria y una capa más por token. Si con bastante uso no sumó, se deja afuera,
-    /// y cada tanto se le da otra oportunidad.
-    func worthLoading(_ model: String) -> Bool {
-        guard let pace = paces[model], pace.rounds >= 400, pace.settled, !pace.helps else { return true }
-        return pace.rounds % 8 == 0
+    /// y cada diez aperturas se le da otra oportunidad.
+    mutating func shouldLoad(_ model: String) -> Bool {
+        guard let pace = paces[model], pace.rounds >= 400, pace.settled, !pace.helps else { rests?[model] = nil; return true }
+        let count = (rests?[model] ?? 0) + 1
+        rests = (rests ?? [:]).merging([model: count % 10]) { $1 }
+        return count >= 10
     }
 
     func save(_ defaults: UserDefaults) {

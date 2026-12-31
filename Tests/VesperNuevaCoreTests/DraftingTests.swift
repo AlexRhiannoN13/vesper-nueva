@@ -126,13 +126,14 @@ final class DraftPaceTests: XCTestCase {
 
     func testUselessDrafterRests() {
         var log = DraftLog(), bad = DraftPace(), good = DraftPace(), slow = Phone(each: 90, step: 20), fast = Phone()
-        XCTAssertTrue(log.worthLoading("nuevo"))
+        XCTAssertTrue(log.shouldLoad("nuevo"))
         _ = write(&bad, &slow, tokens: 1500)
         _ = write(&good, &fast, tokens: 1500)
         log.keep(bad, for: "malo")
         log.keep(good, for: "bueno")
-        XCTAssertTrue(log.worthLoading("bueno"))
-        XCTAssertEqual(log.worthLoading("malo"), bad.rounds % 8 == 0)
+        XCTAssertTrue(log.shouldLoad("bueno"))
+        guard bad.rounds >= 400 else { return XCTFail("faltan vueltas: \(bad.rounds)") }
+        XCTAssertEqual((1...20).filter { _ in log.shouldLoad("malo") }.count, 2, "una de cada diez aperturas")
     }
 
     func testLogKeepsOnlyAFewModels() {

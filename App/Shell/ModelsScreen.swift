@@ -136,7 +136,9 @@ struct ModelsScreen: View {
         }
         return pace.helps
             ? "Acelerador en uso: \(rate(pace.speed)) tok/s contra \(rate(pace.plainSpeed)) sin él."
-            : "Acelerador en espera: por ahora acá no suma (\(rate(pace.plainSpeed)) tok/s)."
+            : app.draftTrial[app.draftKey(entry)] == false
+                ? "Acelerador descansando: acá no sumó y no ocupa memoria. Se prueba de nuevo cada tanto."
+                : "Acelerador en espera: por ahora acá no suma (\(rate(pace.plainSpeed)) tok/s)."
     }
 
     private func rate(_ value: Double) -> String { String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") }
