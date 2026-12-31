@@ -4,7 +4,12 @@ Asistente para iPhone. La charla, la memoria y la voz corren **en el dispositivo
 
 **Qué usa internet, y solo cuando lo pedís:** la búsqueda (Brave con tu clave, o Wikipedia y DuckDuckGo, y las páginas de los resultados) las imágenes de FLUX (con tu clave de Cloudflare), bajar un modelo de la lista (Hugging Face) y, si lo prendés, «Otro modelo»: una pregunta a un servidor que elegís vos, después de ver el texto y tocar Enviar. Nada más sale del iPhone.
 
-Versión 0.12.0 (rama `vesper-0.12.0`):
+Versión 0.13.0 (rama `vesper-0.13.0`):
+
+- **Dictado de iOS 26:** opcional, en el iPhone y sin límite de un minuto. El de siempre sigue siendo el de fábrica.
+- **Menos espera:** si un mensaje no es un pedido, el modelo lo resuelve en una palabra en vez de completar un formulario.
+
+Lo que ya estaba en la 0.12.0:
 
 - **Velocidad:** escribe de a varias palabras cuando rinde, con el acelerador de Gemma 4 o las capas de predicción que ya traen los Qwen de 9B. Lo mide y lo decide en cada iPhone.
 - **Volver:** guarda lo ya leído de la charla y sigue sin releerla. El Centro de control ya no corta una respuesta.
@@ -23,6 +28,7 @@ Lo que ya estaba en la 0.11.0:
 - Pruebas de aceptación en el iPhone: [paso 1](docs/PRUEBAS_PASO1.md) · [paso 2](docs/PRUEBAS_PASO2.md) · [paso 3](docs/PRUEBAS_PASO3.md) · [paso 4](docs/PRUEBAS_PASO4.md) · [paso 5](docs/PRUEBAS_PASO5.md)
 - Pruebas de la 0.11.0 en el iPhone: [docs/PRUEBAS_0.11.0.md](docs/PRUEBAS_0.11.0.md)
 - Pruebas de la 0.12.0 en el iPhone: [docs/PRUEBAS_0.12.0.md](docs/PRUEBAS_0.12.0.md)
+- Pruebas de la 0.13.0 en el iPhone: [docs/PRUEBAS_0.13.0.md](docs/PRUEBAS_0.13.0.md)
 - Para retomar el trabajo: [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md)
 - Licencias de terceros: [LICENCIAS.md](LICENCIAS.md)
 
