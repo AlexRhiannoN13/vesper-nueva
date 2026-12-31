@@ -23,8 +23,18 @@ jobs:
           persist-credentials: false
       - name: Preparar llama.cpp b13368 verificado por SHA-256
         run: bash Scripts/prepare-swiftllama.sh
+      - id: guardado
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/llama-sim/build-apple
+          key: llama-simulador-7b923e60af99
       - name: Compilar llama.cpp para el simulador, mismo commit
         run: bash Scripts/llama-simulador.sh "$RUNNER_TEMP/llama-sim"
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        if: steps.guardado.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/llama-sim/build-apple
+          key: llama-simulador-7b923e60af99
       - name: Generar proyecto
         run: bash Scripts/generar-proyecto.sh
       - name: Bajar el modelo chico verificado por SHA-256
