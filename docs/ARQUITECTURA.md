@@ -229,3 +229,45 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 ### Lo que iOS no da
 - **GPU en segundo plano:** iOS 26 la ofrece solo donde `BGTaskScheduler.supportedResources` incluye `.gpu`; las pruebas publicadas en iPhone 15 Pro y 16 Pro dieron que no. Por eso la pantalla no se apaga mientras responde y sigue «Retomar».
 - **Más memoria (`increased-memory-limit`):** depende de con qué se firme. El IPA principal va sin el permiso para que instale con cualquier firma.
+
+## Cambios de la 0.12.0
+
+### Quién hace qué
+| Archivo | Tarea |
+|---|---|
+| `Core/Drafting.swift` | `DraftPace` mide y elige cuántos tokens proponer; `EchoDraft` propone repitiendo lo ya escrito. |
+| `App/Engine/Drafter.swift` | El acelerador de Gemma 4 (cabeza MTP en GGUF, `gemma4-assistant`). |
+| `Core/KVSnapshot.swift` | Ficha de lo ya leído de una charla, para volver rápido. |
+| `Core/IdlePlan.swift` | Qué trabajo se adelanta según calor, batería y modo de bajo consumo. |
+| `Core/PastTalk.swift` | «¿De qué hablamos el martes?»: fecha, tema y nota. |
+| `Core/AgendaAsk.swift` | «¿Qué tengo mañana?»: qué leer y cómo contestarlo. |
+| `Core/ExactFacts.swift` | Cuentas y almanaque exactos. |
+| `Core/RemoteAsk.swift`, `RemoteRunner`, `RemoteViews` | Otro modelo en un servidor propio. |
+| `Core/ModelCatalog.swift`, `ModelDownloader` | Archivos probados, con SHA-256. |
+
+### Escribir de a varios tokens
+- Un borrador propone los próximos tokens y el modelo grande los comprueba en un solo lote. En cada lugar se muestrea igual que siempre; si coincide con lo propuesto, se sigue; si no, vale lo muestreado y se tira el resto. Lo que se escribe lo decide siempre el modelo grande.
+- Dos fuentes: repetir lo que siguió la última vez que aparecieron estos cuatro tokens (sin archivo, sirve al copiar o citar), y el acelerador de Gemma 4, que lee la caché del grande y no escribe en ella.
+- `DraftPace` mide tokens por segundo con 0, 1, 2, 3 y 5 propuestas, usa la que más rinde y vuelve a probar sus vecinas cada 28 vueltas. Si nada rinde, queda en 0: escribir de a uno, como en la 0.11.0. Lo aprendido se guarda por modelo.
+- Gemma vuelve atrás borrando de la caché. Qwen 3.5 y 3.8 usan `n_rs_seq` (copias del estado de los últimos tokens).
+- A temperatura 0 el texto puede no ser idéntico letra por letra: el tamaño del lote cambia el redondeo de punto flotante, y en un empate gana otro token. `Tools/Laboratorio/escritura` repasa cada token de a uno y dice cuán cerca estaba.
+
+### RAM
+- `n_outputs_max`: el motor reservaba lugar para las probabilidades de todo un lote de 512 tokens. Ahora reserva las que usa (una, más las del borrador).
+
+### Volver rápido
+- Al pasar a segundo plano se guarda en disco lo ya leído de la charla (`llama_state_seq_save_file`). Si iOS cerró la app, al volver se trae en vez de leer todo de nuevo. Se usa solo si coinciden motor, archivo del modelo, charla, indicaciones, contexto y precisión. Se borra al borrar la charla o el modelo, queda fuera de la copia de iCloud y se apaga en Configuración.
+
+### Interrupciones
+- Con el Centro de control, un cartel o una llamada encima, la app queda «inactiva»: antes se cortaba la respuesta; ahora el motor espera y sigue. Solo se corta de verdad en segundo plano, donde iOS no deja usar la GPU.
+
+### Memoria por fechas
+- La fecha la lee `PastTalk` sin el modelo. Con fecha, se buscan solo las charlas de ese período; el tema ordena adentro. Si no hay nada, la nota le dice al modelo que no hay nada, para que no invente.
+
+### Agenda, cuentas
+- La respuesta sobre la agenda la arma la app con lo que devuelve EventKit. Los títulos pueden ser de otra persona: van en un renglón y cortados.
+- Las cuentas y las fechas se calculan con `Decimal` y `Calendar`, y van como nota del turno.
+
+### Otro modelo (parte híbrida)
+- Apagado de fábrica. Manda solo lo que muestra la hoja, a la dirección que escribió la persona, después de tocar Enviar. Nunca van las indicaciones privadas, la memoria, los archivos ni las fotos. Fuera de la red de casa exige https; no sigue desvíos; la clave va en el Llavero; si el texto parece tener una clave o una tarjeta, no sale.
+- No hay ruteo automático: decidir solo qué es «difícil» y qué es «privado» falla en los dos sentidos, y el costo de un error de privacidad no se deshace.

@@ -12,6 +12,7 @@ struct ChatScreen: View {
     @Environment(\.dismiss) private var dismiss
     var openModels: () -> Void
 
+    @ObservedObject private var inbox = IntentInbox.shared
     @State private var draft = ""
     @State private var cover: ChatCover?
     @State private var copiedID: String?
@@ -161,7 +162,13 @@ struct ChatScreen: View {
                 ChatPhotoViewer(url: url) { openPhoto = nil }
             }
         }
-        .onAppear { app.chatAppeared() }
+        .onAppear {
+            app.chatAppeared()
+            take(inbox.order)
+        }
+        .onChange(of: inbox.order) { _, order in take(order) }
+        .onChange(of: app.busy) { _, busy in if !busy { take(inbox.order) } }
+        .onChange(of: app.chatReady) { _, ready in if ready { take(inbox.order) } }
         .onDisappear {
             app.chatDisappeared()
             showConversation = false
@@ -169,6 +176,20 @@ struct ChatScreen: View {
         .alert("Dictado", isPresented: Binding(get: { dictation.message != nil }, set: { if !$0 { dictation.message = nil } })) {
             Button("Entendido", role: .cancel) { dictation.message = nil }
         } message: { Text(dictation.message ?? "") }
+    }
+
+    /// Un pedido de afuera espera a que VESPER esté libre. Sin modelo, la pregunta queda en el campo.
+    private func take(_ order: IntentInbox.Order?) {
+        guard let order, !app.busy, app.chatReady else { return }
+        inbox.order = nil
+        switch order {
+        case .talk: if app.activeModel != nil { showConversation = true } else { app.notice = "Primero importá un modelo en Modelos." }
+        case .ask(let raw):
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            if app.activeModel == nil { draft = text }
+            app.send(text)
+        }
     }
 
     // MARK: Cabecera

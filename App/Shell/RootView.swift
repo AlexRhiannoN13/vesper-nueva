@@ -4,6 +4,7 @@ import SwiftUI
 /// Sumar una sección en un paso futuro = un caso en `Feature` + una línea en `screen(for:)`.
 struct RootView: View {
     @EnvironmentObject private var app: AppModel
+    @ObservedObject private var inbox = IntentInbox.shared
     @State private var path: [Feature] = []
 
     var body: some View {
@@ -14,6 +15,9 @@ struct RootView: View {
         // Cambiar de piel redibuja todo en vivo. La pila de navegación vive en `path` (afuera), así que se vuelve a la
         // misma pantalla (Configuración) sin reiniciar la app.
         .id(app.skinKey)
+        // Siri, Atajos o el Botón de acción: se va al chat, y el chat toma el pedido.
+        .onChange(of: inbox.order) { _, order in if order != nil, path.last != .chat { path = [.chat] } }
+        .onAppear { if inbox.order != nil, path.last != .chat { path = [.chat] } }
         .background(VK.bg.ignoresSafeArea())
         .overlay(alignment: .bottom) { NoticeToast() }
     }
