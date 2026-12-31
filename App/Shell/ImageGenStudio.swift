@@ -67,7 +67,6 @@ final class ImageStudioStore: ObservableObject {
     }
 
     func url(_ item: GalleryItem) -> URL { folder.appendingPathComponent(item.file) }
-    func data(_ item: GalleryItem) -> Data? { try? Data(contentsOf: url(item)) }
 
     func keep() { settings.save(defaults) }
 
