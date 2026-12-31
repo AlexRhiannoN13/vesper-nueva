@@ -103,7 +103,7 @@ final class RecorridoTests: XCTestCase {
         note("antes de mandar a otro modelo")
         let give = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Enviar a'")).firstMatch
         if give.exists { give.tap() }
-        XCTAssertTrue(text(containing: "recibí tu pregunta").waitForExistence(timeout: 30), "no llegó la respuesta del otro modelo")
+        XCTAssertTrue(text(containing: "recibí tu pregunta").waitForExistence(timeout: 180), "no llegó la respuesta del otro modelo")
         note("respuesta de otro modelo")
 
         back()

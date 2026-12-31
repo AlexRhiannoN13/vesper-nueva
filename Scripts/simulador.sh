@@ -40,7 +40,7 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.engine.v1 -data "$a
 otro="$(printf '{"enabled":true,"address":"http://127.0.0.1:8099","model":"prueba","history":0}' | xxd -p | tr -d '\n')"
 xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$otro"
 python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
-trap 'kill $servidor' EXIT
+trap 'kill $servidor 2>/dev/null || true' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
 # Cada tanto, qué está haciendo la app. Todo sale al momento: si la corrida se corta, el registro ya lo tiene.
 (
@@ -50,12 +50,12 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
     echo "== Qué hace la app, $(date +%T): $(ps -o %cpu,time,rss -p "$pid" | tail -1)"; python3 Scripts/pila.py "$work/pila.txt" || true
   done
 ) & mirador=$!
-trap 'kill $servidor $mirador 2>/dev/null' EXIT
+trap 'kill $servidor $mirador 2>/dev/null || true' EXIT
 code=0; tope="${solo:+600}"
 # A un archivo y no a una tubería: lo que xcodebuild deja corriendo la mantendría abierta después del tope.
 : > "$work/test.log"
 ( tail -n +1 -F "$work/test.log" 2>/dev/null | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' ) & visor=$!
-trap 'kill $servidor $mirador $visor 2>/dev/null; pkill -P $visor 2>/dev/null' EXIT
+trap 'kill $servidor $mirador $visor 2>/dev/null || true; pkill -P $visor 2>/dev/null || true' EXIT
 compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
 sleep 3; pkill -P $visor 2>/dev/null || true; kill $visor $mirador 2>/dev/null || true
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
