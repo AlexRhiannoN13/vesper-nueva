@@ -6,6 +6,8 @@ Asistente para iPhone. La charla, la memoria y la voz corren **en el dispositivo
 
 Versión 0.13.0 (rama `vesper-0.13.0`):
 
+- **Prueba de velocidad:** un toque en Configuración mide este iPhone con doce textos fijos, con acelerador y sin él, y deja un informe para copiar.
+- **Pantalla más liviana:** la galería y las fotos del chat usan miniaturas.
 - **Dictado de iOS 26:** opcional, en el iPhone y sin límite de un minuto. El de siempre sigue siendo el de fábrica.
 - **Menos espera:** si un mensaje no es un pedido, el modelo lo resuelve en una palabra en vez de completar un formulario.
 
