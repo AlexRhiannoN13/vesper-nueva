@@ -8,7 +8,7 @@ block = lambda kind, n: re.search(rf"^let {kind}{n}(?:: [^=]+)? = \[(.*?)\]$", t
 rows = {}
 for line in open(log, encoding="utf8"):
     found = re.search(r"P\|(memoria-granite\S*?)\|(\d)\|(-?\d+)\|([\d,-]+)", line)
-    if found: rows.setdefault(found.group(2), []).append((int(found.group(3)), [int(x) for x in found.group(4).split(",")]))
+    if found and found.group(2) != "9": rows.setdefault(found.group(2), []).append((int(found.group(3)), [int(x) for x in found.group(4).split(",")]))
 sets = []
 for n in sorted(rows):
     k = "" if n == "1" else n

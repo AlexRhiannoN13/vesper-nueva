@@ -29,3 +29,10 @@ for n in ["", "2", "3", "4", "5"]:
     for q, i in asked + [(q, -1) for q in other]:
         v = vectors([ask + q])[0]
         print("P|" + "|".join([name, n or "1", str(i), ",".join(str(round(1000 * sum(a * b for a, b in zip(v, c)))) for c in cv)]))
+
+# Charlas anteriores en vez de fichas: 30 intercambios, una pregunta que vuelve sobre cada uno y 30 ajenas.
+talks = json.load(open(source.replace("main.swift", "charlas.json"), encoding="utf8"))
+cv = vectors([keep + t.replace("\n", " ") for t in talks["charlas"]])
+for i, q in list(enumerate(talks["preguntas"])) + [(-1, q) for q in talks["ajenas"]]:
+    v = vectors([ask + q])[0]
+    print("P|" + "|".join([name, "9", str(i), ",".join(str(round(1000 * sum(a * b for a, b in zip(v, c)))) for c in cv)]))
