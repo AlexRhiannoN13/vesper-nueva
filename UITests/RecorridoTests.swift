@@ -71,13 +71,19 @@ final class RecorridoTests: XCTestCase {
         say("¿A qué le tiene miedo Mora?", step: "recuerdo")
         XCTAssertTrue(app.buttons["Ver los recuerdos que consulté"].exists, "tenía que consultar la ficha")
         say("no me dejes olvidar de pagar la luz mañana a las 10", step: "pedido indirecto")
-let yes = app.buttons["Sí"]
+        let yes = app.buttons["Sí"]
         XCTAssertTrue(yes.exists, "tenía que preguntar antes de guardar")
         yes.tap()
         sleep(5)
         note("recordatorio confirmado")
         XCTAssertFalse(app.buttons["Sí"].exists)
         say("ayer saqué una foto hermosa de mi perro", step: "charla común")
+        // 0.12: contesta la app con lo que hay en Recordatorios, sin el modelo.
+        say("¿qué recordatorios tengo?", wait: 40, step: "agenda")
+        XCTAssertTrue(text(containing: "recordatorio pendiente").exists, "tenía que leer el recordatorio recién creado")
+        say("¿de qué hablamos el 20 de noviembre?", step: "recuerdo por fecha")
+        XCTAssertGreaterThan(app.buttons.matching(identifier: "Ver los recuerdos que consulté").count, 1, "tenía que mirar las charlas de ese día")
+        say("¿cuánto es 48392 por 7731?", step: "cuenta")
 
         back()
         for name in ["Memoria", "Agentes"] {
@@ -103,11 +109,16 @@ let yes = app.buttons["Sí"]
             } else { back() }
         }
 
-        // Cerrar del todo y volver: tiene que estar todo.
+        // Salir, que iOS la cierre y volver: tiene que estar todo, y el primer mensaje aprovecha lo ya leído.
+        XCUIDevice.shared.press(.home)
+        sleep(8)
         app.terminate()
         app.launch()
         openChat()
         XCTAssertTrue(text(containing: "foto hermosa de mi perro").waitForExistence(timeout: 20), "no quedó guardado lo último")
         note("después de reabrir")
+        say("Decime una última frase corta.", step: "primer mensaje al volver")
+        XCUIDevice.shared.press(.home)
+        sleep(8)
     }
 }
