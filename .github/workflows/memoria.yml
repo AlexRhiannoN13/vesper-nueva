@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  LINEA_BASE: 6671fc9
+  LINEA_BASE: 04edb4a
 jobs:
   memoria:
     # Por trabajo: un push que no corre este trabajo no saca de la cola a uno que sí.

@@ -26,9 +26,9 @@ PKG
   (cd "$pkg" && swift build -c release > "$out/$1-compila.log" 2>&1) || { grep -E "error:" "$out/$1-compila.log" | sort -u | head -40; tail -5 "$out/$1-compila.log"; exit 1; }
 }
 
-mkdir -p "$work/fuente-antes"
-git -C "$root" archive "$base" Core App Scripts Tools/MotorCheck | tar -x -C "$work/fuente-antes"
 if [[ "$parte" != memoria ]]; then
+  mkdir -p "$work/fuente-antes"
+  git -C "$root" archive "$base" Core App Scripts Tools/MotorCheck | tar -x -C "$work/fuente-antes"
   bash "$work/fuente-antes/Scripts/prepare-swiftllama.sh" > "$out/antes-prepara.log" 2>&1 || { tail -20 "$out/antes-prepara.log"; exit 1; }
   armar motor-antes "$work/fuente-antes" "$work/fuente-antes/Tools/MotorCheck/ahora"
 fi
