@@ -70,7 +70,8 @@ final class RecorridoTests: XCTestCase {
         XCTAssertTrue(text(containing: "mensaje sembrado por la 0.10.17").waitForExistence(timeout: 20), "no migró la charla vieja")
         note("charla migrada")
 
-        say("Hola, decime una sola frase corta.", step: "primera respuesta")
+        // La primera vez, la Mac de prueba tarda minutos en despertar al simulador.
+        say("Hola, decime una sola frase corta.", wait: 900, step: "primera respuesta")
         XCTAssertGreaterThan(replies, 0, "la respuesta tiene que traer sus cifras")
         say("Ahora decime otra frase corta.", step: "segunda respuesta")
         say("Memorizar de Mora: le da miedo la oscuridad", wait: 30, step: "memorizar")
