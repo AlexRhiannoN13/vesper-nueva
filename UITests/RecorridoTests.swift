@@ -53,7 +53,12 @@ final class RecorridoTests: XCTestCase {
         // Se mira de a ratos: con el modelo usando el procesador, preguntar sin parar traba al simulador.
         var done = false
         while !done, Date().timeIntervalSince(start) < seconds { sleep(6); done = app.buttons["Conversar"].exists }
-        if !done { continueAfterFailure = false }
+        if !done {
+            note("al cortar \(step)")
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            print("PANTALLA del sistema: estado \(app.state.rawValue), avisos: " + system.alerts.allElementsBoundByIndex.map(\.label).joined(separator: " ¦ "))
+            continueAfterFailure = false
+        }
         XCTAssertTrue(done, "no terminó: \(message)")
         print("TIEMPO \(step): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador, CPU)")
         note(step)
