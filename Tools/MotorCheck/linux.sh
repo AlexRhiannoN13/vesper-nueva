@@ -61,6 +61,8 @@ n="$(basename "$model" .gguf)"; fallas=0
 if [[ "$que" != guion ]]; then
   armar "motor-$que" "$root" "$root/Tools/Laboratorio/$que" llama-ahora
   free -g | head -2; lscpu | grep "Model name"
+  # Dos motores en la misma CPU: sin esto, los hilos de uno esperan girando y le roban tiempo al otro. En el iPhone trabaja la GPU.
+  export OMP_WAIT_POLICY=passive
   "$work/motor-$que/.build/release/Motor" "$model" "$drafter" "$out/$n-$que.json" "${TOPE:-160}" > "$out/$n-$que.log" 2>&1 || { echo FALLÓ; tail -n 40 "$out/$n-$que.log"; fallas=1; }
   grep -E "buffer size|n_outputs_max|n_rs_seq|^RESULTADO" "$out/$n-$que.log" | awk '!v[$0]++' | head -40 || true
   if [[ -f "$out/$n-$que.json" && -f "$root/Tools/Laboratorio/$que/tabla.py" ]]; then python3 -I "$root/Tools/Laboratorio/$que/tabla.py" "$out/$n-$que.json"; fi
