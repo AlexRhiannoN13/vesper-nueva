@@ -42,4 +42,8 @@ jobs:
       - name: Recorrido
         env:
           SOLO: ${{ contains(github.event.head_commit.message, 'solo simulador/charla') && 'CharlaLargaTests' || '' }}
-        run: bash Scripts/simulador.sh "$RUNNER_TEMP/modelos/qwen3.5-0.8b.gguf" "$RUNNER_TEMP/sim" $SOLO
+          ANTES: ${{ contains(github.event.head_commit.message, 'solo simulador/charla-antes') && '1ba45b018226f35a49334a0529b63afdde96246e' || '' }}
+        run: |
+          # Para comparar: la misma prueba con la pantalla del chat de antes del arreglo.
+          [[ -z "$ANTES" ]] || curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$ANTES/App/Shell/ChatScreen.swift" -o App/Shell/ChatScreen.swift
+          bash Scripts/simulador.sh "$RUNNER_TEMP/modelos/qwen3.5-0.8b.gguf" "$RUNNER_TEMP/sim" $SOLO
