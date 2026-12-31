@@ -41,13 +41,22 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
 # Si una respuesta tarda de más, esto dice en qué: qué hace la app al minuto, a los dos y a los cuatro.
 (
   for _ in $(seq 900); do pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && break; sleep 2; done
-  for espera in 60 60 120; do sleep "$espera"; pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && sample "$pid" 1 -mayDie -file "$work/hilos-$SECONDS.txt" > /dev/null 2>&1; done
+  n=0
+  for espera in 40 60 60 120; do
+    sleep "$espera"; n=$((n + 1)); pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] || continue
+    { date; ps -o pid,%cpu,time,rss,etime -p "$pid"; top -l 1 -n 8 -o cpu -stats pid,command,cpu,mem | tail -14; } > "$work/hilos-$n.txt" 2>&1 || true
+    sample "$pid" 1 -mayDie -file "$work/pila-$n.txt" > /dev/null 2>&1 || true
+  done
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
 code=0
 compilar test-without-building > "$work/test.log" 2>&1 || code=$?
 grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
-for f in "$work"/hilos-*.txt; do [[ -f "$f" ]] && { echo "== Qué hacía la app: $(basename "$f")"; grep -E "Thread_|VesperNueva|NaturalLanguage|llama|ggml|NLP|mach_msg|semaphore" "$f" | grep -vE "main  \(in|UIApplicationMain|^ *0x" | sed -E 's/ +\(in ([^)]*)\).*/ [\1]/' | cut -c1-150 | awk '!v[$0]++' | head -60; }; done
+for n in 1 2 3 4; do
+  [[ -f "$work/hilos-$n.txt" ]] || continue
+  echo "== Qué hacía la app ($n)"; cat "$work/hilos-$n.txt"
+  grep -E "Thread_|VesperNueva|NaturalLanguage|CoreNLP|llama|ggml|Metal|mach_msg|semaphore|pread|read " "$work/pila-$n.txt" 2>/dev/null | sed -E 's/ +\(in ([^)]*)\).*/ [\1]/' | cut -c1-140 | awk '!v[$0]++' | head -45 || true
+done
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
 echo "== Lo que quedó en la base"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"

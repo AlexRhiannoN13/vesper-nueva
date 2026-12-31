@@ -15,6 +15,12 @@ final class MemoryEngine: @unchecked Sendable {
 
     init(store: ChatPersistence) { self.store = store }
 
+    /// Para contestar no se espera: si el motor de memoria no está listo en cuatro segundos, esta vez se busca por palabras.
+    private func prepared() async -> EmbeddingProfile? {
+        let engine = embedder, path = await modelPath()
+        return await Patience.wait(4) { await engine.prepare(gguf: path) } ?? nil
+    }
+
     /// - Parameter visible: ids de mensajes que el modelo ya ve en esta charla: no hace falta recordarlos.
     func recall(_ question: String, visible: Set<String>, allowChats: Bool, room: Int) async -> Recall {
         let zone = TimeZone.current
@@ -22,7 +28,7 @@ final class MemoryEngine: @unchecked Sendable {
         let talk = allowChats ? PastTalk.read(question, now: Date(), timeZone: zone) : nil
         if let talk, let found = await past(talk, question: question, visible: visible, zone: zone, room: room) { return found }
         guard !words.isEmpty else { return .none }
-        let profile = await embedder.prepare(gguf: modelPath())
+        let profile = await prepared()
         let vector = profile == nil ? nil : await embedder.query(question)
         let hits = await store.ask { db -> [RecallHit] in
             let lexical = try db.lexicalCandidates(words)
@@ -36,7 +42,7 @@ final class MemoryEngine: @unchecked Sendable {
 
     /// «¿De qué hablamos ayer?»: manda la fecha y después el tema. nil: lo que preguntan ya está a la vista en esta charla.
     private func past(_ talk: PastTalk, question: String, visible: Set<String>, zone: TimeZone, room: Int) async -> Recall? {
-        let profile = talk.topic.isEmpty ? nil : await embedder.prepare(gguf: modelPath())
+        let profile = talk.topic.isEmpty ? nil : await prepared()
         let vector = profile == nil ? nil : await embedder.query(question)
         guard let (found, seen) = await store.ask({ db -> ([(chunk: MemoryChunk, cosine: Float?)], Bool) in
             let found = try db.talked(in: talk.range, excluding: visible, query: vector, model: profile?.id)
