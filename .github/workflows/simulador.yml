@@ -12,7 +12,7 @@ jobs:
     concurrency:
       group: vesper-nueva-simulador-${{ github.ref }}
       cancel-in-progress: false
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'simulador]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'simulador]') || contains(github.event.head_commit.message, 'solo simulador/')
     runs-on: macos-26-intel # mismas herramientas; las Mac con Apple Silicon pasan horas sin lugar
     timeout-minutes: 100
     env:
@@ -40,4 +40,6 @@ jobs:
       - name: Bajar el modelo chico verificado por SHA-256
         run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos" qwen3.5-0.8b.gguf
       - name: Recorrido
-        run: bash Scripts/simulador.sh "$RUNNER_TEMP/modelos/qwen3.5-0.8b.gguf" "$RUNNER_TEMP/sim"
+        env:
+          SOLO: ${{ contains(github.event.head_commit.message, 'solo simulador/charla') && 'CharlaLargaTests' || '' }}
+        run: bash Scripts/simulador.sh "$RUNNER_TEMP/modelos/qwen3.5-0.8b.gguf" "$RUNNER_TEMP/sim" $SOLO
