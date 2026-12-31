@@ -13,6 +13,11 @@ git remote add origin https://github.com/ggml-org/llama.cpp.git
 git fetch -q --depth 1 origin "$commit"
 git checkout -q --detach FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$commit"
+# Con dos arquitecturas juntas, ggml usa su código genérico, sin vectores, y una respuesta tarda minutos. Se compila solo la de esta Mac.
+arch="$(uname -m)"; vectores=""
+[[ "$arch" == x86_64 ]] && vectores="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"
+sed -i '' -e "s/-DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\"/-DCMAKE_OSX_ARCHITECTURES=$arch $vectores/" -e "s/archs=\"arm64 x86_64\"/archs=\"$arch\"/" build-xcframework.sh
+grep -q "ARCHITECTURES=$arch $vectores" build-xcframework.sh
 bash build-xcframework.sh ios-sim > ../llama-simulador.log 2>&1 || { tail -40 ../llama-simulador.log; exit 1; }
 mv "$dest" "$work/publicado.xcframework"
 ditto build-apple/llama.xcframework "$dest"

@@ -10,7 +10,7 @@ final class RecallQualityTests: XCTestCase {
         var cards: [Card]
         var asks: [Ask]
     }
-    private let granite = EmbeddingProfile(id: "granite", floor: 0.48, ceiling: 0.66, duplicate: 0.88, cardFloor: 0.44, cardCeiling: 0.76)
+    private let granite = EmbeddingProfile(id: "granite", floor: 0.48, ceiling: 0.72, duplicate: 0.88, cardFloor: 0.44, cardCeiling: 0.76)
 
     func testFindsWithoutBringingTooMuch() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Datos/parecidos-granite.json")
@@ -37,6 +37,29 @@ final class RecallQualityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Double(found) / Double(asked), 0.90)
         XCTAssertGreaterThanOrEqual(Double(first) / Double(asked), 0.84)
         XCTAssertLessThanOrEqual(Double(extra) / Double(others), 0.30)
+    }
+
+    /// Lo mismo con charlas anteriores: 30 intercambios, una pregunta que vuelve sobre cada uno y 30 que no tienen nada que ver.
+    func testOldChats() throws {
+        struct Battery: Decodable {
+            struct Ask: Decodable { var buscada: Int, texto: String, parecidos: [Int] }
+            var charlas: [String], preguntas: [Ask]
+        }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Datos/charlas-granite.json")
+        let battery = try JSONDecoder().decode(Battery.self, from: Data(contentsOf: file))
+        let chunks = battery.charlas.enumerated().map { MemoryChunk(id: Int64($0.offset), kind: .chat, ref: "c\($0.offset)", threadID: "t\($0.offset)", title: "Charla", text: $0.element, at: Date(timeIntervalSince1970: 0)) }
+        var first = 0, noise = 0, extra = 0
+        for ask in battery.preguntas {
+            let hits = MemoryRecall.rank(question: ask.texto, lexical: [], semantic: zip(chunks, ask.parecidos.map { Float($0) / 1000 }).map { ($0, $1) }, profile: granite)
+            if ask.buscada >= 0 {
+                if hits.first?.chunk.id == Int64(ask.buscada) { first += 1 }
+                noise += hits.filter { $0.chunk.id != Int64(ask.buscada) }.count
+            } else if !hits.isEmpty { extra += 1 }
+        }
+        print("RESULTADO charlas: primera \(first) de 30, otras charlas arrastradas \(noise), de más \(extra) de 30")
+        XCTAssertGreaterThanOrEqual(first, 28)
+        XCTAssertLessThanOrEqual(noise, 3)
+        XCTAssertLessThanOrEqual(extra, 3)
     }
 
     func testKindOfQuestion() {

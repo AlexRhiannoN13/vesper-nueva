@@ -24,6 +24,31 @@ Para retomar el trabajo sin depender de la memoria de nadie. La versión anterio
 | Bajar modelos probados | Hecho; la descarga en segundo plano solo se comprueba en el iPhone |
 | Otro modelo en un servidor propio | Hecho, apagado de fábrica |
 
+## Mediciones
+Todas en máquinas de GitHub y en CPU. Ninguna en un iPhone. La velocidad cambia de una máquina a otra: solo se comparan filas de la misma corrida. Lo que sí se traslada es cuántos tokens acierta el borrador, los tamaños de memoria y los aciertos.
+
+| Qué | Modelo | Antes | Ahora | Corrida |
+|---|---|---|---|---|
+| Memoria de trabajo del motor | Qwen 3.8 9B Q4_K_M | 529 MB | 116 MB | `52872010071`, `[grandes]` |
+| Respuestas correctas del guion | Qwen 3.8 9B Q4_K_M | 12 de 12 | 12 de 12 | `52872010071` |
+| Primera palabra al volver a una charla | Gemma 4 E2B Q4_K_M | 1159 ms | 303 ms | `lab:vuelta/e2b` |
+| Primera palabra al volver a una charla | Qwen 3.5 0.8B Q4_K_M | 969 ms | 104 ms | `lab:vuelta/qwen08` |
+| Recuerdos ajenos en 98 preguntas que no los piden | Granite 278M Q8_0 | 65 | 26 | `RecallQualityTests` |
+| Recuerdo buscado, en 122 preguntas | Granite 278M Q8_0 | 116 | 115 | `RecallQualityTests` |
+| Recuerdo buscado, en primer lugar | Granite 278M Q8_0 | 102 | 107 | `RecallQualityTests` |
+| Charla vieja buscada, en primer lugar, en 30 preguntas | Granite 278M Q8_0 | 30 | 29 | `testOldChats` |
+| Otras charlas arrastradas en esas 30 / en 30 ajenas | Granite 278M Q8_0 | 15 / 3 | 1 / 1 | `testOldChats` |
+
+### Capas de predicción de Qwen 9B
+| Modelo | Borradores | Acierto | Tokens por vuelta | tok/s en CPU (sin borrador) |
+|---|---|---|---|---|
+| Qwen 3.5 9B Q4_K_M | 1 | 78 % | 1,78 | 5,85 (5,94) |
+| Qwen 3.5 9B Q4_K_M | 3 | 45 % | 2,35 | 4,58 (5,94) |
+| Qwen 3.8 9B Q4_K_M | 1 | 77 % | 1,77 | 5,58 (5,84) |
+| Qwen 3.8 9B Q4_K_M | 3 | 45 % | 2,34 | 4,42 (5,84) |
+
+En CPU no se gana: verificar dos tokens cuesta casi el doble que uno. En una GPU cuesta bastante menos, y ahí está la ganancia posible, **sin medir**. Por eso la app mide sola: usa lo que conviene en ese teléfono y, si en 400 vueltas no sumó, deja de cargar el acelerador (`DraftLog.worthLoading`) y prueba de nuevo cada tanto.
+
 ## Cómo se prueba
 - `swift test` en cada push (trabajo `core`), y `[solo lab:core]` para correrlo sin esperar a la Mac.
 - `[solo lab:escritura/12b]` (o `e4b-qat`, `e2b-qat`, `e2b`, `qwen35`, `qwen38`, `qwen08`): velocidad al escribir con y sin borrador, y repaso token por token. Se pueden pedir varios separados por comas.

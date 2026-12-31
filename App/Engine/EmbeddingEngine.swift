@@ -16,7 +16,7 @@ actor EmbeddingEngine {
 
     /// El parecido de coseno no significa lo mismo en cada motor. Granite y e5 están medidos con Tools/MemoriaCheck (ver docs);
     /// los de iOS no: las Mac de CI no tienen esos recursos. Son prudentes a propósito.
-    static let graniteProfile = EmbeddingProfile(id: "granite", floor: 0.48, ceiling: 0.66, duplicate: 0.88, cardFloor: 0.44, cardCeiling: 0.76)
+    static let graniteProfile = EmbeddingProfile(id: "granite", floor: 0.48, ceiling: 0.72, duplicate: 0.88, cardFloor: 0.44, cardCeiling: 0.76)
     static let gemmaProfile = EmbeddingProfile(id: "embeddinggemma", floor: 0.20, ceiling: 0.50, duplicate: 0.85, cardFloor: 0.10, cardCeiling: 0.40)
     static let sentenceProfile = EmbeddingProfile(id: "ios-frases-es-1", floor: 0.40, ceiling: 0.78, duplicate: 0.88)
     static let contextualProfile = EmbeddingProfile(id: "ios-contexto-es-1", floor: 0.80, ceiling: 0.94, duplicate: 0.965)
