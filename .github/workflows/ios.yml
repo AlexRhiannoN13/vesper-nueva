@@ -6,9 +6,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: vesper-nueva-${{ github.ref }}
-  cancel-in-progress: false
 env:
   APP_VERSION: "0.12.0"
   APP_BUILD: "39"
@@ -31,6 +28,10 @@ jobs:
           swift --version
           swift test 2>&1 | grep -vE "^Test Case .*(started|passed)"
   ipa:
+    # Por trabajo: un push que no corre este trabajo no saca de la cola a uno que sí.
+    concurrency:
+      group: vesper-nueva-${{ github.ref }}
+      cancel-in-progress: false
     needs: core
     runs-on: macos-26
     timeout-minutes: 50

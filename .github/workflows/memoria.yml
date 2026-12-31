@@ -6,13 +6,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: vesper-nueva-memoria-${{ github.ref }}
-  cancel-in-progress: false
 env:
   LINEA_BASE: 6671fc9
 jobs:
   memoria:
+    # Por trabajo: un push que no corre este trabajo no saca de la cola a uno que sí.
+    concurrency:
+      group: vesper-nueva-memoria-${{ github.ref }}
+      cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'memoria]')
     runs-on: macos-26
     timeout-minutes: 120
