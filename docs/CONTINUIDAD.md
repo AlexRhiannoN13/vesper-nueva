@@ -1,4 +1,15 @@
-# Continuidad de VESPER Nueva 0.12.0
+# Continuidad de VESPER Nueva 0.13.0
+
+## La 0.13.0 en corto
+Rama `vesper-0.13.0`, salida de `vesper-0.12.0`, que ya está entregada y no se toca. Lo que suma:
+- **«Probar este iPhone»** (`Core/PhoneTest.swift`, `AppModel+PhoneTest.swift`): doce textos fijos, en el orden con, sin, sin, con acelerador, para que el calor pese igual. Deja un informe para copiar. Con esos números de Alex se decide lo siguiente.
+- **Dictado de iOS 26** (`ModernEar.swift`): opcional, apagado de fábrica. Solo se comprueba en el iPhone.
+- **Ruteo corto:** si el mensaje no es un pedido, el modelo contesta `{"accion":"ninguna"}`. Con Qwen 3.5 y 3.8 9B Q4_K_M: 6 de 6 pedidos útiles, 0 de más (`058f247`). Con Gemma 4 12B IQ3_XXS: 6 de 6 y 1 de más, «me acordé de que mañana juega Boca»; esa frase ya no llega al modelo.
+- **Galería y fotos del chat con miniaturas** (`RowCache.thumbnail`). Tocar una foto sigue abriendo la original.
+
+El próximo paso depende de los números del iPhone. Lo de abajo es de la 0.12.0 y sigue valiendo.
+
+# 0.12.0
 
 Para retomar el trabajo sin depender de la memoria de nadie. La versión anterior está en `CONTINUIDAD_0.11.0.md`.
 
@@ -82,6 +93,7 @@ Las primeras respuestas con un modelo nuevo salen más lentas, porque ahí prueb
 
 - El simulador de GitHub (Mac Intel, todo en CPU) tarda minutos en dar la primera respuesta después de instalar: el motor escribe en unos 40 s y el resto es espera. En la 0.11.0 también pasaba (141,6 s en una Mac con Apple Silicon). Desde `1ba45b0` la consulta a iOS por el motor de memoria va en un hilo aparte y no puede demorar una respuesta.
 
+- `[solo simulador/recorrido]`: solo el recorrido, sin la charla larga.
 - `[solo simulador/charla-antes]`: lo mismo con la pantalla del chat de `1ba45b0`, para comparar.
 - `[solo simulador/charla]`: solo la pantalla del chat con 240 mensajes, sin modelo. Mide el procesador que pide quieta y al recorrerla, y que responda después de cerrar y reabrir.
 - **La pantalla del chat no guarda en `@State` nada que salga de medir las filas.** Hasta `3ef2055` (y en la 0.11.0) lo hacía siempre: cada medida redibujaba la charla entera, y al reabrir una charla larga el hilo principal podía no terminar nunca (corrida `52891263153`). Ahora se mide solo al elegir burbujas, y lo caro de cada fila queda en `RowCache`.

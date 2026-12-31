@@ -51,7 +51,7 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
   done
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null || true' EXIT
-code=0; tope="${solo:+600}"
+code=0; [[ "$solo" == CharlaLargaTests ]] && tope=600
 # A un archivo y no a una tubería: lo que xcodebuild deja corriendo la mantendría abierta después del tope.
 : > "$work/test.log"
 ( tail -n +1 -F "$work/test.log" 2>/dev/null | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' ) & visor=$!

@@ -46,6 +46,9 @@ final class RecorridoTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 20), "no está el campo de texto")
         field.tap()
         field.typeText(message)
+        // En una computadora lenta las letras siguen llegando después: si se envía antes, sale el mensaje cortado.
+        for _ in 0..<60 where (field.value as? String) != message { sleep(1) }
+        XCTAssertEqual(field.value as? String, message, "no terminó de escribirse")
         let send = app.buttons["Enviar"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         let start = Date()
