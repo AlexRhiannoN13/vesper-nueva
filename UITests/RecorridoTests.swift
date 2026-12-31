@@ -6,7 +6,8 @@ final class RecorridoTests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
-        continueAfterFailure = false
+        // Una corrida cuenta todo lo que falla. Solo se corta si el modelo no contesta: sin eso no hay qué mirar.
+        continueAfterFailure = true
         app = XCUIApplication()
         // Permisos del sistema: se aceptan para que no tapen la pantalla.
         addUIInterruptionMonitor(withDescription: "permisos") { alert in
@@ -52,6 +53,7 @@ final class RecorridoTests: XCTestCase {
         // Se mira de a ratos: con el modelo usando el procesador, preguntar sin parar traba al simulador.
         var done = false
         while !done, Date().timeIntervalSince(start) < seconds { sleep(6); done = app.buttons["Conversar"].exists }
+        if !done { continueAfterFailure = false }
         XCTAssertTrue(done, "no terminó: \(message)")
         print("TIEMPO \(step): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador, CPU)")
         note(step)
@@ -73,7 +75,7 @@ final class RecorridoTests: XCTestCase {
         say("no me dejes olvidar de pagar la luz mañana a las 10", step: "pedido indirecto")
         let yes = app.buttons["Sí"]
         XCTAssertTrue(yes.exists, "tenía que preguntar antes de guardar")
-        yes.tap()
+        if yes.exists { yes.tap() }
         sleep(5)
         note("recordatorio confirmado")
         XCTAssertFalse(app.buttons["Sí"].exists)
@@ -90,7 +92,8 @@ final class RecorridoTests: XCTestCase {
         other?.tap()
         XCTAssertTrue(text(containing: "Se manda solo la pregunta").waitForExistence(timeout: 10), "tenía que mostrar qué se manda")
         note("antes de mandar a otro modelo")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Enviar a'")).firstMatch.tap()
+        let give = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Enviar a'")).firstMatch
+        if give.exists { give.tap() }
         XCTAssertTrue(text(containing: "recibí tu pregunta").waitForExistence(timeout: 30), "no llegó la respuesta del otro modelo")
         note("respuesta de otro modelo")
 
