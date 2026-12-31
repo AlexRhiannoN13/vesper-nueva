@@ -96,16 +96,10 @@ extension AppModel {
                 }
                 try ModelRegistry.validateForChat(info)
                 let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                try DiskSpace.check(bytes: bytes, free: DiskSpace.available(at: modelsDir))
                 let id = ModelRegistry.newID()
                 let fileName = ModelRegistry.newFileName(for: url.lastPathComponent, id: id)
                 let destination = modelsDir.appendingPathComponent(fileName)
-                do {
-                    try FileManager.default.copyItem(at: url, to: destination)
-                } catch {
-                    try? FileManager.default.removeItem(at: destination)
-                    throw VesperError("copia_fallida", "No se pudo copiar el archivo: \(error.localizedDescription)")
-                }
+                try Self.bring(url, to: destination, bytes: bytes)
                 let entry = ModelRegistry.entry(id: id, originalName: url.lastPathComponent, fileName: fileName, bytes: bytes, info: info)
                 await MainActor.run { self.finishImport(entry, error: nil) }
             } catch {
@@ -114,8 +108,34 @@ extension AppModel {
         }
     }
 
-    /// Lo bajado ya se copió a su lugar: el original no hace falta.
-    private func sweepDownloads() { if downloader.state == .idle { ModelDownloader.sweep(modelsDir) } }
+    /// Trae un archivo a la carpeta de modelos. Lo que bajó la app ya está en el mismo disco: se mueve, sin pedir otra vez el espacio.
+    nonisolated static func bring(_ url: URL, to destination: URL, bytes: Int64) throws {
+        let ours = url.deletingLastPathComponent().lastPathComponent.hasPrefix("bajando-")
+        if !ours { try DiskSpace.check(bytes: bytes, free: DiskSpace.available(at: destination.deletingLastPathComponent())) }
+        do {
+            if ours { try FileManager.default.moveItem(at: url, to: destination) } else { try FileManager.default.copyItem(at: url, to: destination) }
+        } catch {
+            if !ours { try? FileManager.default.removeItem(at: destination) }
+            throw VesperError("copia_fallida", "No se pudo copiar el archivo: \(error.localizedDescription)")
+        }
+    }
+
+    /// Terminó una descarga. Si se está importando otro archivo o escribiendo una respuesta, espera su turno.
+    func receive(_ file: URL) {
+        waitingFiles.append(file)
+        importNext()
+    }
+
+    func importNext() {
+        guard !busy, importing == nil, !waitingFiles.isEmpty else { return }
+        importModel(from: waitingFiles.removeFirst())
+    }
+
+    /// Restos de lo bajado. Lo que espera turno no se toca.
+    private func sweepDownloads() {
+        if downloader.state == .idle, waitingFiles.isEmpty { ModelDownloader.sweep(modelsDir) }
+        Task { importNext() }
+    }
 
     private func finishImport(_ entry: ModelEntry?, error: Error?) {
         importing = nil
@@ -171,6 +191,7 @@ extension AppModel {
         }
         registry.entries[index].projectorFileName = fileName
         saveRegistry()
+        Task { importNext() }
         Task { await LlamaEngine.shared.unload(); engineState = .off; loadedInfo = nil }
         notice = "Visión lista para «\(registry.entries[index].name)». Las fotos de este modelo ahora se ven."
     }
@@ -179,13 +200,8 @@ extension AppModel {
 
     nonisolated static func copyDrafter(_ url: URL, into dir: URL) throws -> String {
         let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        try DiskSpace.check(bytes: bytes, free: DiskSpace.available(at: dir))
         let name = "acelerador-" + ModelRegistry.newFileName(for: url.lastPathComponent, id: ModelRegistry.newID())
-        let destination = dir.appendingPathComponent(name)
-        do { try FileManager.default.copyItem(at: url, to: destination) } catch {
-            try? FileManager.default.removeItem(at: destination)
-            throw VesperError("copia_fallida", "No se pudo copiar el acelerador: \(error.localizedDescription)")
-        }
+        try bring(url, to: dir.appendingPathComponent(name), bytes: bytes)
         return name
     }
 
@@ -241,13 +257,8 @@ extension AppModel {
     nonisolated static func copyEmbedder(_ url: URL, into dir: URL) throws -> EmbedderEntry {
         let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         guard bytes <= 1_500_000_000 else { throw VesperError("embeddings_grande", "Ese modelo de embeddings es muy grande para el iPhone. Uno de 100 a 400 MB alcanza.") }
-        try DiskSpace.check(bytes: bytes, free: DiskSpace.available(at: dir))
         let name = "embed-" + ModelRegistry.newFileName(for: url.lastPathComponent, id: ModelRegistry.newID())
-        let destination = dir.appendingPathComponent(name)
-        do { try FileManager.default.copyItem(at: url, to: destination) } catch {
-            try? FileManager.default.removeItem(at: destination)
-            throw VesperError("copia_fallida", "No se pudo copiar el archivo: \(error.localizedDescription)")
-        }
+        try bring(url, to: dir.appendingPathComponent(name), bytes: bytes)
         return EmbedderEntry(name: (url.lastPathComponent as NSString).deletingPathExtension, fileName: name, bytes: bytes)
     }
 

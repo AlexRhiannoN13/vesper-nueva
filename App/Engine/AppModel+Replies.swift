@@ -321,7 +321,9 @@ extension AppModel {
         liveNote = nil
         liveInThought = false
         cancel = nil
+        remoteTask = nil
         saveChats()
+        importNext()
         startIdle(learnFrom: learnFrom, replyID: id)
     }
 }

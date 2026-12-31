@@ -66,7 +66,10 @@ final class AppModel: ObservableObject {
     }
     /// Ayudas automáticas de la 0.11.
     @Published var smart: SmartPrefs {
-        didSet { smart.save(.standard) }
+        didSet {
+            smart.save(.standard)
+            if oldValue.quickReturn, !smart.quickReturn { forgetSnapshot() }
+        }
     }
     /// 0.12: otro modelo, en un servidor que elige la persona. Apagado de fábrica.
     @Published var remote: RemoteSettings {
@@ -93,6 +96,10 @@ final class AppModel: ObservableObject {
     @Published var streamingText = ""
     @Published var engineState: EngineState = .off
     @Published var loadedInfo: LoadedModel?
+    /// Descargas terminadas que esperan para importarse.
+    var waitingFiles: [URL] = []
+    /// La conversación en curso con «Otro modelo», para poder cortarla.
+    var remoteTask: Task<Void, Never>?
     @Published var importing: String?
     @Published var notice: String?
     @Published var diag = DiagLog()
@@ -174,7 +181,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
         }
         notice = opening.notice
-        downloader.onReady = { [weak self] _, file in self?.importModel(from: file) }
+        downloader.onReady = { [weak self] _, file in self?.receive(file) }
         store.onProblem = { [weak self] text in Task { @MainActor in self?.notice = text } }
         recall.modelPath = { [weak self] in
             guard let self, let entry = self.embedder else { return nil }

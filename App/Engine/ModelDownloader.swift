@@ -6,7 +6,7 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
     enum State: Equatable { case idle, downloading(String, Double), checking(String), failed(String, String) }
     @MainActor @Published private(set) var state: State = .idle
 
-    /// Un archivo comprobado, listo para importar. Quien lo recibe lo borra después de copiarlo.
+    /// Un archivo comprobado, listo para importar. Quien lo recibe lo mueve a su lugar.
     @MainActor var onReady: ((CatalogItem, URL) -> Void)?
 
     static let sessionID = "com.redskystudios.vespernueva.modelos"
@@ -18,7 +18,8 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
         super.init()
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         config.isDiscretionary = false
-        config.sessionSendsLaunchEvents = true
+        // iOS guarda lo bajado y lo entrega la próxima vez que se abre la app. Despertarla con el teléfono bloqueado sería peor: ahí la base de las charlas no se puede leer.
+        config.sessionSendsLaunchEvents = false
         // Son gigas: solo por Wi-Fi.
         config.allowsCellularAccess = false
         config.allowsExpensiveNetworkAccess = false
@@ -55,9 +56,8 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
         let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : item.bytes
         let share = min(1, Double(totalBytesWritten) / Double(max(1, total)))
         Task { @MainActor in
-            // De a medio punto: no hace falta redibujar mil veces por segundo.
-            if case .downloading(sha, let shown) = self.state, share - shown < 0.005, share < 1 { return }
-            if case .checking = self.state { return }
+            // Un aviso atrasado no revive una descarga que se canceló. Y de a medio punto: no hace falta redibujar mil veces por segundo.
+            guard case .downloading(sha, let shown) = self.state, share - shown >= 0.005 || share >= 1 else { return }
             self.state = .downloading(sha, share)
         }
     }
@@ -86,7 +86,11 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error = error as NSError?, let sha = task.taskDescription, error.code != NSURLErrorCancelled else { return }
+        guard let error = error as NSError?, let sha = task.taskDescription else { return }
+        if error.code == NSURLErrorCancelled {
+            Task { @MainActor in if case .downloading(sha, _) = self.state { self.state = .idle } }
+            return
+        }
         fail(sha, error.code == NSURLErrorNotConnectedToInternet ? "Hace falta Wi-Fi." : "Se cortó la descarga. Probá de nuevo.")
     }
 

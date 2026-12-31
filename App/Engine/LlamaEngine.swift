@@ -198,10 +198,16 @@ actor LlamaEngine {
     var cachedTokens: [llama_token] { processed }
     func resume(_ saved: DraftPace) { pace = saved }
 
+    /// Se borró una charla: lo leído de ella no queda en la memoria.
+    func clear() { if let context { forget(context) } }
+    /// Metal no se recupera de un error en el mismo contexto: la próxima carga lo arma de nuevo.
+    private var broken = false
+
     var current: LoadedModel? { loaded }
 
     func unload() {
         // El acelerador usa la memoria del modelo grande: se va primero.
+        broken = false
         drafter = nil
         heads = nil
         draftKind = .off
@@ -223,10 +229,12 @@ actor LlamaEngine {
     @discardableResult
     func load(path: String, name: String, contextSize: Int, gpu: Bool, projector: String? = nil, tuning: EngineTuning = EngineTuning()) throws -> LoadedModel {
         if let loaded, loaded.path == path, loaded.requestedGPU == gpu, loaded.requestedContext == contextSize,
-           loaded.projector == projector, tuning == self.tuning, context != nil {
+           loaded.projector == projector, tuning == self.tuning, context != nil, !broken {
             return loaded
         }
+        let learned = broken ? pace : nil
         unload()
+        if let learned { pace = learned }
         self.tuning = tuning
         guard FileManager.default.fileExists(atPath: path) else {
             throw VesperError("archivo_ausente", "El archivo del modelo ya no está. Importalo de nuevo en Modelos.")
@@ -1041,6 +1049,8 @@ actor LlamaEngine {
         while start < chunk.count {
             ComputeGate.shared.hold(cancel)
             if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
+            // En segundo plano iOS rechaza la GPU, y ese error deja al motor inservible: se corta antes. Lo leído hasta acá vale.
+            guard ComputeGate.shared.gpuAllowed else { throw VesperError("segundo_plano", "La respuesta se cortó porque la app pasó a segundo plano.") }
             let end = min(chunk.count, start + batchSize)
             try decode(chunk[start..<end], lastOutput: end == chunk.count, context: context, batch: batch)
             start = end
@@ -1056,6 +1066,7 @@ actor LlamaEngine {
             try context.decode(batch: batch)
         } catch {
             forget(context)
+            broken = true
             if !ComputeGate.shared.gpuAllowed {
                 throw VesperError("segundo_plano", "La respuesta se cortó porque la app pasó a segundo plano.")
             }

@@ -4,7 +4,7 @@ import SwiftUI
 struct RemoteAgentCard: View {
     @EnvironmentObject private var app: AppModel
     @State private var token = ""
-    @State private var hasKey = RemoteKey.value != nil
+    @State private var hasKey = false
 
     var body: some View {
         VKCard(title: "Otro modelo", symbol: "server.rack", accent: VK.accent(Feature.agents.accentHex),
@@ -18,13 +18,14 @@ struct RemoteAgentCard: View {
                     SecureField(hasKey ? "Clave guardada en el Llavero" : "Clave, si pide una", text: $token)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().font(.subheadline)
                     Button(hasKey && token.isEmpty ? "Borrar" : "Guardar") {
-                        if token.isEmpty { RemoteKey.clear() } else { _ = RemoteKey.save(token) }
+                        if token.isEmpty { RemoteKey.clear(for: app.remote.address) } else { _ = RemoteKey.save(token, for: app.remote.address) }
                         token = ""
-                        hasKey = RemoteKey.value != nil
+                        hasKey = RemoteKey.value(for: app.remote.address) != nil
                     }
                     .buttonStyle(VKButtonStyle())
-                    .disabled(!hasKey && token.isEmpty)
+                    .disabled(RemoteKey.place(app.remote.address) == nil || (!hasKey && token.isEmpty))
                 }
+                .onChange(of: app.remote.address, initial: true) { _, address in hasKey = RemoteKey.value(for: address) != nil }
                 Stepper(app.remote.history == 0 ? "Manda solo la pregunta" : "Manda también \(app.remote.history) mensajes anteriores", value: $app.remote.history, in: 0...10, step: 2)
                     .font(.subheadline)
             }

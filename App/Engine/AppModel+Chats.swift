@@ -31,7 +31,8 @@ extension AppModel {
     func deleteThread(_ id: String) {
         guard !busy else { return }
         stopIdle()
-        forgetSnapshot()
+        // Tampoco queda en la memoria del motor: si no, al salir se volvería a guardar.
+        Task { await LlamaEngine.shared.clear(); forgetSnapshot() }
         archive.delete(id)
         saveChats()
         loadActiveChat()

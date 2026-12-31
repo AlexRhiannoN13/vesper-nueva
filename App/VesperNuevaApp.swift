@@ -20,8 +20,6 @@ struct VesperNuevaApp: App {
                 .tint(VK.venusText)
                 .preferredColorScheme(app.appearance.family.isLight ? .light : .dark)
         }
-        // iOS termina la descarga de un modelo con la app cerrada y la despierta un momento para guardarlo.
-        .backgroundTask(.urlSession(ModelDownloader.sessionID)) { try? await Task.sleep(nanoseconds: 20_000_000_000) }
         .onChange(of: scenePhase) { _, phase in
             app.scenePhaseChanged(phase)
         }

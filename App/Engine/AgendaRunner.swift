@@ -235,10 +235,12 @@ enum AgendaRunner {
             store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { found in
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = timeZone
+                // Los de hoy cuentan aunque su hora ya pasó: siguen pendientes.
+                let dayStart = undated ? range.start : calendar.startOfDay(for: range.start)
                 continuation.resume(returning: (found ?? []).compactMap { reminder in
                     let parts = reminder.dueDateComponents
                     let due = parts.flatMap { calendar.date(from: $0) }
-                    guard undated || due.map({ $0 >= range.start && $0 < range.end }) == true else { return nil }
+                    guard undated || due.map({ $0 >= dayStart && $0 < range.end }) == true else { return nil }
                     return AgendaItem(title: reminder.title ?? "", start: due, allDay: parts?.hour == nil, reminder: true)
                 })
             }

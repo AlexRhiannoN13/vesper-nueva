@@ -8,6 +8,7 @@ extension AppModel {
         cancel?.cancel()
         // Una búsqueda o una imagen en curso no tienen motor que cortar: su resultado se descarta al llegar.
         if let job = toolJob { job.cancel() }
+        remoteTask?.cancel()
     }
 
     /// Envía el texto y, si hay, fotos o archivos. El texto no se reemplaza. Si las fotos no entran, no se manda.
@@ -83,9 +84,9 @@ extension AppModel {
         }
         let reading = Agenda.parse(text, now: Date(), timeZone: .current)
         if case .none = reading {
-            guard let query = AgendaAsk.parse(text, now: Date(), timeZone: .current) else { return false }
+            // Con la agenda apagada, contesta el modelo.
+            guard board.agendaEnabled, let query = AgendaAsk.parse(text, now: Date(), timeZone: .current) else { return false }
             begin()
-            guard board.agendaEnabled else { finishTool(text: text, reply: SpecialistBoard.agendaOff.replacingOccurrences(of: " No puse nada.", with: "")); return true }
             readAgenda(query, said: text)
             return true
         }
@@ -251,7 +252,7 @@ extension AppModel {
         let job = CancelFlag(), settings = remote
         toolJob = job
         archive.update(id) { $0.modelName = "Otro modelo: \(settings.model.isEmpty ? draft.host : settings.model)" }
-        Task {
+        remoteTask = Task {
             do {
                 let text = try await RemoteRunner.ask(draft, settings: settings, cancel: job) { partial in
                     guard self.toolJob === job, self.streamingID == id else { return }
@@ -262,7 +263,13 @@ extension AppModel {
                 if text.isEmpty { closeTool(id, text: job.isCancelled ? "Detuviste la respuesta." : "\(draft.host) no devolvió texto.", role: .notice) } else { closeTool(id, text: text) }
             } catch {
                 guard toolJob === job else { return }
-                closeTool(id, text: (error as? VesperError)?.message ?? "No pude hablar con \(draft.host).", role: .notice)
+                let why = job.isCancelled ? "Detuviste la respuesta." : (error as? VesperError)?.message ?? "No pude hablar con \(draft.host)."
+                // Lo que ya había llegado no se pierde.
+                let partial = streamingText
+                if partial.isEmpty { closeTool(id, text: why, role: .notice) } else {
+                    closeTool(id, text: partial)
+                    notice = why
+                }
             }
         }
     }

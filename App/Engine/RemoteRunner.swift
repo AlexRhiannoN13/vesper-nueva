@@ -3,23 +3,33 @@ import Security
 
 /// La clave del servidor, si pide una. Vive en el Llavero de este iPhone.
 enum RemoteKey {
-    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.redskystudios.vespernueva.servidor", kSecAttrAccount as String: "token"]
+    /// Una clave por servidor: si se cambia la dirección, la del anterior no va al nuevo.
+    static func place(_ address: String) -> String? {
+        guard let url = try? RemoteAsk.endpoint(address), let host = url.host else { return nil }
+        return "\(url.scheme ?? "")://\(host.lowercased()):\(url.port ?? 0)"
+    }
 
-    static func save(_ value: String) -> Bool {
+    private static func query(_ place: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.redskystudios.vespernueva.servidor", kSecAttrAccount as String: place]
+    }
+
+    static func save(_ value: String, for address: String) -> Bool {
         let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        clear()
+        guard let place = place(address) else { return false }
+        clear(for: address)
         guard clean.count >= 4 else { return false }
-        var item = query
+        var item = query(place)
         item[kSecValueData as String] = Data(clean.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         item[kSecAttrSynchronizable as String] = false
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
-    static func clear() { SecItemDelete(query as CFDictionary) }
+    static func clear(for address: String) { if let place = place(address) { SecItemDelete(query(place) as CFDictionary) } }
 
-    static var value: String? {
-        var ask = query
+    static func value(for address: String) -> String? {
+        guard let place = place(address) else { return nil }
+        var ask = query(place)
         ask[kSecReturnData as String] = true
         ask[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -34,7 +44,7 @@ enum RemoteRunner {
         var request = URLRequest(url: try RemoteAsk.endpoint(settings.address), timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let key = RemoteKey.value { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if let key = RemoteKey.value(for: settings.address) { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         request.httpBody = try RemoteAsk.body(draft, model: settings.model)
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
