@@ -187,8 +187,8 @@ final class HeadDrafter {
         guard !tokens.isEmpty, let rows = llama_get_embeddings_nextn(target) else { known = -1; return }
         let truthful = asked.map { $0.place == start && $0.token == tokens[0] && count == start + 1 && known == start } ?? false
         if start != known {
-            // Se volvió atrás o hubo un salto (una foto): lo anterior a este token no se conoce.
-            tail = [Float](repeating: 0, count: width)
+            // Se volvió atrás o hubo un salto (una foto): lo anterior a este token puede no conocerse.
+            tail = owed.first { $0.place == start }?.state ?? [Float](repeating: 0, count: width)
             owed.removeAll { $0.place >= start }
             if start < count { cut(to: start) }
             if start > count + owed.count { llama_memory_clear(memory, true); owed = []; count = start }

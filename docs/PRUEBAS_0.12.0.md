@@ -11,7 +11,7 @@ Lo que GitHub no puede comprobar. En orden: si algo falla temprano, lo de abajo 
 Con el teléfono sin funda, frío y desenchufado. Configuración, Diagnóstico, «Medir generaciones».
 1. Con el modelo que ya usás, sin acelerador: tres preguntas en la misma charla. Anotá los tok/s.
 2. Modelos, «Bajar uno probado»: el acelerador de tu Gemma 4 (con el 12B son 323 MB). Repetí las tres preguntas.
-3. Modelos, la tarjeta del modelo: dice cuánto midió con y sin acelerador. Si dice «en pausa», acá no rinde y no se usa.
+3. Los Qwen de 9B no necesitan bajar nada: el acelerador viene adentro. Modelos, la tarjeta del modelo: dice cuánto midió con y sin acelerador. Si dice «en espera», acá no rinde y no se usa.
 4. Diez minutos seguidos de charla: anotá si baja la velocidad y si el teléfono se calienta más o menos que con la 0.11.0.
 5. Para comparar de verdad, Configuración, «Escribir de a varias palabras» apagado, y lo mismo otra vez.
 6. Exportá el JSON de mediciones.

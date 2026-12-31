@@ -236,7 +236,7 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 | Archivo | Tarea |
 |---|---|
 | `Core/Drafting.swift` | `DraftPace` mide y elige cuántos tokens proponer; `EchoDraft` propone repitiendo lo ya escrito. |
-| `App/Engine/Drafter.swift` | El acelerador de Gemma 4 (cabeza MTP en GGUF, `gemma4-assistant`). |
+| `App/Engine/Drafter.swift` | Los dos aceleradores: `Drafter` (Gemma 4, archivo aparte, `gemma4-assistant`) y `HeadDrafter` (las capas de predicción que ya vienen dentro del GGUF de Qwen 3.5 y 3.8 de 9B). |
 | `Core/KVSnapshot.swift` | Ficha de lo ya leído de una charla, para volver rápido. |
 | `Core/IdlePlan.swift` | Qué trabajo se adelanta según calor, batería y modo de bajo consumo. |
 | `Core/PastTalk.swift` | «¿De qué hablamos el martes?»: fecha, tema y nota. |
@@ -247,7 +247,8 @@ Solo interfaz. No cambia la temperatura, el prompt base ni los parámetros del m
 
 ### Escribir de a varios tokens
 - Un borrador propone los próximos tokens y el modelo grande los comprueba en un solo lote. En cada lugar se muestrea igual que siempre; si coincide con lo propuesto, se sigue; si no, vale lo muestreado y se tira el resto. Lo que se escribe lo decide siempre el modelo grande.
-- Dos fuentes: repetir lo que siguió la última vez que aparecieron estos cuatro tokens (sin archivo, sirve al copiar o citar), y el acelerador de Gemma 4, que lee la caché del grande y no escribe en ella.
+- Tres fuentes: repetir lo que siguió la última vez que aparecieron estos cuatro tokens (sin archivo, sirve al copiar o citar), el acelerador de Gemma 4, que lee la caché del grande y no escribe en ella; y las capas de predicción de Qwen.
+- Las de Qwen tienen su propia caché: hay que mostrarles cada token que lee el grande, junto con lo que el grande «pensaba» en el anterior (`llama_set_embeddings_nextn` sin máscara). `HeadDrafter.follow` lo junta y lo procesa pegado a la próxima pregunta, para no pagar una vuelta aparte. Cuesta una capa más de las 32 al leer y una caché de una capa; si no hay memoria de sobra, no se activan.
 - `DraftPace` aprende en el iPhone tres cosas: cuánto tarda una vuelta sola y cuánto suma cada propuesto, cuánto tarda el borrador, y cuántas veces acierta cuando dice estar así de seguro. Un token se propone solo si lo que se espera ganar por milisegundo supera lo que ya se viene logrando. Así se suelta al copiar o listar y se frena en la charla libre, palabra por palabra. Si no rinde, queda escribiendo de a uno, como en la 0.11.0.
 - Gemma vuelve atrás borrando de la caché. Qwen 3.5 y 3.8 usan `n_rs_seq` (copias del estado de los últimos tokens).
 - A temperatura 0 el texto puede no ser idéntico letra por letra: el tamaño del lote cambia el redondeo de punto flotante, y en un empate gana otro token. `Tools/Laboratorio/escritura` repasa cada token de a uno y dice cuán cerca estaba.
