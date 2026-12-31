@@ -70,10 +70,38 @@ let ajenas3 = ["hola che, todo bien?", "¿cómo se juega al truco?", "escribí u
                "traducí al inglés: la casa es grande", "¿cómo se hace el pan?", "dame un consejo para hablar en público", "¿qué película ganó el Oscar en 2010?", "¿cómo funciona un pasaporte electrónico?", "ordená estos números: 5, 3, 9",
                "¿qué ejercicios sirven para la espalda?", "inventá un trabalenguas", "¿qué es pilates?", "¿cuál es la capital de España?", "gracias, me re sirvió", "¿qué opinás del home office?"]
 
+// Cuarta batería (0.12): escrita antes de tocar los umbrales y sin mirar los resultados de la tercera caso por caso. Es la que dice si lo nuevo sirve.
+let fichas4: [(String, String)] = [
+    ("Abuela", "Vive en el tercer piso sin ascensor."), ("Abuela", "Toma la pastilla de la presión a las ocho de la mañana."), ("Hermano", "Trabaja de noche, no llamarlo antes del mediodía."), ("Hermano", "Le debe plata desde el verano."),
+    ("Paula", "Es vegetariana desde los veinte."), ("Paula", "Le encantan las novelas policiales."), ("Paula", "Cumple el 2 de julio."), ("Casa", "La llave de paso del gas está detrás de la heladera."),
+    ("Casa", "El consorcio se paga antes del día diez."), ("Casa", "El filtro del aire acondicionado se limpia cada dos meses."), ("Trabajo", "La clienta de Pilar siempre paga tarde."), ("Trabajo", "La presentación va con fondo oscuro y letra grande."),
+    ("Trabajo", "Guarda los presupuestos en una carpeta azul."), ("Teléfono", "La batería dura poco, pensaba cambiarla en marzo."), ("Bici", "La trabó con un candado de combinación, prefiere no usar llave."), ("Salud", "Los ácaros le dan estornudos."),
+    ("Salud", "Se marca turno con la dentista Gómez por WhatsApp."), ("Salud", "Tiene los lentes viejos de repuesto en la guantera."), ("Cocina", "El horno calienta de más, hay que poner veinte grados menos."), ("Cocina", "La receta de los ñoquis es la de la nona, sin huevo."),
+    ("Guitarra", "Le cambió las cuerdas en noviembre."), ("Curso", "La clase de inglés es por videollamada los jueves."), ("Curso", "Le cuestan los verbos irregulares."), ("Vacaciones", "Reservaron una casa en Mar Azul para la segunda quincena de enero."),
+    ("Vecino", "Hugo se queja si hay música después de las once."), ("Perra", "Lola se escapa si queda el portón abierto."), ("Perra", "El alimento de Lola es el de la bolsa verde."), ("Gustos", "Prefiere que le contesten corto y sin vueltas."),
+    ("Gustos", "No mira películas de terror."), ("Proyecto", "La maqueta del robot necesita pilas recargables.")
+]
+let preguntas4: [(String, Int)] = [
+    ("¿puede subir sola mi abuela con las bolsas?", 0), ("¿a qué hora le toca el remedio a la abuela?", 1), ("¿es buena hora para llamar a mi hermano? son las diez de la mañana", 2), ("¿quién me tiene que devolver guita?", 3),
+    ("viene Paula a cenar, ¿qué cocino?", 4), ("¿qué libro le regalo a Paula?", 5), ("¿falta mucho para el cumple de Paula?", 6), ("se siente olor a gas, ¿dónde corto?", 7),
+    ("¿hasta cuándo puedo pagar las expensas?", 8), ("¿cada cuánto hay que lavar el filtro del split?", 9), ("¿a quién le tengo que reclamar un pago?", 10), ("¿cómo armo las diapositivas?", 11),
+    ("¿dónde dejé los presupuestos?", 12), ("el celu se me apaga enseguida, ¿qué iba a hacer?", 13), ("¿cómo abro el candado de la bici?", 14), ("¿por qué estornudo tanto en mi pieza?", 15),
+    ("me duele una muela, ¿a quién le escribo?", 16), ("se me rompieron los anteojos, ¿tengo otros?", 17), ("voy a hacer una torta, ¿a cuánto pongo el horno?", 18), ("¿los ñoquis de mi familia llevan huevo?", 19),
+    ("¿cuándo cambié las cuerdas?", 20), ("¿qué tengo los jueves?", 21), ("¿qué me conviene practicar de inglés?", 22), ("¿a dónde nos vamos en el verano?", 23),
+    ("quiero hacer una fiesta el sábado, ¿algún vecino se molesta?", 24), ("¿por qué hay que cerrar siempre el portón?", 25), ("¿qué comida le compro a la perra?", 26), ("¿cómo me gusta que me respondas?", 27),
+    ("¿qué género de películas evito?", 28), ("¿qué compro para la maqueta del robot?", 29)
+]
+let ajenas4 = ["¿qué tal?", "buenas noches, hasta mañana", "¿cómo se limpia un horno?", "¿cuántos huevos lleva una tortilla?", "¿qué es una hipoteca?", "resumime El Principito",
+               "¿por qué estornudan los perros?", "escribí un cuento corto de un robot", "¿cuál es el mejor candado?", "¿cuántos grados son 350 Fahrenheit?", "¿qué significa WhatsApp?", "decime los verbos irregulares más comunes en inglés",
+               "¿cómo se afina una guitarra?", "¿cuántos habitantes tiene Mar del Plata?", "dame una rutina de estiramiento", "¿qué hace un consorcio?", "¿las pilas recargables contaminan?", "contame una historia de terror",
+               "¿quién pintó La noche estrellada?", "ok, perfecto", "armá una tabla con los planetas", "¿cómo funciona un ascensor?", "¿es malo tomar mucho café?", "traducí al portugués: no hay luz",
+               "¿qué me recomendás para dormir mejor?", "¿cómo saco una mancha de vino?", "¿qué diferencia hay entre alquiler y leasing?", "escribime un mensaje para felicitar a un compañero", "¿qué hora es en Japón?", "jajaja buenísimo"]
+
 func evaluar(_ etiqueta: String, gguf: String?, soloPalabras: Bool = false) async throws {
     try await evaluar(etiqueta + ", batería 1", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas, preguntas: preguntas, ajenas: ajenas)
     try await evaluar(etiqueta + ", batería 2 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas2, preguntas: preguntas2, ajenas: ajenas2)
     try await evaluar(etiqueta + ", batería 3 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas3, preguntas: preguntas3, ajenas: ajenas3)
+    try await evaluar(etiqueta + ", batería 4 sin ajustar", gguf: gguf, soloPalabras: soloPalabras, fichas: fichas4, preguntas: preguntas4, ajenas: ajenas4)
 }
 func evaluar(_ nombre: String, gguf: String?, soloPalabras: Bool, fichas: [(String, String)], preguntas: [(String, Int)], ajenas: [String]) async throws {
     let motor = EmbeddingEngine.shared
