@@ -68,6 +68,10 @@ final class AppModel: ObservableObject {
     @Published var smart: SmartPrefs {
         didSet { smart.save(.standard) }
     }
+    /// 0.12: otro modelo, en un servidor que elige la persona. Apagado de fábrica.
+    @Published var remote: RemoteSettings {
+        didSet { remote.save(.standard) }
+    }
     /// GGUF de embeddings importado para la memoria, si hay.
     @Published var embedder: EmbedderEntry? {
         didSet { EmbedderEntry.save(embedder, .standard) }
@@ -159,6 +163,7 @@ final class AppModel: ObservableObject {
         board = SpecialistBoard.load(.standard)
         memory = opening.library
         smart = SmartPrefs.load(.standard)
+        remote = RemoteSettings.load(.standard)
         embedder = EmbedderEntry.load(.standard)
         images = ImageStudioStore(base: base)
         // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.

@@ -234,6 +234,39 @@ extension AppModel {
         }
     }
 
+    // MARK: Otro modelo
+
+    /// La pregunta que dio lugar a una respuesta, y lo que venía antes.
+    func remoteQuestion(for replyID: String) -> (text: String, before: [ChatMessage])? {
+        guard let messages = archive.active?.messages, let reply = messages.firstIndex(where: { $0.id == replyID }),
+              let asked = messages[..<reply].lastIndex(where: { $0.role == .user }) else { return nil }
+        return (messages[asked].text, Array(messages[..<asked]))
+    }
+
+    /// Se llama solo desde el botón Enviar de la hoja que muestra el texto.
+    func askRemote(_ draft: RemoteDraft) {
+        guard !busy, remote.ready else { return }
+        begin()
+        let id = placeholder("Esperando a \(draft.host)…")
+        let job = CancelFlag(), settings = remote
+        toolJob = job
+        archive.update(id) { $0.modelName = "Otro modelo: \(settings.model.isEmpty ? draft.host : settings.model)" }
+        Task {
+            do {
+                let text = try await RemoteRunner.ask(draft, settings: settings, cancel: job) { partial in
+                    guard self.toolJob === job, self.streamingID == id else { return }
+                    self.liveNote = nil
+                    self.streamingText = partial
+                }
+                guard toolJob === job else { return }
+                if text.isEmpty { closeTool(id, text: job.isCancelled ? "Detuviste la respuesta." : "\(draft.host) no devolvió texto.", role: .notice) } else { closeTool(id, text: text) }
+            } catch {
+                guard toolJob === job else { return }
+                closeTool(id, text: (error as? VesperError)?.message ?? "No pude hablar con \(draft.host).", role: .notice)
+            }
+        }
+    }
+
     /// Un mensaje de VESPER que todavía está trabajando, con la etapa real a la vista.
     private func placeholder(_ note: String) -> String {
         liveNote = note

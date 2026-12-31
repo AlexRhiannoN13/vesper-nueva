@@ -46,6 +46,7 @@ struct AgentsScreen: View {
             }
             imageCard
             SearchAgentCard()
+            RemoteAgentCard()
         }
     }
 

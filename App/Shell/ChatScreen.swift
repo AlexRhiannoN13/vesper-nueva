@@ -140,6 +140,8 @@ struct ChatScreen: View {
             switch item {
             case .threads:
                 ThreadsSheet().environmentObject(app)
+            case .remote(let id):
+                RemoteSheet(messageID: id).environmentObject(app)
             case .partial(let line):
                 NavigationStack {
                     PartialTextView(text: line.text)
@@ -447,6 +449,14 @@ struct ChatScreen: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(reading ? "Detener la lectura" : "Leer en voz alta")
+                        }
+                        if app.remote.ready, app.remoteQuestion(for: m.id) != nil {
+                            Button { cover = .remote(m.id) } label: {
+                                Image(systemName: "server.rack").foregroundStyle(VK.muted).frame(minWidth: 28, minHeight: 28)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(app.busy)
+                            .accessibilityLabel("Preguntarle a otro modelo")
                         }
                         Button {
                             UIPasteboard.general.string = m.text
@@ -1096,10 +1106,12 @@ struct ThreadsSheet: View {
 private enum ChatCover: Identifiable {
     case threads
     case partial(TextPick)
+    case remote(String)
     var id: String {
         switch self {
         case .threads: return "threads"
         case .partial(let line): return "partial-\(line.id)"
+        case .remote(let id): return "remote-\(id)"
         }
     }
 }
