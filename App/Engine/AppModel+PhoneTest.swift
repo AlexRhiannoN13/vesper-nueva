@@ -14,6 +14,7 @@ import UIKit
         guard let entry = activeModel else { notice = "Primero importá un modelo en Modelos."; return }
         stopIdle()
         let flag = CancelFlag(), s = settings, key = draftKey(entry), modelPath = path(of: entry), glasses = projectorPath(of: entry), helper = drafterPath(of: entry)
+        let read = readScope
         cancel = flag
         busy = true
         phoneTest = PhoneTestState(running: true)
@@ -24,6 +25,8 @@ import UIKit
             var rows: [PhoneTest.Row] = [], loads: [Bool: [Double]] = [:], current: Bool?, info: LoadedModel?, kind = DraftKind.off
             var pace = DraftLog.load(.standard).paces[key]
             var problem: String?
+            // La prueba descarga el modelo: lo ya leído de la charla abierta se guarda antes, para no leerla de nuevo después.
+            await keepRead(read)
             do {
                 engineState = .loading
                 for step in PhoneTest.steps {

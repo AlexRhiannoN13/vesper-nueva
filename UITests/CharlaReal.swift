@@ -1,0 +1,81 @@
+import XCTest
+
+/// Lo que comparten las pruebas que charlan de verdad: abrir, escribir, esperar la respuesta y contar lo que se ve.
+class CharlaReal: XCTestCase {
+    var app: XCUIApplication!
+
+    override func setUp() {
+        // Una corrida cuenta todo lo que falla. Solo se corta si el modelo no contesta: sin eso no hay qué mirar.
+        continueAfterFailure = true
+        executionTimeAllowance = 3000
+        app = XCUIApplication()
+        // En el simulador el modelo corre en el procesador. Sin esto, llama.cpp igual compila todo lo de la placa gráfica al abrir: varios minutos en estas Mac.
+        app.launchEnvironment["GGML_METAL_DEVICES"] = "0"
+        // Permisos del sistema: se aceptan para que no tapen la pantalla.
+        addUIInterruptionMonitor(withDescription: "permisos") { alert in
+            for name in ["Permitir", "Allow", "OK", "Aceptar"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
+            return false
+        }
+    }
+
+    /// Una sola foto de la pantalla: recorrer los textos de a uno falla si algo cambia en el medio.
+    func visible() -> [String] {
+        guard let shot = try? app.snapshot() else { return [] }
+        var out: [String] = [], pending: [XCUIElementSnapshot] = [shot]
+        while let next = pending.popLast() {
+            if next.elementType == .staticText, !next.label.isEmpty { out.append(next.label) }
+            pending.append(contentsOf: next.children.reversed())
+        }
+        return out
+    }
+    func note(_ step: String) { print("PANTALLA \(step): " + visible().joined(separator: " ¦ ").prefix(1800)) }
+    func text(containing part: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
+    func back() {
+        for button in [app.buttons["Volver"].firstMatch, app.navigationBars.buttons.firstMatch] where button.exists && button.isHittable { button.tap(); return }
+        XCTFail("no hay cómo volver")
+    }
+    var replies: Int { app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'tok/s'")).count }
+
+    func openChat() {
+        let chat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abrir '")).firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 30), "no apareció el inicio")
+        chat.tap()
+    }
+
+    func say(_ message: String, wait seconds: TimeInterval = 400, step: String) {
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Escribile'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "no está el campo de texto")
+        field.tap()
+        field.typeText(message)
+        // En una computadora lenta las letras siguen llegando después: si se envía antes, sale el mensaje cortado.
+        // Con texto adentro el campo ya no muestra su ayuda, así que se lo busca por lo que tiene escrito.
+        let written = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", message)).firstMatch
+        XCTAssertTrue(written.waitForExistence(timeout: 90), "no terminó de escribirse")
+        let send = app.buttons["Enviar"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        let start = Date()
+        send.tap()
+        // Mientras trabaja el botón dice «Detener»; al terminar vuelve a «Conversar».
+        // Se mira de a ratos: con el modelo usando el procesador, preguntar sin parar traba al simulador.
+        var done = false
+        while !done, Date().timeIntervalSince(start) < seconds { sleep(6); done = app.buttons["Conversar"].exists }
+        if !done {
+            note("al cortar \(step)")
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            print("PANTALLA del sistema: estado \(app.state.rawValue), avisos: " + system.alerts.allElementsBoundByIndex.map(\.label).joined(separator: " ¦ "))
+            continueAfterFailure = false
+        }
+        XCTAssertTrue(done, "no terminó: \(message)")
+        print("TIEMPO \(step): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador, CPU)")
+        note(step)
+    }
+
+    /// Desde el inicio, por el menú.
+    func openSettings() {
+        app.buttons["Menú"].tap()
+        XCTAssertTrue(app.buttons["Configuración"].firstMatch.waitForExistence(timeout: 10), "falta Configuración en el menú")
+        sleep(1)
+        app.buttons.matching(identifier: "Configuración").allElementsBoundByIndex.last(where: \.isHittable)?.tap()
+        sleep(3)
+    }
+}

@@ -57,16 +57,24 @@ extension AppModel {
         let app = UIApplication.shared
         let token = app.beginBackgroundTask()
         store.flush(archive)
-        let scope = kvScope, folder = kvFolder, keep = smart.quickReturn && engineState == .ready
+        let scope = readScope
         Task {
-            if keep, let scope, DiskSpace.available(at: folder).map({ $0 > 3_000_000_000 }) ?? false {
-                await LlamaEngine.shared.hibernate(to: folder, scope: scope)
-            }
+            await keepRead(scope)
             app.endBackgroundTask(token)
         }
     }
 
     // MARK: Lo ya leído de la charla
+
+    /// De qué charla es lo que el motor tiene leído ahora. `nil` = no hay nada que guardar.
+    var readScope: String? { smart.quickReturn && engineState == .ready ? kvScope : nil }
+
+    /// Escribe en disco lo ya leído, si hay lugar de sobra.
+    func keepRead(_ scope: String?) async {
+        let folder = kvFolder
+        guard let scope, DiskSpace.available(at: folder).map({ $0 > 3_000_000_000 }) ?? false else { return }
+        await LlamaEngine.shared.hibernate(to: folder, scope: scope)
+    }
 
     /// Carpeta fuera de la copia de iCloud: son datos que se pueden volver a calcular.
     var kvFolder: URL {
