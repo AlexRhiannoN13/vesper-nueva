@@ -11,6 +11,9 @@ struct VoiceSettings: Codable, Equatable {
     /// Reservado para «voz para conversar» (paso 6). Todavía no tiene pantalla ni se usa en ningún lado.
     var conversationVoiceID: String? = nil
 
+    /// Dictar con el reconocedor de iOS 26. nil: el de siempre.
+    var modernDictation: Bool? = nil
+
     static let rateRange = 0.3...0.6
     static let defaultRate = 0.5
     static let key = "vesper.nueva.voice.v1"

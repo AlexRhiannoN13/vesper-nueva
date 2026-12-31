@@ -4,6 +4,7 @@ import Speech
 
 /// Dictado al campo de texto, SOLO en el iPhone: `requiresOnDeviceRecognition = true`.
 /// Si el iPhone no tiene el reconocimiento local del español, avisa y no dicta (nunca usa la red en silencio).
+/// En iOS 26, si se elige en Configuración, usa primero el reconocedor nuevo (ModernEar); si no puede, sigue con este.
 /// El resultado va al campo de texto para que la persona lo revise y lo mande a mano. No se registra lo dictado.
 final class Dictation: NSObject, ObservableObject {
     enum State: Equatable { case idle, starting, listening }
@@ -11,6 +12,10 @@ final class Dictation: NSObject, ObservableObject {
     @Published private(set) var state: State = .idle
     /// Aviso claro para mostrar (permiso denegado, sin dictado local, etc.). Nunca incluye lo dictado.
     @Published var message: String?
+
+    /// Elegido en Configuración. Solo cuenta en iOS 26.
+    var prefersModern = false
+    private var modern: AnyObject?
 
     private var engine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -55,11 +60,57 @@ final class Dictation: NSObject, ObservableObject {
                             self.fail("permiso_microfono", "Para dictar, permití el micrófono para VESPER en Ajustes › VESPER.")
                             return
                         }
-                        self.begin(generation: mine)
+                        if #available(iOS 26.0, *), self.prefersModern { self.beginModern(generation: mine) } else { self.begin(generation: mine) }
                     }
                 }
             }
         }
+    }
+
+    @available(iOS 26.0, *)
+    private func beginModern(generation mine: Int) {
+        Task { @MainActor [weak self] in
+            var ear: ModernEar?
+            do {
+                let opened = try await ModernEar.open(DictationLocales.candidates) { text, final in
+                    DispatchQueue.main.async {
+                        guard let self, self.generation == mine, self.state != .idle || self.finishing else { return }
+                        if !text.isEmpty { self.gotText = true; self.onText?(text) }
+                        if final { self.modern = nil; self.finish(code: self.gotText ? nil : "sin_voz_detectada") }
+                    }
+                }
+                ear = opened
+                guard let self, self.generation == mine, self.state == .starting else { opened.cancel(); return }
+                try self.record(tap: { _ in opened.tap() })
+                self.modern = opened
+                self.onEvent?(.dictationStarted, "ios26", nil)
+            } catch {
+                ear?.cancel()
+                guard let self, self.generation == mine, self.state != .idle else { return }
+                self.teardownAudio()
+                self.state = .starting
+                self.begin(generation: mine)
+            }
+        }
+    }
+
+    private enum Trouble: Error { case noMicrophone }
+
+    /// Abre el micrófono y empieza a escuchar.
+    private func record(tap: (AVAudioFormat) -> AVAudioNodeTapBlock) throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.record, mode: .measurement, options: [])
+        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw Trouble.noMicrophone }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: tap(format))
+        engine.prepare()
+        try engine.start()
+        self.engine = engine
+        startedAt = Date()
+        state = .listening
     }
 
     private func begin(generation mine: Int) {
@@ -77,27 +128,12 @@ final class Dictation: NSObject, ObservableObject {
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             request.requiresOnDeviceRecognition = true
             request.addsPunctuation = true
-            let engine = AVAudioEngine()
-            let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                fail("sin_microfono", "No se pudo abrir el micrófono.")
-                return
-            }
-            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tapBlock(request))
-            engine.prepare()
-            try engine.start()
-            self.engine = engine
+            try record { _ in Self.tapBlock(request) }
             self.request = request
-            startedAt = Date()
-            state = .listening
             onEvent?(.dictationStarted, "en_el_iphone", nil)
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 // Se extrae solo lo necesario y se vuelve al hilo principal.
@@ -111,6 +147,8 @@ final class Dictation: NSObject, ObservableObject {
                     else if failed { self.finish(code: self.gotText ? nil : "sin_voz_detectada") }
                 }
             }
+        } catch Trouble.noMicrophone {
+            fail("sin_microfono", "No se pudo abrir el micrófono.")
         } catch {
             fail("audio_no_disponible", "No se pudo empezar a escuchar. Probá de nuevo.")
         }
@@ -125,6 +163,7 @@ final class Dictation: NSObject, ObservableObject {
     func stop() {
         guard isActive else { return }
         request?.endAudio()
+        if #available(iOS 26.0, *) { (modern as? ModernEar)?.finish() }
         // Se espera el resultado final (corto) y si no llega, se cierra igual.
         let mine = generation
         finishing = true
@@ -134,16 +173,18 @@ final class Dictation: NSObject, ObservableObject {
             guard let self, self.generation == mine else { return }
             self.finishing = false
             self.task?.cancel(); self.task = nil; self.request = nil
+            self.dropModern()
         }
     }
 
     /// Corta todo ya (segundo plano, salir del chat, mandar el mensaje).
     func cancel() {
-        guard isActive || task != nil else { return }
+        guard isActive || task != nil || modern != nil else { return }
         generation += 1
         finishing = false
         task?.cancel(); task = nil
         request?.endAudio(); request = nil
+        dropModern()
         teardownAudio()
         state = .idle
     }
@@ -166,6 +207,11 @@ final class Dictation: NSObject, ObservableObject {
         state = .idle
         message = text
         onEvent?(.dictationFailed, code, nil)
+    }
+
+    private func dropModern() {
+        if #available(iOS 26.0, *) { (modern as? ModernEar)?.cancel() }
+        modern = nil
     }
 
     private func teardownAudio() {

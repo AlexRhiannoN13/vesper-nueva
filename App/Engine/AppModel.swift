@@ -179,6 +179,7 @@ final class AppModel: ObservableObject {
         ModelDownloader.sweep(models)
         downloader = ModelDownloader(folder: models)
         // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.
+        dictation.prefersModern = voice.modernDictation ?? false
         dictation.onEvent = { [weak self] kind, code, ms in
             Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
         }

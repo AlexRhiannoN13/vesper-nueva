@@ -2,7 +2,7 @@ name: VESPER Nueva - forma del mensaje
 # Corre con [forma] o [solo forma] en el mensaje del commit. En Linux, con el llama.cpp del mismo commit que usa la app.
 on:
   push:
-    branches: [vesper-0.11.0, vesper-0.12.0]
+    branches: [vesper-0.11.0, vesper-0.12.0, vesper-0.13.0]
 permissions:
   contents: read
 jobs:
