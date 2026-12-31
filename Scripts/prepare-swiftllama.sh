@@ -50,7 +50,7 @@ FRAMEWORK="$DST/Artifacts/llama-$LLAMA_RELEASE.xcframework"
 if [[ ! -f "$FRAMEWORK/Info.plist" ]]; then
   TEMP="$(mktemp -d)"
   trap 'rm -rf "$TEMP"' EXIT
-  curl --fail --location --retry 2 --connect-timeout 30 --output "$TEMP/llama.zip" "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_RELEASE/llama-$LLAMA_RELEASE-xcframework.zip"
+  curl --fail --location --retry 6 --retry-all-errors --connect-timeout 30 --output "$TEMP/llama.zip" "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_RELEASE/llama-$LLAMA_RELEASE-xcframework.zip"
   echo "$LLAMA_CHECKSUM  $TEMP/llama.zip" | shasum -a 256 -c -
   mkdir -p "$TEMP/unpacked" "$DST/Artifacts"
   unzip -q "$TEMP/llama.zip" -d "$TEMP/unpacked"

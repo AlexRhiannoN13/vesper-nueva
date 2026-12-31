@@ -4,7 +4,7 @@ set -euo pipefail
 dir="$1"; only="${2:-}"; mkdir -p "$dir"
 bajar() { # nombre url sha256
   if [[ -n "$only" && "$1" != "$only"* ]]; then return; fi
-  curl --fail --location --silent --show-error --retry 3 --output "$dir/$1" "$2"
+  curl --fail --location --silent --show-error --retry 6 --retry-all-errors --output "$dir/$1" "$2"
   local got; got="$(shasum -a 256 "$dir/$1" | cut -d' ' -f1)"
   if [[ "$got" != "$3" ]]; then echo "ERROR: $1 no coincide. Esperado $3, bajado $got"; exit 1; fi
   echo "Verificado: $1"
