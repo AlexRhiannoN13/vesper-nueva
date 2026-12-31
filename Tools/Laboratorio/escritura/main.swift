@@ -42,11 +42,18 @@ final class Auditor {
         }
         var distintos = 0, peor: Float = 0
         for k in prompt..<tokens.count {
-            let copia = llama_sampler_clone(muestreo.chain)!
-            let solo = llama_sampler_sample(copia, context.contextPointer, -1)
-            llama_sampler_free(copia)
-            if solo != tokens[k], solo < vocab, let l = llama_get_logits_ith(context.contextPointer, -1) {
-                distintos += 1; peor = max(peor, abs(l[Int(solo)] - l[Int(tokens[k])]))
+            // Se compara con los frenos de repetición ya aplicados: es con esos números con los que se elige.
+            guard let l = llama_get_logits_ith(context.contextPointer, -1) else { break }
+            var lista = (0..<vocab).map { llama_token_data(id: $0, logit: l[Int($0)], p: 0) }
+            lista.withUnsafeMutableBufferPointer { b in
+                var a = llama_token_data_array(data: b.baseAddress, size: b.count, selected: -1, sorted: false)
+                let copia = llama_sampler_clone(muestreo.chain)!
+                llama_sampler_apply(copia, &a)
+                llama_sampler_free(copia)
+                let solo = a.data[Int(a.selected)]
+                if solo.id != tokens[k], let suyo = (0..<a.size).first(where: { a.data[$0].id == tokens[k] }) {
+                    distintos += 1; peor = max(peor, solo.logit - a.data[suyo].logit)
+                }
             }
             llama_sampler_accept(muestreo.chain, tokens[k])
             lote.reset(); lote.addToken(tokens[k], at: Int32(k), logits: true); try context.decode(batch: lote)
@@ -109,18 +116,18 @@ let tope = args.count > 4 ? Int(args[4])! : 160
 try await correr("sin", drafting: false, archivo: nil, fijo: nil, temperatura: 0, tope: tope)
 try await correr("eco", drafting: true, archivo: nil, fijo: nil, temperatura: 0, tope: tope)
 if let acelerador {
-    for n in [1, 2, 3, 5] { try await correr("acelerador fijo \(n)", drafting: true, archivo: acelerador, fijo: n, temperatura: 0, tope: tope) }
+    for n in [1, 3] { try await correr("acelerador fijo \(n)", drafting: true, archivo: acelerador, fijo: n, temperatura: 0, tope: tope) }
     try await correr("acelerador solo", drafting: true, archivo: acelerador, fijo: nil, temperatura: 0, tope: tope)
 }
 if acelerador == nil { try await correr("capas solo", drafting: true, capas: true, archivo: nil, fijo: nil, temperatura: 0, tope: tope) }
 let conCapas = usado == .builtin
-if conCapas { for n in [1, 2, 3] { try await correr("capas fijo \(n)", drafting: true, capas: true, archivo: nil, fijo: n, temperatura: 0, tope: tope) } }
+if conCapas { for n in [1, 3] { try await correr("capas fijo \(n)", drafting: true, capas: true, archivo: nil, fijo: n, temperatura: 0, tope: tope) } }
 try await correr("sin", drafting: false, archivo: nil, fijo: nil, temperatura: 0.8, tope: tope)
 try await correr(conCapas ? "capas solo" : acelerador == nil ? "eco" : "acelerador solo", drafting: true, capas: conCapas, archivo: acelerador, fijo: nil, temperatura: 0.8, tope: tope)
 
 await motor.unload()
 let auditor = Auditor()
-for e in escritos where medidas[e.fila].modo == "sin" || medidas[e.fila].modo.hasSuffix("solo") || medidas[e.fila].modo.hasSuffix("5") || medidas[e.fila].modo == "eco" {
+for e in escritos where medidas[e.fila].modo == "sin" || medidas[e.fila].modo.hasSuffix("solo") || medidas[e.fila].modo.hasSuffix("3") || medidas[e.fila].modo == "eco" {
     let r = try auditor.revisar(e.tokens, desde: e.prompt, params: e.params)
     medidas[e.fila].distintos = r.distintos; medidas[e.fila].peorDiferencia = r.peor
 }
