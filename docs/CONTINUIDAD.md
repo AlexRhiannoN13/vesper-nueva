@@ -44,6 +44,8 @@ Todas en máquinas de GitHub y en CPU. Ninguna en un iPhone. La velocidad cambia
 | Lo mismo con 280 charlas guardadas: en primer lugar | Granite 278M Q8_0 | 26 de 30 | 29 de 30 | `testOldChats` |
 | Lo mismo con 280 charlas: arrastradas / preguntas ajenas con recuerdos | Granite 278M Q8_0 | 30 / 6 | 7 / 1 | `testOldChats` |
 
+Recorrido completo en el simulador, aprobado: trabajo `163796725815` (`b23eb26`; el código de la app es el de `5466feb`). Con una charla de 240 mensajes, seis pasadas piden entre 5,6 y 6,9 s de procesador en Mac de GitHub con Intel, y reabierta tres veces la pantalla contesta en 0,3 a 0,5 s. Esa corrida figura cancelada porque el guion no cerraba al final; las pruebas ya habían pasado.
+
 Dos cosas en contra, para no contarlas de menos:
 - **Las capas propias de Qwen ocupan:** entre 100 y 250 MB de pesos, según el archivo, más unos 80 MB de trabajo. Con ellas cargadas, el ahorro neto en un Qwen 9B queda en unos 80 a 230 MB; si descansan, vuelve a 413. En Linux la huella no sirve para comparar: la memoria reservada y no usada no cuenta, y la corrida nueva hace además el ruteo y el resumen. En el iPhone la GPU fija los bloques enteros, así que debería contar: **falta medirlo**.
 - **También leen la pregunta.** Al principio eso retrasaba un 7 % el primer token; ahora la leen después de mostrarlo y la diferencia desapareció (corrida `52880046361`).
