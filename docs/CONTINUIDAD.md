@@ -80,6 +80,9 @@ Las primeras respuestas con un modelo nuevo salen más lentas, porque ahí prueb
 
 - El simulador de GitHub (Mac Intel, todo en CPU) tarda minutos en dar la primera respuesta después de instalar: el motor escribe en unos 40 s y el resto es espera. En la 0.11.0 también pasaba (141,6 s en una Mac con Apple Silicon). Desde `1ba45b0` la consulta a iOS por el motor de memoria va en un hilo aparte y no puede demorar una respuesta.
 
+- `[solo simulador/charla]`: solo la pantalla del chat con 240 mensajes, sin modelo. Mide el procesador que pide quieta y al recorrerla, y que responda después de cerrar y reabrir.
+- **La pantalla del chat no guarda en `@State` nada que salga de medir las filas.** Hasta `3ef2055` (y en la 0.11.0) lo hacía siempre: cada medida redibujaba la charla entera, y al reabrir una charla larga el hilo principal podía no terminar nunca (corrida `52891263153`). Ahora se mide solo al elegir burbujas, y lo caro de cada fila queda en `RowCache`.
+
 ## Próximos pasos, por valor
 1. Medir en el iPhone (`PRUEBAS_0.12.0.md`) y ajustar con esos números.
 2. Reconocedor de voz nuevo de iOS 26 (`SpeechTranscriber`), como opción.
