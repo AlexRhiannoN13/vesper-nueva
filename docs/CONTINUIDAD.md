@@ -55,6 +55,15 @@ Dos cosas en contra, para no contarlas de menos:
 
 En CPU no se gana: verificar dos tokens cuesta casi el doble que uno. En una GPU cuesta bastante menos, y ahí está la ganancia posible, **sin medir**. Por eso la app mide sola: usa lo que conviene en ese teléfono y, si en 400 vueltas no sumó, deja de cargar el acelerador (`DraftLog.shouldLoad`) y prueba de nuevo cada diez aperturas.
 
+### Acelerador de Gemma 4
+| Modelo y máquina | Sin acelerador | Lo que elige la app | Al resumir | Acierto con 1 |
+|---|---|---|---|---|
+| E2B Q4_K_M, EPYC 7763 | 14,71 tok/s | 14,77 | 14,49 → 16,63 | 55 % |
+| E4B QAT, EPYC 7763 | 8,52 tok/s | 7,86 | 8,73 → 8,64 | 57 % |
+| E4B QAT, Xeon 8573C, siempre 3 | 7,29 tok/s | 8,13 | 7,22 → 10,90 | 63 % |
+
+Las primeras respuestas con un modelo nuevo salen más lentas, porque ahí prueba cantidades: 9,72 contra 13,86 tok/s en la primera de la corrida del E2B. Lo aprendido queda guardado.
+
 ## Cómo se prueba
 - `swift test` en cada push (trabajo `core`), y `[solo lab:core]` para correrlo sin esperar a la Mac.
 - `[solo lab:escritura/12b]` (o `e4b-qat`, `e2b-qat`, `e2b`, `qwen35`, `qwen38`, `qwen08`): velocidad al escribir con y sin borrador, y repaso token por token. Se pueden pedir varios separados por comas.
