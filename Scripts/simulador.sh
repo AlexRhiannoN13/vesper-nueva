@@ -52,8 +52,12 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
 code=0; tope="${solo:+600}"
-compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} 2>&1 | tee "$work/test.log" \
-  | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' || code=$?
+# A un archivo y no a una tubería: lo que xcodebuild deja corriendo la mantendría abierta después del tope.
+: > "$work/test.log"
+( tail -n +1 -F "$work/test.log" 2>/dev/null | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' ) & visor=$!
+trap 'kill $servidor $mirador $visor 2>/dev/null; pkill -P $visor 2>/dev/null' EXIT
+compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
+sleep 3; pkill -P $visor 2>/dev/null || true; kill $visor $mirador 2>/dev/null || true
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
 echo "== Lo que quedó en la base"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
