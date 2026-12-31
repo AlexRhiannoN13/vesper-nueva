@@ -14,6 +14,8 @@ enum ExactFacts {
     static func calendarFact(_ text: String, now: Date, timeZone: TimeZone) -> String? {
         let words = RequestShape.words(text)
         guard words.count <= 30, let said = DateWords.dayMonth(words) else { return nil }
+        // Entre dos fechas: esto solo sabe contar hasta hoy o desde hoy.
+        guard DateWords.dayMonth(words.indices.filter { !said.used.contains($0) }.map { words[$0] }) == nil else { return nil }
         let calendar = DateWords.calendar(timeZone), today = calendar.startOfDay(for: now)
         let line = " " + words.joined(separator: " ") + " "
         func has(_ options: String...) -> Bool { options.contains { line.contains(" " + $0) } }
@@ -56,7 +58,15 @@ enum Arithmetic {
                                                         "multiplicado", "dividi", "dividime", "dividir", "dividido"])
 
     static func solve(_ text: String) -> String? {
-        let folded = SecretGuard.fold(text)
+        let raw = SecretGuard.fold(text)
+        let asked = ["cuanto es", "cuanto da", "cuanto son", "=", "divid", "calcul", " + ", "*", "^"].contains { raw.contains($0) }
+        // Fechas, horas y teléfonos llevan los mismos signos que una cuenta.
+        var folded = raw
+        for (shape, always) in [(#"\b\d{1,2}/\d{1,2}/\d{2,4}\b"#, true), (#"\b\d{1,2}/\d{1,2}\b"#, false), (#"\+\d{1,3}[ -]?\d[\d -]{6,}"#, true),
+                                (#"\blas \d{1,2} (menos|y) \w+"#, true), (#"\bentre \d+ y \d+\b"#, true)] where always || !asked {
+            folded = folded.replacingOccurrences(of: shape, with: " dato ", options: .regularExpression)
+        }
+        if folded.contains("cuanto queda para") || folded.contains("cuanto queda hasta") { return nil }
         let tokens = read(folded)
         guard tokens.contains(where: { if case .number = $0 { return true } else { return false } }) else { return nil }
         let words = RequestShape.words(text)
@@ -72,7 +82,9 @@ enum Arithmetic {
         }
         if let best { return "\(show(best.tokens)) \(exact(best.value) ? "=" : "≈") \(format(best.value))" }
         // «Sumame 120, 340 y 55»
-        if words.contains(where: adds.contains) {
+        // «Sumame a la lista 2 leches y 3 panes» no pide una suma.
+        let after = words.drop { !($0.first?.isNumber ?? false) }
+        if words.contains(where: adds.contains), after.allSatisfy({ ($0.first?.isNumber ?? false) || ["y", "e", "mas", "con", "pesos", "dolares"].contains($0) }) {
             let numbers = tokens.compactMap { token -> Decimal? in if case .number(let n) = token { return n } else { return nil } }
             if (2...60).contains(numbers.count), !tokens.contains(where: { [.minus, .times, .over, .percent, .power].contains($0) }) {
                 return numbers.map(format).joined(separator: " + ") + " = " + format(numbers.reduce(0, +))
@@ -120,7 +132,7 @@ enum Arithmetic {
                     out.append(.percent)
                 case "por" where afterNumber, "x" where afterNumber, "veces" where afterNumber: out.append(.times)
                 case "por" where out.last == .over: break
-                case "dividido" where afterNumber, "entre" where afterNumber, "sobre" where afterNumber: out.append(.over)
+                case "dividido" where afterNumber, "entre" where afterNumber && out.last != .percent, "sobre" where afterNumber && out.last != .percent: out.append(.over)
                 case "elevado" where afterNumber: out.append(.power)
                 case "a" where afterNumber && next(from: i) == "la": out.append(.power)
                 case "a" where out.last == .power, "la" where out.last == .power: break

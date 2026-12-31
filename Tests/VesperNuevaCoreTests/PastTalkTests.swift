@@ -28,6 +28,11 @@ final class PastTalkTests: XCTestCase {
             ("¿qué te conté el 14 de marzo?", day(2026, 3, 14), day(2026, 3, 15)),
             ("¿qué te conté el 31 de diciembre?", day(2025, 12, 31), day(2026, 1, 1)),
             ("¿de qué hablamos hace dos días?", day(2026, 12, 28), day(2026, 12, 29)),
+            ("ayer, ¿de qué hablamos?", day(2026, 12, 29), day(2026, 12, 30)),
+            ("contame lo que hablamos ayer", day(2026, 12, 29), day(2026, 12, 30)),
+            ("¿hablamos ayer?", day(2026, 12, 29), day(2026, 12, 30)),
+            ("¿en qué quedamos ayer?", day(2026, 12, 29), day(2026, 12, 30)),
+            ("¿te acordás de lo que te conté el sábado?", day(2026, 12, 26), day(2026, 12, 27)),
             ("¿de qué hablamos hace una semana?", day(2026, 12, 20), day(2026, 12, 27))
         ]
         for (text, start, end) in cases {
@@ -46,7 +51,9 @@ final class PastTalkTests: XCTestCase {
 
     func testOrdinaryTalkDoesNotSearch() {
         for text in ["ayer fui al cine", "¿qué hago mañana?", "¿cómo salió Boca ayer?", "el martes tengo turno con el médico", "te dije que no me gusta el tomate", "¿cuándo es la próxima luna llena?",
-                     "ayer me dijiste cualquier cosa", "poneme una alarma el martes", "¿qué dijo el presidente ayer?", "explicame la semana de Mayo", "la última vez que fui a Bariloche nevaba"] {
+                     "ayer me dijiste cualquier cosa", "poneme una alarma el martes", "¿qué dijo el presidente ayer?", "explicame la semana de Mayo", "la última vez que fui a Bariloche nevaba",
+                     "Ayer le dije a mi novia que no la quería ver, ¿cómo le pido perdón?", "Le dije a mi jefe que hoy no iba, ¿estuve mal?", "Quedamos con Raúl en vernos el viernes, ¿qué me pongo?",
+                     "Ayer pedí una pizza y llegó fría, ¿puedo reclamar?", "Pedí un préstamo en marzo, ¿cuánto me falta pagar?", "Pedí turno para el lunes, ¿qué estudios llevo?", "¿a qué hora quedamos el viernes?"] {
             XCTAssertNil(read(text), text)
         }
     }

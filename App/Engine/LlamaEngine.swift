@@ -70,7 +70,7 @@ struct EngineTuning: Equatable, Sendable {
     var precision: KVPrecision? = nil
     /// Ventana deslizante entera (como la 0.10.17). Gasta mucha más memoria en Gemma; queda para comparar.
     var fullWindow: Bool = false
-    /// 0.12: escribir de a varios tokens cuando rinde. Lo que se escribe es lo mismo.
+    /// 0.12: escribir de a varios tokens cuando rinde. Lo que se escribe lo elige siempre el modelo.
     var drafting: Bool = true
     /// Archivo del acelerador de Gemma 4, si hay.
     var drafter: String? = nil

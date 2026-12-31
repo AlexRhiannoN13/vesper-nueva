@@ -21,7 +21,7 @@ enum AskKind {
         "que (es|son|significa|quiere decir|diferencia|hace un|hace una|opinas|pensas)", "como (se|funciona|funcionan|es un|es una)",
         "quien (invento|escribio|pinto|gano|descubrio|fue)", "cual (es|fue) (la|el) (mejor|peor|capital|mas|primer|primera|unico|unica|pais|planeta|rio|idioma)", "cuanto (mide|pesa|vale un|vale una|es)",
         "cuant[oa]s? [a-z0-9]+ (tiene|tienen|lleva|llevan|son|entran|hay)", "por que (los|las|el cielo|el sol|el mar)", "es (malo|bueno|verdad)",
-        "(decime|dame|contame) (un|una|dos|tres|la|el|los|las|sinonimos|ideas)"
+        "(decime|dame|contame) (un|una|dos|tres|sinonimos|ideas|la historia|la capital)"
     ].joined(separator: "|")
 
     /// Un saludo o un gracias: no hay nada que buscar.

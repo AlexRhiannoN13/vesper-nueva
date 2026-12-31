@@ -18,14 +18,17 @@ final class ArithmeticTests: XCTestCase {
             ("sumame 120, 340 y 55", "120 + 340 + 55 = 515"),
             ("48392 * 7731", "48.392 × 7.731 = 374.118.552"),
             ("¿cuánto es 5 más 10% de 200?", "5 + 10% de 200 = 25"),
-            ("¿cuánto es 1000 pesos por 3?", "1.000 × 3 = 3.000")
+            ("¿cuánto es 1000 pesos por 3?", "1.000 × 3 = 3.000"),
+            ("¿cuánto es 10/12?", "10 ÷ 12 ≈ 0,8333"),
+            ("1/2 + 1/4", "1 ÷ 2 + 1 ÷ 4 = 0,75")
         ]
         for (text, expected) in cases { XCTAssertEqual(Arithmetic.solve(text), expected, text) }
     }
 
     func testLeavesOrdinaryTalkAlone() {
         for text in ["hola", "tengo 3 hijos y 2 perros", "llamame al 11-5555-1234", "nos vemos a las 15:30", "el 14 de marzo", "resumime las páginas 3-5", "subió un 15%",
-                     "vamos al restaurante 2 o 3 personas", "¿cuánto es mucho tiempo?", "¿cuántos años tiene Mora?", "2026-12-30", "dividido en 3 partes", "la versión 0.12.0 anda bien", "¿cuánto da 5 dividido 0?"] {
+                     "vamos al restaurante 2 o 3 personas", "¿cuánto es mucho tiempo?", "¿cuántos años tiene Mora?", "2026-12-30", "dividido en 3 partes", "10/12", "¿cuánto queda para el 24/12?", "nos vemos el 3/4/2027", "son las 5 menos 10, ¿cuánto queda?", "sumame a la lista 2 leches y 3 panes",
+                     "el dólar subió 3% entre 2023 y 2024", "+54 11 5555-1234", "llamá al +54 9 11 5555-1234", "la versión 0.12.0 anda bien", "¿cuánto da 5 dividido 0?"] {
             XCTAssertNil(Arithmetic.solve(text), text)
         }
     }
@@ -52,6 +55,7 @@ final class CalendarFactTests: XCTestCase {
         XCTAssertEqual(fact("¿qué día fue el 9 de julio de 1816?"), "el 9 de julio de 1816 fue martes 9 de julio de 1816")
         XCTAssertNil(fact("el 14 de marzo cumple mamá"))
         XCTAssertNil(fact("¿cuántos días faltan para el 31 de febrero?"))
+        XCTAssertNil(fact("¿cuántos días pasaron desde el 10 de enero hasta el 15 de marzo?"))
     }
 
     func testNotes() {
@@ -80,7 +84,11 @@ final class AgendaAskTests: XCTestCase {
             ("¿estoy libre el 14 de enero?", day(2027, 1, 14), day(2027, 1, 15)),
             ("¿qué reuniones tengo?", now, day(2027, 1, 6)),
             ("mostrame mi agenda de mañana", day(2026, 12, 31), day(2027, 1, 1)),
-            ("che, ¿qué tengo el finde?", day(2027, 1, 2), day(2027, 1, 4))
+            ("che, ¿qué tengo el finde?", day(2027, 1, 2), day(2027, 1, 4)),
+            ("¿a qué hora es la reunión de mañana?", day(2026, 12, 31), day(2027, 1, 1)),
+            ("¿a qué hora tengo turno el jueves?", day(2026, 12, 31), day(2027, 1, 1)),
+            ("¿qué tengo mañana a la tarde?", day(2026, 12, 31), day(2027, 1, 1)),
+            ("¿me queda algo hoy?", now, day(2026, 12, 31))
         ]
         for (text, start, end) in cases {
             let q = try XCTUnwrap(parse(text), text)
@@ -91,11 +99,16 @@ final class AgendaAskTests: XCTestCase {
         XCTAssertEqual(parse("¿qué recordatorios tengo?")?.want, .reminders)
         XCTAssertEqual(parse("¿qué tengo pendiente?")?.want, .reminders)
         XCTAssertEqual(parse("¿a qué hora es el turno del dentista?")?.name, MemoryRecall.contentWords("turno dentista"))
+        XCTAssertEqual(parse("¿tengo turno con el dentista?")?.name, MemoryRecall.contentWords("dentista"))
     }
 
     func testLeavesTheRestToTheModel() {
         for text in ["tengo una reunión mañana, ¿qué me pongo?", "¿qué tengo que comprar mañana?", "¿qué tengo en la heladera hoy?", "¿qué tengo?", "mañana tengo turno con el dentista", "¿qué hago con mi turno del jueves?",
-                     "¿qué hay para comer hoy?", "¿qué tuve ayer?", "poneme una alarma mañana a las 8", "agendame una reunión el jueves", "¿tengo que llevar abrigo mañana?", "¿cuándo es el partido de Boca?", "¿qué clima hay mañana?"] {
+                     "¿qué hay para comer hoy?", "¿qué tuve ayer?", "poneme una alarma mañana a las 8", "agendame una reunión el jueves", "¿tengo que llevar abrigo mañana?", "¿cuándo es el partido de Boca?", "¿qué clima hay mañana?",
+                     "¿qué tengo que hacer para sacar un turno en el PAMI?", "¿qué tengo que hacer en una entrevista de trabajo?", "¿qué tengo que hacer para cancelar un vuelo?", "¿me ayudás a preparar mi entrevista de mañana?",
+                     "¿me ayudás a organizar mi agenda?", "¿me das ideas para mi clase de inglés?", "¿tengo derecho a cambiar el vuelo?", "¿qué eventos hay este finde en Buenos Aires?", "¿cuántos eventos hay en los Juegos Olímpicos?",
+                     "¿estoy a tiempo de sacar turno para la vacuna?", "¿me explicás qué es un recordatorio?", "¿qué día es mejor para pedir turno en el médico?", "¿cuándo es mejor comprar un vuelo a Brasil?",
+                     "¿qué hora es? tengo turno a las 5"] {
             XCTAssertNil(parse(text), text)
         }
     }

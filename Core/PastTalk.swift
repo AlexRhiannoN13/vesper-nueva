@@ -25,6 +25,7 @@ struct PastTalk: Equatable, Sendable {
         let words = RequestShape.words(question)
         guard (2...40).contains(words.count), words.contains(where: talk.contains) || isLastTime(words) != nil else { return nil }
         guard question.contains("?") || question.contains("¿") || RequestShape.asksSomething(RequestShape.lead(words)) || words.contains(where: asks.contains) else { return nil }
+        guard asksAboutTalk(question) else { return nil }
         var used: Set<Int> = Set(words.indices.filter { talk.contains(words[$0]) || asks.contains(words[$0]) })
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -36,6 +37,24 @@ struct PastTalk: Equatable, Sendable {
     }
 
     private static let filler: Set<String> = ["vez", "dia", "dias", "charla", "charlas", "tema", "temas", "cosa", "cosas", "conversacion", "acerca", "respecto", "habia", "habiamos", "anterior", "sobre", "entre", "otras"]
+
+    /// La pregunta tiene que ser sobre lo hablado: «¿qué te dije ayer?». «Ayer le dije a mi jefe que no iba, ¿estuve mal?» cuenta algo y pregunta otra cosa.
+    private static func asksAboutTalk(_ question: String) -> Bool {
+        let links: Set<String> = ["te", "me", "nos", "se", "que", "lo", "habia", "habias", "habiamos", "cosa", "cosas", "tema", "temas", "es", "fue", "mas", "todo", "otras"]
+        let before: Set<String> = ["de", "en", "sobre", "con", "para", "acerca"]
+        // Con estas, «te» es lo que dice que fue acá: «te pedí». «Pedí una pizza» fue en otro lado.
+        let mine: Set<String> = ["pedi", "dije", "conte", "mencione", "comente"]
+        return SecretGuard.fold(question).split(whereSeparator: { "?¿.,;:!¡\n".contains($0) }).contains { clause in
+            let words = Array(RequestShape.words(String(clause)).drop { RequestShape.fillers.contains($0) || before.contains($0) })
+            guard let verb = words.firstIndex(where: talk.contains) else { return false }
+            let toYou = verb > 0 && words[verb - 1] == "te"
+            if words[verb] == "pedi", !toYou { return false }
+            if verb == 0 { return ["hablamos", "charlamos", "conversamos", "hablabamos", "charlabamos", "dijimos"].contains(words[0]) }
+            if verb == 1, toYou { return true }
+            if words[..<verb].contains(where: asks.contains) { return !mine.contains(words[verb]) || toYou }
+            return RequestShape.questions.contains(words[0]) && words[1..<verb].allSatisfy(links.contains)
+        }
+    }
 
     /// «la última vez», «la otra vez».
     private static func isLastTime(_ words: [String]) -> [Int]? {

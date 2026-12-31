@@ -73,7 +73,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Escribir de a varias palabras", symbol: "hare",
-                   caption: "Adivina las próximas y el modelo las comprueba juntas. Lo que escribe es lo mismo. La app mide y lo usa solo cuando en este iPhone es más rápido.") {
+                   caption: "Adivina las próximas y el modelo las comprueba juntas: lo que se escribe lo sigue eligiendo él. La app mide y lo usa solo cuando en este iPhone es más rápido.") {
                 Toggle("Usar cuando rinda", isOn: $app.settings.drafting)
                     .tint(VK.venus)
                     .disabled(app.busy)

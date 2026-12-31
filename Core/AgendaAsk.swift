@@ -42,38 +42,57 @@ enum AgendaAsk {
         case "que", "cuales", "cuantos", "cuantas":
             opens = ["tengo", "tenemos", "hay", "eventos", "reuniones", "turnos", "citas", "compromisos", "recordatorios", "dice", "pendientes"].contains(second)
                 || (second == "me" && (rest.contains("queda") || rest.contains("quedan"))) || (second == "cosas" && has("tengo"))
-        case "tengo", "tenemos", "estoy", "hay", "me":
+        case "tengo", "tenemos", "estoy", "hay":
             opens = !text.contains(",") && text.contains("?") && !rest.contains { RequestShape.questions.contains($0) && $0 != "que" } && !has("tengo que")
+        case "me": opens = second == "queda" || second == "quedan"
         case "decime", "mostrame", "contame", "leeme", "pasame", "fijate":
             opens = has("agenda") || has("calendario") || has("que tengo") || has("si tengo") || words.contains(where: reminders.contains)
         case "como": opens = has("agenda") || has("calendario")
         default: opens = false
         }
 
+        let dated = Set(when?.2 ?? [])
+        /// Lo que queda sacando la fecha, lo anotable y las palabras de relleno. Si queda algo, la pregunta es sobre eso.
+        let spare = words.indices.filter { !dated.contains($0) && !known.contains(words[$0]) && !nouns.contains(words[$0]) && !reminders.contains(words[$0]) }
         let wide = DateInterval(start: now, end: calendar.date(byAdding: .day, value: 7, to: calendar.startOfDay(for: now)) ?? now)
+        let year = DateInterval(start: calendar.startOfDay(for: now), end: calendar.date(byAdding: .month, value: 12, to: now) ?? now)
         if opens, words.contains(where: reminders.contains) {
+            guard spare.isEmpty else { return nil }
             return AgendaQuery(want: .reminders, range: when?.0 ?? DateInterval(start: .distantPast, end: .distantFuture), label: when?.1 ?? "", name: [])
         }
-        // «¿Cuándo es el turno?», «¿a qué hora tengo la reunión con Raúl?»
-        if words[0] == "cuando" || has("que hora") || has("que dia"), let noun = words.firstIndex(where: nouns.contains), has("es") || has("tengo") || has("era") || has("seria") {
-            let about = words[noun...].filter { !["es", "era", "tengo", "que", "dia", "hora"].contains($0) }
-            let year = calendar.date(byAdding: .month, value: 12, to: now) ?? now
-            return AgendaQuery(want: .all, range: when?.0 ?? DateInterval(start: calendar.startOfDay(for: now), end: year), label: when?.1 ?? "", name: MemoryRecall.contentWords(about.joined(separator: " ")))
+        // «¿Cuándo es el turno?», «¿a qué hora tengo la reunión con Raúl?». «¿Cuándo es mejor sacar turno?» no pregunta por uno.
+        if words[0] == "cuando" || has("que hora") || has("que dia"), let noun = words.firstIndex(where: nouns.contains) {
+            let points = words.indices.dropLast().contains { ["es", "era", "seria", "tengo", "tenemos"].contains(words[$0]) && (articles.contains(words[$0 + 1]) || nouns.contains(words[$0 + 1])) }
+            guard points, !has("tengo que"), text.split(separator: "?").dropFirst().allSatisfy({ RequestShape.words(String($0)).isEmpty }) else { return nil }
+            let about = words.indices.filter { $0 >= noun && !dated.contains($0) && !["es", "era", "seria", "tengo", "tenemos", "que", "dia", "hora"].contains(words[$0]) }.map { words[$0] }
+            var name = MemoryRecall.contentWords(about.joined(separator: " "))
+            // «¿A qué hora es la reunión de mañana?»: alcanza con contar lo de mañana.
+            if when != nil, name.allSatisfy(nouns.union(["mi"]).map(MemoryRecall.stem).contains) { name = [] }
+            return AgendaQuery(want: .all, range: when?.0 ?? year, label: when?.1 ?? "", name: name)
         }
-        guard opens, has("tengo") || has("hay") || has("mi") || has("mis") || has("tenemos") || has("estoy") || has("agenda") || has("calendario") else { return nil }
+        let own = has("tengo") || has("tenemos") || has("mi") || has("mis")
+        guard opens, own || has("hay") || has("estoy") || has("agenda") || has("calendario") || has("queda") || has("quedan") else { return nil }
         // «¿Qué tengo que comprar mañana?» es otra cosa; «¿qué tengo que hacer mañana?», no.
-        if has("tengo que"), !has("tengo que hacer") { return nil }
-        if words.contains(where: nouns.contains) { return AgendaQuery(want: .all, range: when?.0 ?? wide, label: when?.1 ?? "en los próximos siete días", name: []) }
+        if has("tengo que"), !has("tengo que hacer") || when == nil { return nil }
+        if let noun = words.firstIndex(where: nouns.contains) {
+            if spare.isEmpty { return AgendaQuery(want: .all, range: when?.0 ?? wide, label: when?.1 ?? "en los próximos siete días", name: []) }
+            // «¿Tengo turno con el dentista?»: se busca por nombre. «¿Tengo derecho a cambiar el vuelo?» no pregunta por la agenda.
+            guard own, !has("tengo que"), spare.allSatisfy({ $0 > noun }), noun + 1 < words.count, ["con", "de", "del", "en", "para", "al"].contains(words[noun + 1]) else { return nil }
+            let name = MemoryRecall.contentWords(spare.map { words[$0] }.joined(separator: " "))
+            return name.isEmpty ? nil : AgendaQuery(want: .all, range: when?.0 ?? year, label: when?.1 ?? "", name: name)
+        }
         guard let when else { return nil }
         // Con fecha y sin sustantivo: solo las formas que hablan del día. «¿Qué tengo en la heladera hoy?» no entra.
         let shape = words.joined(separator: " ")
-        let forms = ["que tengo", "tengo algo", "tengo alguna cosa", "tengo libre", "estoy libre", "que tenemos", "tengo que hacer", "que hay"]
-        guard forms.contains(where: shape.contains) else { return nil }
-        let spare = words.indices.filter { !when.2.contains($0) }.map { words[$0] }
-        let known: Set<String> = ["que", "tengo", "algo", "alguna", "estoy", "cosa", "cosas", "libre", "hacer", "para", "el", "la", "los", "en", "a", "de", "por", "al", "tenemos", "hay", "decime", "mostrame", "contame", "dia", "vos", "ya", "me", "si"]
-        guard spare.allSatisfy(known.contains) else { return nil }
+        let forms = ["que tengo", "tengo algo", "tengo alguna cosa", "tengo libre", "estoy libre", "que tenemos", "tengo que hacer", "que hay", "me queda"]
+        guard forms.contains(where: shape.contains), spare.isEmpty else { return nil }
         return AgendaQuery(want: .all, range: when.0, label: when.1, name: [])
     }
+
+    private static let articles: Set<String> = ["el", "la", "los", "las", "mi", "mis", "nuestro", "nuestra", "un", "una"]
+    private static let known: Set<String> = articles.union(["que", "tengo", "algo", "alguna", "algun", "estoy", "cosa", "cosas", "libre", "hacer", "para", "en", "a", "de", "del", "por", "al", "tenemos", "hay",
+        "decime", "mostrame", "contame", "leeme", "pasame", "fijate", "dia", "dias", "vos", "ya", "me", "si", "queda", "quedan", "tarde", "noche", "manana", "mediodia", "cuales", "cuantos", "cuantas", "como",
+        "viene", "dice", "son", "es", "proximos", "proximas", "todos", "todas", "mas", "otra", "otro"])
 
     private static func range(_ words: [String], now: Date, calendar: Calendar, timeZone: TimeZone) -> (DateInterval, String, [Int])? {
         let today = calendar.startOfDay(for: now)
