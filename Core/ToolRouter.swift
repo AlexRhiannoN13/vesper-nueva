@@ -105,7 +105,9 @@ enum ToolRouter {
     /// Barato y sin modelo: la mayoría de los mensajes no pasa de acá y no pierde tiempo.
     static func worthAsking(_ text: String) -> Bool {
         let folded = SecretGuard.fold(text)
-        let words = RequestShape.words(text)
+        var words = RequestShape.words(text)
+        // «Me acordé de que mañana juega Boca» cuenta algo. «Haceme que me acorde de comprar pan» es un pedido.
+        if let at = words.firstIndex(where: ["acorde", "acordaba", "acordamos"].contains), at > 0, ["me", "nos"].contains(words[at - 1]), at < 2 || words[at - 2] != "que" { words.remove(at: at) }
         guard (2...60).contains(words.count) else { return false }
         let found = cues.filter { cue in cue.contains(" ") ? folded.contains(cue) : words.contains { $0.hasPrefix(cue) } }
         // «Ayer saqué una foto hermosa»: nombra una imagen sin pedir ninguna. Preguntarle al modelo sería esperar para nada.
