@@ -4,7 +4,8 @@ import Foundation
 /// lo que se escribe lo decide siempre el modelo grande, con el mismo muestreo de siempre. Si el borrador se equivoca, solo se pierde tiempo.
 ///
 /// Acá se decide cuánto arriesgar, vuelta por vuelta. Se aprende en este iPhone, con este modelo:
-/// - cuánto tarda una vuelta sola y cuánto suma cada token propuesto (una recta sobre lo medido, que olvida lo viejo: el calor la mueve);
+/// - cuánto tarda una vuelta con cada cantidad de propuestos. No es una recta: hay chips que procesan cuatro casi al costo de dos,
+///   así que cada cantidad se mide aparte y la recta solo completa lo que falta. Olvida lo viejo: el calor lo mueve;
 /// - cuánto tarda el borrador;
 /// - cuántas veces acierta cuando dice estar así de seguro.
 /// Un token se propone solo si lo que se espera ganar por milisegundo supera lo que ya se viene logrando.
@@ -27,6 +28,10 @@ struct DraftPace: Codable, Equatable, Sendable {
     private(set) var cases: [Double] = Array(repeating: 4, count: Self.slots * 2)
     /// Sumas para la recta tiempo = sola + porToken × propuestos.
     private var fit: [Double] = [0, 0, 0, 0, 0]
+    /// Lo medido con cada cantidad de propuestos: peso y promedio en ms.
+    private var weights = Array(repeating: 0.0, count: Self.limit + 1)
+    private var means = Array(repeating: 0.0, count: Self.limit + 1)
+    private var samples = Array(repeating: 0, count: Self.limit + 1)
     /// Lo que tarda el borrador en cada token, en ms.
     private var step: Double?
     /// Velocidad lograda: rápida para decidir, lenta para mostrar.
@@ -52,8 +57,10 @@ struct DraftPace: Codable, Equatable, Sendable {
     private var chance = 1.0
     private var sent = 0
     private var ceiling = 0
+    /// Vuelta de prueba: se mandan todos, para saber cuánto tarda esa cantidad.
+    private var testing = false
 
-    private enum CodingKeys: String, CodingKey { case hits, cases, fit, step, overall, rounds }
+    private enum CodingKeys: String, CodingKey { case hits, cases, fit, step, overall, rounds, weights, means, samples }
 
     init() {}
 
@@ -69,6 +76,12 @@ struct DraftPace: Codable, Equatable, Sendable {
             cases[i] = n[i] * share
         }
         if f[0] > 0 { fit = f.map { $0 * min(1, 6 / f[0]) } }
+        if let w = try c.decodeIfPresent([Double].self, forKey: .weights), let m = try c.decodeIfPresent([Double].self, forKey: .means),
+           w.count == Self.limit + 1, m.count == w.count, zip(w, m).allSatisfy({ $0.isFinite && $0 >= 0 && $1.isFinite && $1 >= 0 }) {
+            weights = w.map { min($0, 3) }
+            means = m
+            if let s = try c.decodeIfPresent([Int].self, forKey: .samples), s.count == w.count { samples = s }
+        }
         step = try c.decodeIfPresent(Double.self, forKey: .step).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         overall = (try? c.decode(Speed.self, forKey: .overall)) ?? Speed()
         rounds = try c.decodeIfPresent(Int.self, forKey: .rounds) ?? 0
@@ -88,8 +101,30 @@ struct DraftPace: Codable, Equatable, Sendable {
         return (alone, 0.3 * alone)
     }
 
-    /// Tokens por segundo escribiendo de a uno, según la recta.
-    var plainSpeed: Double { cost.map { 1000 / $0.alone } ?? 0 }
+    /// Lo que se espera que tarde una vuelta con `count` propuestos, en ms.
+    private func milliseconds(_ count: Int, _ line: (alone: Double, each: Double)) -> Double {
+        let guess = line.alone + line.each * Double(count)
+        return (means[count] * weights[count] + guess) / (weights[count] + 1)
+    }
+
+    /// Lo que se gana, en tokens, mandando este (con probabilidad `reach`) y quizás más, contra dedicar ese tiempo a seguir como hasta ahora.
+    /// - Returns: la mejor ganancia y cuántos más conviene pedir para lograrla.
+    private func best(_ reach: Double, ask: Double, asksFirst: Bool, line: (alone: Double, each: Double)) -> (gain: Double, more: Int) {
+        let rate = bar(milliseconds(0, line)), before = milliseconds(sent, line)
+        let deeper = Self.slots..<(Self.slots + Self.echoSlot)
+        let next = hits[deeper].reduce(0, +) / cases[deeper].reduce(0, +)
+        var gained = 0.0, here = reach, out = (gain: -Double.infinity, more: 0)
+        for more in 0..<max(0, ceiling - sent) {
+            gained += here
+            here *= next
+            let value = gained - rate * (milliseconds(sent + 1 + more, line) - before + ask * Double(more + (asksFirst ? 1 : 0)))
+            if value > out.gain { out = (value, more) }
+        }
+        return out
+    }
+
+    /// Tokens por segundo escribiendo de a uno.
+    var plainSpeed: Double { cost.map { 1000 / milliseconds(0, $0) } ?? 0 }
     /// Tokens por segundo que se vienen logrando.
     var speed: Double { overall.perMillisecond * 1000 }
     var acceptance: Double { proposed > 0 ? Double(accepted) / Double(proposed) : 0 }
@@ -108,15 +143,22 @@ struct DraftPace: Codable, Equatable, Sendable {
         chance = 1
         sent = 0
         ceiling = max(0, min(Self.limit, room))
+        testing = false
         if let fixed { ceiling = min(ceiling, fixed); return ceiling }
-        guard let (alone, each) = cost else { ceiling = 0; return 0 }
+        guard let line = cost else { ceiling = 0; return 0 }
         if sincePlain >= Self.plainEvery { ceiling = 0; return 0 }
         guard draftCosts else { return ceiling }
+        // Al principio, dos vueltas con cada cantidad, salteadas.
+        if rounds % 3 == 1, let count = [3, 1, 2, 5, 4].first(where: { $0 <= ceiling && samples[$0] < 2 }) {
+            testing = true
+            ceiling = count
+            return count
+        }
         // Preguntarle al borrador también cuesta. Si es caro y viene errando, se le pregunta de vez en cuando.
-        let ask = step ?? alone * 0.1
+        let alone = milliseconds(0, line), ask = step ?? alone * 0.1
         if ask <= alone * 0.15 || rounds % 8 == 0 { return ceiling }
         let first = hits[..<Self.echoSlot].reduce(0, +) / cases[..<Self.echoSlot].reduce(0, +)
-        if first / (each + ask) <= bar(alone) { ceiling = 0 }
+        if best(first, ask: ask, asksFirst: true, line: line).gain <= 0 { ceiling = 0 }
         return ceiling
     }
 
@@ -126,14 +168,14 @@ struct DraftPace: Codable, Equatable, Sendable {
         let slot = (confidence.map { c in Self.edges.filter { c >= $0 }.count } ?? Self.echoSlot) + (sent > 0 ? Self.slots : 0)
         // Aunque no se mande, sirve para aprender: al comprobar se ve si habría acertado.
         tries.append(Try(slot: slot, token: token))
-        if fixed == nil {
-            guard let (alone, each) = cost else { return .stop }
+        if fixed == nil, !testing {
+            guard let line = cost else { return .stop }
             let reach = chance * hits[slot] / cases[slot]
-            guard reach / each > bar(alone) else { return .stop }
+            let plan = best(reach, ask: confidence == nil ? 0 : step ?? line.alone * 0.1, asksFirst: false, line: line)
+            guard plan.gain > 0 else { return .stop }
             chance = reach
             sent += 1
-            let ask = confidence == nil ? 0 : step ?? alone * 0.1
-            return sent < ceiling && chance * 0.7 / (each + ask) > bar(alone) ? .more : .last
+            return sent < ceiling && plan.more > 0 ? .more : .last
         }
         sent += 1
         return sent < ceiling ? .more : .last
@@ -154,6 +196,11 @@ struct DraftPace: Codable, Equatable, Sendable {
         guard verify > 0, verify.isFinite, draft >= 0, draft.isFinite else { return }
         // Un tropiezo del sistema (otra app, un cartel) no cuenta.
         if cost.map({ verify < 4 * ($0.alone + $0.each * Double(sent)) }) ?? true {
+            // Lo que hace mucho que no se prueba vuelve de a poco a la recta, que sigue al calor.
+            weights = weights.map { $0 * 0.997 }
+            weights[sent] = min(weights[sent], 12) + 1
+            samples[sent] = min(samples[sent] + 1, 1000)
+            means[sent] += (verify - means[sent]) / weights[sent]
             let k = Double(sent), new = [1, k, k * k, verify, verify * k]
             fit = zip(fit, new).map { $0 * 0.97 + $1 }
             recent.add(Double(chosen.count), verify + draft, keep: 0.95)

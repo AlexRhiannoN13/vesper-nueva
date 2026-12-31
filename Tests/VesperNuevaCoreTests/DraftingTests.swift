@@ -6,6 +6,8 @@ final class DraftPaceTests: XCTestCase {
     /// `easy`: qué parte del texto es fácil de adivinar.
     private struct Phone {
         var alone = 100.0, each = 15.0, step = 6.0, easy = 0.45
+        /// Ms de una vuelta según cuántos se proponen, cuando no es una recta.
+        var rounds: [Double]? = nil
         var seed: UInt64 = 42
         mutating func random() -> Double {
             seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -37,7 +39,7 @@ final class DraftPaceTests: XCTestCase {
             let good = right.prefix(sent).prefix { $0 }.count
             // Lo que elige el modelo: 1 si coincide con lo propuesto.
             let last: Int32 = good < right.count && right[good] ? 1 : 2
-            let verify = phone.alone + phone.each * Double(sent), draft = phone.step * Double(asked)
+            let verify = phone.rounds?[sent] ?? phone.alone + phone.each * Double(sent), draft = phone.step * Double(asked)
             pace.record(chosen: Array(repeating: 1, count: good) + [last], verify: verify, draft: draft, asked: asked)
             done += good + 1
             ms += verify + draft
@@ -63,6 +65,13 @@ final class DraftPaceTests: XCTestCase {
         var pace = DraftPace(), phone = Phone(each: 90, step: 20)
         XCTAssertGreaterThan(write(&pace, &phone, tokens: 1500), 9.6, "Probar no puede costar más de unos puntos sobre 10 por segundo")
         XCTAssertFalse(pace.helps)
+    }
+
+    /// Así dio Gemma 4 E4B en una máquina de GitHub: cuatro tokens juntos cuestan menos que tres.
+    func testFindsTheCheapSize() {
+        var pace = DraftPace(), phone = Phone(step: 10, easy: 0.35, rounds: [137, 215, 285, 215, 300, 330])
+        XCTAssertGreaterThan(write(&pace, &phone, tokens: 1500), 8.4, "De a uno serían 7,3 por segundo")
+        XCTAssertTrue(pace.helps)
     }
 
     func testFollowsTheTopicWithoutWaiting() {
