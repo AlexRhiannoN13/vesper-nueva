@@ -11,7 +11,8 @@ found.sort(key=lambda x: (x[0], "17 Pro Max" in x[1], "Pro" in x[1]))
 print(found[-1][2])')"
 xcrun simctl boot "$udid" || true
 xcrun simctl bootstatus "$udid" -b > /dev/null
-compilar() { xcodebuild -project VesperNueva.xcodeproj -scheme VesperNueva -skipMacroValidation -skipPackagePluginValidation -destination "id=$udid" -derivedDataPath "$work/dd" "$@"; }
+# Con una sola clase hay un tope de diez minutos: cortar la corrida desde afuera pierde el registro.
+compilar() { perl -e 'alarm shift; exec @ARGV' "${tope:-6000}" xcodebuild -project VesperNueva.xcodeproj -scheme VesperNueva -skipMacroValidation -skipPackagePluginValidation -destination "id=$udid" -derivedDataPath "$work/dd" "$@"; }
 compilar build-for-testing > "$work/build.log" 2>&1 || { grep -E "error:" "$work/build.log" | sort -u | head -40; tail -5 "$work/build.log"; exit 1; }
 xcrun simctl install "$udid" "$(find "$work/dd/Build/Products" -name VesperNueva.app -maxdepth 2 | head -1)"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
@@ -43,14 +44,14 @@ trap 'kill $servidor' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
 # Cada tanto, qué está haciendo la app. Todo sale al momento: si la corrida se corta, el registro ya lo tiene.
 (
-  for espera in 90 60 60 120 120 240 300 300 600; do
+  for espera in ${solo:+50 30 30 30 45 45 60} 90 60 60 120 120 240 300 300 600; do
     sleep "$espera"; pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] || continue
     sample "$pid" 1 -mayDie -file "$work/pila.txt" > /dev/null 2>&1 || true
     echo "== Qué hace la app, $(date +%T): $(ps -o %cpu,time,rss -p "$pid" | tail -1)"; python3 Scripts/pila.py "$work/pila.txt" || true
   done
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
-code=0
+code=0; tope="${solo:+600}"
 compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} 2>&1 | tee "$work/test.log" \
   | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' || code=$?
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada

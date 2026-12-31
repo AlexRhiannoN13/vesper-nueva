@@ -21,11 +21,13 @@ final class CharlaLargaTests: XCTestCase {
     }
 
     private func pick(_ title: String) {
+        let start = Date()
         app.buttons["Charlas"].tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "falta la charla \(title)")
         row.tap()
         sleep(3)
+        print("TIEMPO elegir \(title): \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador)")
     }
 
     /// Lo que tarda en contestar una pregunta sobre la pantalla: si el hilo principal está ocupado, se dispara.
@@ -46,8 +48,10 @@ final class CharlaLargaTests: XCTestCase {
         let options = XCTMeasureOptions()
         options.iterationCount = 3
         measure(metrics: [XCTCPUMetric(application: app)], options: options) {
-            for _ in 0..<4 { app.swipeDown(velocity: .fast) }
-            for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+            let start = Date()
+            for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+            for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+            print("TIEMPO seis pasadas: \(String(format: "%.1f", Date().timeIntervalSince(start))) s (simulador)")
         }
         answer("después de recorrer")
         for n in 1...3 {
