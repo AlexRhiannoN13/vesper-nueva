@@ -155,7 +155,8 @@ final class RecorridoTests: XCTestCase {
         app.terminate()
         app.launch()
         openChat()
-        XCTAssertTrue(text(containing: "foto hermosa de mi perro").waitForExistence(timeout: 20), "no quedó guardado lo último")
+        // Lo último de la charla es lo del otro modelo: es lo que se ve al volver. Lo de más arriba no está en pantalla hasta subir.
+        XCTAssertTrue(text(containing: "recibí tu pregunta").waitForExistence(timeout: 20), "no quedó guardado lo último")
         note("después de reabrir")
         say("Decime una última frase corta.", step: "primer mensaje al volver")
         XCUIDevice.shared.press(.home)
