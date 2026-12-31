@@ -104,7 +104,10 @@ extension AppModel {
                 var remembered = MemoryEngine.Recall.none
                 if let question = job.question, memory.enabled, let thread = archive.active {
                     let visible = Set(thread.messages.dropFirst(thread.summarizedCount).map(\.id))
-                    remembered = await recall.recall(question, visible: visible, allowChats: smart.recallChats, room: min(2400, info.contextSize / 2))
+                    let memories = recall, chats = smart.recallChats, room = min(2400, info.contextSize / 2)
+                    // Lo normal son décimas. Si iOS está bajando o cargando el idioma, se contesta sin recuerdos antes que hacer esperar.
+                    if let found = await Patience.wait(6, { await memories.recall(question, visible: visible, allowChats: chats, room: room) }) { remembered = found }
+                    else { diag.record(DiagEvent(kind: .reply, code: "recuerdos_tarde", model: entry.name)) }
                     if let note = remembered.note { notes.append(note) }
                     if !remembered.items.isEmpty { archive.update(job.replyID) { $0.recalled = remembered.items } }
                 }

@@ -164,7 +164,7 @@ enum MemoryRecall {
         chats.sort(by: order)
         // Lo que queda muy por debajo del mejor es ruido.
         if let top = cards.first?.score { cards.removeAll { $0.score < top * (measured ? 0.75 : 0.55) } }
-        if let top = chats.first?.score { chats.removeAll { $0.score < top * 0.75 } }
+        if let top = chats.first?.score { chats.removeAll { $0.score < top * 0.85 } }
         return Array(cards.prefix(maxCards)) + Array(chats.prefix(maxChats))
     }
 

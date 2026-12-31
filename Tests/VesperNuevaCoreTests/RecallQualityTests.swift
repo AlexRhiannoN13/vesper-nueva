@@ -39,7 +39,7 @@ final class RecallQualityTests: XCTestCase {
         XCTAssertLessThanOrEqual(Double(extra) / Double(others), 0.30)
     }
 
-    /// Lo mismo con charlas anteriores: 30 intercambios, una pregunta que vuelve sobre cada uno y 30 que no tienen nada que ver.
+    /// Lo mismo con charlas anteriores: 280 intercambios guardados, una pregunta que vuelve sobre 30 de ellos y 30 que no tienen nada que ver.
     func testOldChats() throws {
         struct Battery: Decodable {
             struct Ask: Decodable { var buscada: Int, texto: String, parecidos: [Int] }
@@ -58,7 +58,7 @@ final class RecallQualityTests: XCTestCase {
         }
         print("RESULTADO charlas: primera \(first) de 30, otras charlas arrastradas \(noise), de más \(extra) de 30")
         XCTAssertGreaterThanOrEqual(first, 28)
-        XCTAssertLessThanOrEqual(noise, 3)
+        XCTAssertLessThanOrEqual(noise, 9)
         XCTAssertLessThanOrEqual(extra, 3)
     }
 

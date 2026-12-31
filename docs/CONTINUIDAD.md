@@ -32,21 +32,21 @@ Todas en máquinas de GitHub y en CPU. Ninguna en un iPhone. La velocidad cambia
 | Memoria que reserva el motor para calcular | Qwen 3.5 y 3.8 9B Q4_K_M | 529 MB | 116 MB | `52872010071` |
 | Memoria que reserva el motor para calcular | Gemma 4 12B IQ3_XXS | 555 MB | 133 MB | `52872010071` |
 | Respuestas correctas del guion | Gemma 4 12B IQ3_XXS; Qwen 3.5 y 3.8 9B Q4_K_M | 12 de 12 | 12 de 12 | `52872010071` |
-| Pedidos bien entendidos (ruteo) | Gemma 4 12B; Qwen 3.5 y 3.8 9B | sin medir | 10, 10 y 9 de 10, sin propuestas falsas | `52872010071` |
-| Primer token, promedio de los turnos 2 a 12 | Gemma 4 12B / Qwen 3.5 9B / 3.8 9B | 9807 / 3665 / 1134 ms | 9643 / 3908 / 1221 ms | `52872010071` |
+| Pedidos bien entendidos (ruteo) | Gemma 4 12B; Qwen 3.5 y 3.8 9B | sin medir | 10, 10 y 9 de 10. En una de dos corridas el 3.8 ofreció un recordatorio de más | `52872010071` |
+| Primer token, promedio de los turnos 2 a 12 | Gemma 4 12B / Qwen 3.5 9B / 3.8 9B | 9807 / 1479 / 1178 ms | 9643 / 1436 / 1168 ms | 12B: `52872010071`; Qwen: `52880046361` |
 | Primera palabra al volver a una charla | Gemma 4 E2B Q4_K_M | 1159 ms | 303 ms | `lab:vuelta/e2b` |
 | Primera palabra al volver a una charla | Qwen 3.5 0.8B Q4_K_M | 969 ms | 104 ms | `lab:vuelta/qwen08` |
 | Recuerdos ajenos en 98 preguntas que no los piden | Granite 278M Q8_0 | 65 | 26 | `RecallQualityTests` |
 | Recuerdo buscado, en 122 preguntas | Granite 278M Q8_0 | 116 | 115 | `RecallQualityTests` |
 | Recuerdo buscado, en primer lugar | Granite 278M Q8_0 | 102 | 107 | `RecallQualityTests` |
-| Charla vieja buscada, en primer lugar, en 30 preguntas | Granite 278M Q8_0 | 30 | 29 | `testOldChats` |
-| Otras charlas arrastradas en esas 30 / en 30 ajenas | Granite 278M Q8_0 | 15 / 3 | 1 / 1 | `testOldChats` |
-| Lo mismo con 280 charlas guardadas: en primer lugar | Granite 278M Q8_0 | 26 de 30 | 29 de 30 | `lab:parecidos`, batería 10 |
-| Lo mismo con 280 charlas: arrastradas / preguntas ajenas con recuerdos | Granite 278M Q8_0 | 30 / 6 | 14 / 1 | `lab:parecidos`, batería 10 |
+| Charla vieja buscada, en primer lugar, en 30 preguntas | Granite 278M Q8_0 | 30 | 29 | `lab:parecidos`, batería 9 |
+| Otras charlas arrastradas en esas 30 / en 30 ajenas | Granite 278M Q8_0 | 15 / 3 | 1 / 1 | `lab:parecidos`, batería 9 |
+| Lo mismo con 280 charlas guardadas: en primer lugar | Granite 278M Q8_0 | 26 de 30 | 29 de 30 | `testOldChats` |
+| Lo mismo con 280 charlas: arrastradas / preguntas ajenas con recuerdos | Granite 278M Q8_0 | 30 / 6 | 7 / 1 | `testOldChats` |
 
 Dos cosas en contra, para no contarlas de menos:
 - **Las capas propias de Qwen ocupan:** entre 100 y 250 MB de pesos, según el archivo, más unos 80 MB de trabajo. Con ellas cargadas, el ahorro neto en un Qwen 9B queda en unos 80 a 230 MB; si descansan, vuelve a 413. En Linux la huella no sirve para comparar: la memoria reservada y no usada no cuenta, y la corrida nueva hace además el ruteo y el resumen. En el iPhone la GPU fija los bloques enteros, así que debería contar: **falta medirlo**.
-- **El primer token tarda un 7 % más** en CPU con las capas cargadas: también leen la pregunta.
+- **También leen la pregunta.** Al principio eso retrasaba un 7 % el primer token; ahora la leen después de mostrarlo y la diferencia desapareció (corrida `52880046361`).
 
 ### Capas de predicción de Qwen 9B
 | Modelo | Borradores | Acierto | Tokens por vuelta | tok/s en CPU (sin borrador) |
