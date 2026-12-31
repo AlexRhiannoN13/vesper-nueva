@@ -64,12 +64,17 @@ var escritos: [(fila: Int, tokens: [llama_token], prompt: Int, params: Generatio
 var notas: [String: String] = [:]
 var referencia: [String: String] = [:]
 
-func correr(_ modo: String, drafting: Bool, archivo: String?, fijo: Int?, temperatura: Double, tope: Int) async throws {
+/// Qué borrador usó la última carga: si el GGUF trae capas de predicción, se miden aparte.
+var usado = DraftKind.off
+
+func correr(_ modo: String, drafting: Bool, capas: Bool = false, archivo: String?, fijo: Int?, temperatura: Double, tope: Int) async throws {
     await motor.unload()
     var ajuste = EngineTuning()
     ajuste.drafting = drafting
     ajuste.drafter = archivo
+    ajuste.heads = capas
     let info = try await motor.load(path: modelo, name: nombre, contextSize: 4096, gpu: false, tuning: ajuste)
+    usado = info.draft
     notas["\(modo): borrador"] = info.draft.rawValue + (info.note.map { " · " + $0 } ?? "")
     if let fijo { var paso = DraftPace(); paso.fixed = fijo; await motor.resume(paso) }
     for (clave, texto) in pedidos {
@@ -107,8 +112,11 @@ if let acelerador {
     for n in [1, 2, 3, 5] { try await correr("acelerador fijo \(n)", drafting: true, archivo: acelerador, fijo: n, temperatura: 0, tope: tope) }
     try await correr("acelerador solo", drafting: true, archivo: acelerador, fijo: nil, temperatura: 0, tope: tope)
 }
+if acelerador == nil { try await correr("capas solo", drafting: true, capas: true, archivo: nil, fijo: nil, temperatura: 0, tope: tope) }
+let conCapas = usado == .builtin
+if conCapas { for n in [1, 2, 3] { try await correr("capas fijo \(n)", drafting: true, capas: true, archivo: nil, fijo: n, temperatura: 0, tope: tope) } }
 try await correr("sin", drafting: false, archivo: nil, fijo: nil, temperatura: 0.8, tope: tope)
-try await correr(acelerador == nil ? "eco" : "acelerador solo", drafting: true, archivo: acelerador, fijo: nil, temperatura: 0.8, tope: tope)
+try await correr(conCapas ? "capas solo" : acelerador == nil ? "eco" : "acelerador solo", drafting: true, capas: conCapas, archivo: acelerador, fijo: nil, temperatura: 0.8, tope: tope)
 
 await motor.unload()
 let auditor = Auditor()

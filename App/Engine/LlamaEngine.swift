@@ -74,6 +74,8 @@ struct EngineTuning: Equatable, Sendable {
     var drafting: Bool = true
     /// Archivo del acelerador de Gemma 4, si hay.
     var drafter: String? = nil
+    /// 0.12: usar las capas de predicción que trae el propio GGUF (Qwen 3.5 y 3.8 de 9B).
+    var heads: Bool = true
 }
 
 /// Lo que se ve mientras genera (todo contado por el motor).
@@ -181,6 +183,7 @@ actor LlamaEngine {
 
     // 0.12: borradores.
     private var drafter: Drafter?
+    private var heads: HeadDrafter?
     private var draftKind: DraftKind = .off
     private var pace = DraftPace()
     private var echo = EchoDraft()
@@ -200,6 +203,7 @@ actor LlamaEngine {
     func unload() {
         // El acelerador usa la memoria del modelo grande: se va primero.
         drafter = nil
+        heads = nil
         draftKind = .off
         pace = DraftPace()
         echo = EchoDraft()
@@ -234,6 +238,8 @@ actor LlamaEngine {
         #else
         modelParams.n_gpu_layers = gpu ? 999 : 0
         #endif
+        // Si el archivo no las trae, no cambia nada.
+        modelParams.load_mtp = tuning.drafting && tuning.heads
         guard let m = LlamaModel(path: path, parameters: modelParams) else {
             throw VesperError("carga_fallida", "No se pudo cargar el modelo. Puede faltar memoria o el archivo no es compatible con este motor.")
         }
@@ -327,6 +333,15 @@ actor LlamaEngine {
                         note = [note, ((error as? VesperError)?.message ?? "El acelerador no se pudo usar.") + " Se sigue sin él."].compactMap { $0 }.joined(separator: " ")
                     }
                 }
+                if draftKind == .echo, tuning.heads, llama_model_n_layer_nextn(m.modelPointer) == 1 {
+                    // Una capa más, con su propia memoria. Si no hay lugar de sobra, se sigue como siempre.
+                    let left = min(DeviceInfo.availableMemory(), physical * 8 / 10 - bytes - LoadPlan.kvBytes(shape, context: attempt.size, precision: attempt.precision, batch: batchSize) - LoadPlan.compute)
+                    if LoadPlan.acceleratorFits(bytes: bytes / Int64(max(1, shape.layers)), available: left),
+                       let made = try? HeadDrafter(model: m, target: created.contextPointer, gpu: useGPU, threads: params.n_threads, batchSize: min(batchSize, 128)) {
+                        heads = made
+                        draftKind = .builtin
+                    }
+                }
                 let info = LoadedModel(path: path, name: name, family: family, contextSize: real, requestedContext: contextSize,
                                        gpu: useGPU, requestedGPU: gpu, note: note, thinking: thinkingSupport, projector: sees ? projector : nil, vision: sees,
                                        qwen35: QwenThink.matches(name: m.metaValue(forKey: "general.name") ?? name, fileName: (path as NSString).lastPathComponent),
@@ -400,6 +415,7 @@ actor LlamaEngine {
         checkpoints = []
         settled = 0
         hidden = []
+        heads?.reset()
     }
 
     private func saveCheckpoint(_ context: LlamaContext) {
@@ -617,7 +633,7 @@ actor LlamaEngine {
         let began = clock()
         var guesses: [llama_token] = [], asked = 0
         if draftKind != .off {
-            let open = pace.begin(room: room, draftCosts: drafter != nil)
+            let open = pace.begin(room: room, draftCosts: drafter != nil || heads != nil)
             if open > 0 {
                 echo.track(processed)
                 let repeated = echo.propose(after: processed, last: last, limit: open)
@@ -632,13 +648,18 @@ actor LlamaEngine {
                         asked += 1
                         return pace.weigh(token: token, confidence: confidence)
                     }
+                } else if let heads {
+                    guesses = heads.propose(after: last, at: processed.count, limit: open) { token, confidence in
+                        asked += 1
+                        return pace.weigh(token: token, confidence: confidence)
+                    }
                 }
             }
         }
         let checking = clock()
         if cancel.isCancelled { throw VesperError("cancelado", "Detenido.") }
         let start = processed.count
-        try decode([last] + guesses, everyOutput: true, context: context, batch: batch)
+        try decode([last] + guesses, everyOutput: true, followed: false, context: context, batch: batch)
         var chosen: [llama_token] = []
         var hits = 0
         for index in 0...guesses.count {
@@ -648,6 +669,7 @@ actor LlamaEngine {
             hits += 1
         }
         remember(context, row: hits)
+        heads?.follow([last] + guesses.prefix(hits), from: start, target: context.contextPointer)
         if hits < guesses.count { try trim(to: start + 1 + hits, context: context, batch: batch, cancel: cancel) }
         writer.ready = chosen[...]
         writer.rounds += 1
@@ -1025,7 +1047,7 @@ actor LlamaEngine {
         }
     }
 
-    private func decode(_ tokens: some RandomAccessCollection<llama_token>, everyOutput: Bool = false, lastOutput: Bool = true, context: LlamaContext, batch: LlamaBatch) throws {
+    private func decode(_ tokens: some RandomAccessCollection<llama_token>, everyOutput: Bool = false, lastOutput: Bool = true, followed: Bool = true, context: LlamaContext, batch: LlamaBatch) throws {
         batch.reset()
         for (offset, token) in tokens.enumerated() {
             batch.addToken(token, at: Int32(processed.count + offset), logits: everyOutput || (lastOutput && offset == tokens.count - 1))
@@ -1039,6 +1061,7 @@ actor LlamaEngine {
             }
             throw VesperError("decodificacion_fallida", "El motor no pudo procesar el mensaje (posible falta de memoria).")
         }
+        if followed { heads?.follow(Array(tokens), from: processed.count, target: context.contextPointer) }
         processed.append(contentsOf: tokens)
     }
 }
