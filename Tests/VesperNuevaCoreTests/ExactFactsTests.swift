@@ -28,7 +28,7 @@ final class ArithmeticTests: XCTestCase {
     func testLeavesOrdinaryTalkAlone() {
         for text in ["hola", "tengo 3 hijos y 2 perros", "llamame al 11-5555-1234", "nos vemos a las 15:30", "el 14 de marzo", "resumime las páginas 3-5", "subió un 15%",
                      "vamos al restaurante 2 o 3 personas", "¿cuánto es mucho tiempo?", "¿cuántos años tiene Mora?", "2026-12-30", "dividido en 3 partes", "10/12", "¿cuánto queda para el 24/12?", "nos vemos el 3/4/2027", "son las 5 menos 10, ¿cuánto queda?", "sumame a la lista 2 leches y 3 panes",
-                     "el dólar subió 3% entre 2023 y 2024", "+54 11 5555-1234", "llamá al +54 9 11 5555-1234", "la versión 0.12.0 anda bien", "¿cuánto da 5 dividido 0?"] {
+                     "el dólar subió 3% entre 2023 y 2024", "+54 22 5555-1234", "llamá al +54 9 22 5555-1234", "la versión 0.12.0 anda bien", "¿cuánto da 5 dividido 0?"] {
             XCTAssertNil(Arithmetic.solve(text), text)
         }
     }
