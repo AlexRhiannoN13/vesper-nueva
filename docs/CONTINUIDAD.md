@@ -30,7 +30,7 @@ Para retomar el trabajo sin depender de la memoria de nadie. La versión anterio
 - `[grandes]`, `[motor]`: el guion de charla, 0.11.0 contra esta rama, cada una con su llama.cpp.
 - `[memoria]`, `[simulador]`, `[forma]`: como en la 0.11.0.
 - No hay Swift en la máquina de trabajo: todo se compila en GitHub.
-- GitHub cancela los trabajos de Mac que esperan mucho; se relanzan con otro commit.
+- Las Mac de GitHub con Apple Silicon (`macos-26`) pueden no aparecer: cancela a los 15 minutos. Por eso se usa `macos-26-intel`, con el mismo Xcode 26.6; el IPA es igual, para arm64.
 
 ## Próximos pasos, por valor
 1. Medir en el iPhone (`PRUEBAS_0.12.0.md`) y ajustar con esos números.
