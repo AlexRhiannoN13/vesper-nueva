@@ -62,6 +62,7 @@ En CPU no se gana: verificar dos tokens cuesta casi el doble que uno. En una GPU
 | Modelo y máquina | Sin acelerador | Lo que elige la app | Al resumir | Acierto con 1 |
 |---|---|---|---|---|
 | E2B Q4_K_M, EPYC 7763 | 14,71 tok/s | 14,77 | 14,49 → 16,63 | 55 % |
+| 12B IQ3_XXS, Xeon 6975P, política anterior | 1,81 tok/s | 1,78 | 1,83 → 1,77 | 74 % (con 3: 53 %, 2,32 tokens por vuelta) |
 | E4B QAT, EPYC 7763 | 8,52 tok/s | 7,86 | 8,73 → 8,64 | 57 % |
 | E4B QAT, Xeon 8573C, siempre 3 | 7,29 tok/s | 8,13 | 7,22 → 10,90 | 63 % |
 

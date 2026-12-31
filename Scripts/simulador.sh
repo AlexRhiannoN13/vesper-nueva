@@ -38,16 +38,16 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$o
 python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
 trap 'kill $servidor' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
-# Si se traba, esto dice dónde: qué hace cada hilo de la app a los 60, 150 y 300 segundos.
+# Si una respuesta tarda de más, esto dice en qué: qué hace la app al minuto, a los dos y a los cuatro.
 (
-  for _ in $(seq 600); do pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && break; sleep 2; done
-  for espera in 60 90 150; do sleep "$espera"; pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && { ps -o pid,%cpu,time,rss -p "$pid"; sample "$pid" 2 -mayDie; } >> "$work/hilos.txt" 2>&1; done
+  for _ in $(seq 900); do pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && break; sleep 2; done
+  for espera in 60 60 120; do sleep "$espera"; pid="$(pgrep -nx VesperNueva || true)"; [[ -n "$pid" ]] && sample "$pid" 1 -mayDie -file "$work/hilos-$SECONDS.txt" > /dev/null 2>&1; done
 ) & mirador=$!
 trap 'kill $servidor $mirador 2>/dev/null' EXIT
 code=0
 compilar test-without-building > "$work/test.log" 2>&1 || code=$?
 grep -E "PANTALLA|TIEMPO|PROPUESTA|error:|Test Case|crash" "$work/test.log" | grep -v '^objc' | awk '!seen[$0]++' | cut -c1-2000 | head -80
-if [[ $code != 0 ]]; then echo "== Qué hacía la app"; sysctl -n hw.ncpu machdep.cpu.brand_string; grep -vE "^ *$|\?\?\?.*load address" "$work/hilos.txt" | grep -vE "^Binary Images|^ +0x[0-9a-f]+ -" | cut -c1-170 | head -500; fi
+for f in "$work"/hilos-*.txt; do [[ -f "$f" ]] && { echo "== Qué hacía la app: $(basename "$f")"; grep -E "Thread_|VesperNueva|NaturalLanguage|llama|ggml|NLP|mach_msg|semaphore" "$f" | grep -vE "main  \(in|UIApplicationMain|^ *0x" | sed -E 's/ +\(in ([^)]*)\).*/ [\1]/' | cut -c1-150 | awk '!v[$0]++' | head -60; }; done
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
 echo "== Lo que quedó en la base"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"

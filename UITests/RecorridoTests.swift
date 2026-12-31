@@ -89,7 +89,9 @@ final class RecorridoTests: XCTestCase {
         say("¿qué recordatorios tengo?", wait: 40, step: "agenda")
         XCTAssertTrue(text(containing: "recordatorio pendiente").exists, "tenía que leer el recordatorio recién creado")
         say("¿de qué hablamos el 20 de noviembre?", step: "recuerdo por fecha")
-        XCTAssertGreaterThan(app.buttons.matching(identifier: "Ver los recuerdos que consulté").count, 1, "tenía que mirar las charlas de ese día")
+        // La lista solo tiene lo que se ve: alcanza con que esta respuesta diga que consultó varios.
+        let looked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Consulté ' AND label ENDSWITH 'recuerdos'"))
+        XCTAssertGreaterThan(looked.count, 0, "tenía que mirar las charlas de ese día")
         say("¿cuánto es 48392 por 7731?", step: "cuenta")
         // Otro modelo: muestra qué manda, espera el toque y trae la respuesta a la charla.
         let other = app.buttons.matching(identifier: "Preguntarle a otro modelo").allElementsBoundByIndex.last(where: \.isHittable)
