@@ -213,3 +213,19 @@ final class DrafterFileTests: XCTestCase {
         XCTAssertNotEqual(off.loadKey, s.loadKey, "Cambiarlo tiene que recargar el modelo")
     }
 }
+
+final class ModelCatalogTests: XCTestCase {
+    func testEveryItemIsPinnedAndHttps() throws {
+        XCTAssertEqual(Set(ModelCatalog.items.map(\.id)).count, ModelCatalog.items.count)
+        for item in ModelCatalog.items {
+            XCTAssertEqual(item.sha256.count, 64, item.name)
+            XCTAssertTrue(item.sha256.allSatisfy { $0.isHexDigit && !$0.isUppercase }, item.name)
+            let url = try XCTUnwrap(item.url)
+            XCTAssertEqual(url.scheme, "https")
+            XCTAssertEqual(url.host, "huggingface.co")
+            XCTAssertTrue(item.fileName.hasSuffix(".gguf"))
+            XCTAssertFalse(item.license.isEmpty)
+        }
+        XCTAssertNil(ModelCatalog.item("otro"))
+    }
+}

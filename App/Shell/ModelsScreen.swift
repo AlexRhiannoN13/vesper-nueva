@@ -29,6 +29,8 @@ struct ModelsScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            CatalogCard()
+
             if app.registry.entries.isEmpty {
                 VKCard(title: "Todavía no hay modelos", symbol: "tray", accent: VK.muted,
                        caption: "VESPER Nueva no trae ningún modelo adentro: sin un GGUF importado, el chat no puede responder.") { EmptyView() }
@@ -37,7 +39,7 @@ struct ModelsScreen: View {
             ForEach(app.registry.entries) { entry in modelCard(entry) }
 
             VKCard(title: "Memoria por significado", symbol: "books.vertical", accent: VK.accent(Feature.memory.accentHex),
-                   caption: app.embedder.map { "\($0.name) · \(ByteFormat.short($0.bytes))" } ?? "Usa las frases en español que trae iOS. Para que encuentre mejor, importá con el botón de arriba «granite-embedding-278m-multilingual» en GGUF (Q8_0, 303 MB): es el que mejor anduvo en las pruebas.") {
+                   caption: app.embedder.map { "\($0.name) · \(ByteFormat.short($0.bytes))" } ?? "Usa las frases en español que trae iOS. Para que encuentre mejor, bajá «Memoria por significado» de la lista de arriba (303 MB): es el que mejor anduvo en las pruebas.") {
                 if app.embedder != nil {
                     Button(role: .destructive) { app.removeEmbedder() } label: { Label("Volver al de iOS", systemImage: "arrow.uturn.backward") }
                         .buttonStyle(VKButtonStyle())
@@ -118,7 +120,7 @@ struct ModelsScreen: View {
                         .accessibilityLabel("Quitar el acelerador de \(entry.name)")
                 }
             } else if case .gemma4 = entry.family {
-                Text("Este modelo admite un acelerador: un archivo aparte de 60 a 250 MB («mtp-gemma-4…», en GGUF). Importalo con el botón de arriba y se asocia solo.")
+                Text("Este modelo admite un acelerador: un archivo aparte de 60 a 250 MB («mtp-gemma-4…», en GGUF). Bajalo de la lista de arriba, o importalo, y se asocia solo.")
                     .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -147,4 +149,87 @@ struct ModelsScreen: View {
         }
         return parts.joined(separator: " · ")
     }
+}
+
+/// Los archivos que se probaron con VESPER, para bajarlos sin salir de la app.
+struct CatalogCard: View {
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var downloader: ModelDownloader
+    @State private var open = false
+    @State private var asking: CatalogItem?
+
+    var body: some View {
+        VKCard(title: "Bajar uno probado", symbol: "arrow.down.circle", accent: VK.accent(Feature.models.accentHex),
+               caption: "De Hugging Face, por Wi-Fi. Podés cerrar la app mientras baja. Antes de usarlo se comprueba que sea el archivo exacto.") {
+            Button { withAnimation { open.toggle() } } label: { Label(open ? "Ocultar la lista" : "Ver la lista", systemImage: open ? "chevron.up" : "chevron.down") }
+                .buttonStyle(VKButtonStyle())
+            if open || downloader.state != .idle {
+                ForEach(shown) { item in row(item) }
+            }
+        }
+        .confirmationDialog(asking.map { "¿Bajar «\($0.name)»?" } ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
+            if let item = asking {
+                Button("Bajar \(ByteFormat.short(item.bytes))") { downloader.start(item); asking = nil }
+            }
+            Button("Cancelar", role: .cancel) { asking = nil }
+        } message: {
+            if let item = asking { Text("Licencia \(item.license). De \(item.repo).") }
+        }
+    }
+
+    /// Un acelerador solo aparece si está el modelo de su tamaño.
+    private var shown: [CatalogItem] {
+        ModelCatalog.items.filter { item in
+            if case .downloading(item.id, _) = downloader.state { return true }
+            guard item.role == .accelerator else { return true }
+            let size = ["E2B", "E4B", "12B"].first { item.file.contains($0) } ?? "?"
+            return app.registry.entries.contains { $0.fileName.localizedCaseInsensitiveContains(size) && $0.architecture == "gemma4" }
+        }
+    }
+
+    private func installed(_ item: CatalogItem) -> Bool {
+        let base = (item.fileName as NSString).deletingPathExtension
+        switch item.role {
+        case .chat: return app.registry.entries.contains { $0.fileName.contains(base) }
+        case .accelerator: return app.registry.entries.contains { $0.drafterFileName?.contains(base) == true }
+        case .memory: return app.embedder?.name == base
+        }
+    }
+
+    private func row(_ item: CatalogItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(item.name).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                Spacer()
+                Text(ByteFormat.short(item.bytes)).font(.caption.monospacedDigit()).foregroundStyle(VK.muted)
+            }
+            Text(item.note).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            status(item)
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func status(_ item: CatalogItem) -> some View {
+        switch downloader.state {
+        case .downloading(item.id, let share):
+            HStack {
+                ProgressView(value: share).tint(VK.venus)
+                Text("\(Int(share * 100)) %").font(.caption.monospacedDigit()).foregroundStyle(VK.muted)
+                Button("Cancelar") { downloader.cancel() }.buttonStyle(VKButtonStyle())
+            }
+        case .checking(item.id):
+            HStack { ProgressView(); Text("Comprobando el archivo…").font(.caption).foregroundStyle(VK.muted) }
+        case .failed(item.id, let why):
+            Text(why).font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
+            Button("Probar de nuevo") { asking = item }.buttonStyle(VKButtonStyle())
+        default:
+            if installed(item) {
+                Label("Ya está", systemImage: "checkmark").font(.caption).foregroundStyle(VK.ok)
+            } else {
+                Button("Bajar") { asking = item }.buttonStyle(VKButtonStyle()).disabled(busy || app.importing != nil)
+            }
+        }
+    }
+
+    private var busy: Bool { switch downloader.state { case .downloading, .checking: return true; default: return false } }
 }

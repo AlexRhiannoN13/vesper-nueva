@@ -114,8 +114,12 @@ extension AppModel {
         }
     }
 
+    /// Lo bajado ya se copió a su lugar: el original no hace falta.
+    private func sweepDownloads() { if downloader.state == .idle { ModelDownloader.sweep(modelsDir) } }
+
     private func finishImport(_ entry: ModelEntry?, error: Error?) {
         importing = nil
+        sweepDownloads()
         if let entry {
             do {
                 try registry.add(entry)
@@ -187,6 +191,7 @@ extension AppModel {
 
     func finishDrafter(_ fileName: String, for ids: Set<String>) {
         importing = nil
+        sweepDownloads()
         var old: Set<String> = []
         var names: [String] = []
         for index in registry.entries.indices where ids.contains(registry.entries[index].id) {
@@ -248,6 +253,7 @@ extension AppModel {
 
     func finishEmbedder(_ entry: EmbedderEntry) {
         importing = nil
+        sweepDownloads()
         if let old = embedder, old.fileName != entry.fileName { try? FileManager.default.removeItem(at: modelsDir.appendingPathComponent(old.fileName)) }
         embedder = entry
         notice = "Listo: «\(entry.name)» quedó para la memoria. El índice se vuelve a calcular de a poco, con la app quieta."

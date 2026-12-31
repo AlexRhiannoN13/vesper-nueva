@@ -102,6 +102,7 @@ final class AppModel: ObservableObject {
     let speech = SpeechReader()
     let dictation = Dictation()
     let images: ImageStudioStore
+    let downloader: ModelDownloader
     /// El chat está en pantalla: solo entonces se lee sola una respuesta.
     var chatVisible = false
     /// La pantalla de conversación está abierta: ella lee ahí, no se duplica la lectura sola.
@@ -166,11 +167,14 @@ final class AppModel: ObservableObject {
         remote = RemoteSettings.load(.standard)
         embedder = EmbedderEntry.load(.standard)
         images = ImageStudioStore(base: base)
+        ModelDownloader.sweep(models)
+        downloader = ModelDownloader(folder: models)
         // Diagnóstico de voz: solo el hecho y un código; nunca el texto leído ni lo dictado.
         dictation.onEvent = { [weak self] kind, code, ms in
             Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
         }
         notice = opening.notice
+        downloader.onReady = { [weak self] _, file in self?.importModel(from: file) }
         store.onProblem = { [weak self] text in Task { @MainActor in self?.notice = text } }
         recall.modelPath = { [weak self] in
             guard let self, let entry = self.embedder else { return nil }
