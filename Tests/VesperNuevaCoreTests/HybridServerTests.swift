@@ -191,7 +191,7 @@ final class HybridServerTests: XCTestCase {
     func testNoKeyNoBalanceNoCall() async throws {
         let box = Box()
         guard case .nobody(let why, _) = await run([attempt(provider(.openai, funded: false), "bien")], box: box) else { return XCTFail("") }
-        XCTAssertTrue(why.contains("No hay saldo"), why)
+        XCTAssertTrue(why.contains("Falta anotar el saldo"), why)
         let p = provider(.anthropic)
         guard case .nobody(let missing, _) = await HybridRunner(ledger: book).run([attempt(p, "bien")], settings: settings, thread: nil, message: nil, key: { _ in nil }, cancelled: { false }, onStart: { box.started.append($0.provider.id) }, onText: { _ in }) else { return XCTFail("") }
         XCTAssertTrue(missing.contains("Falta la clave"), missing)
