@@ -13,6 +13,7 @@ final class OpusTests: CharlaReal {
     }
     private func flip(_ element: XCUIElement, _ what: String) {
         reach(element, what, tap: false)
+        clear(element)
         guard element.exists else { return }
         // Un toque mientras la lista todavía se desliza solo la frena.
         for _ in 0..<4 where element.value as? String == "0" {
