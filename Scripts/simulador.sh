@@ -40,12 +40,13 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.engine.v1 -data "$a
 otro="$(printf '{"enabled":true,"address":"http://127.0.0.1:8099","model":"prueba","history":0}' | xxd -p | tr -d '\n')"
 xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$otro"
 python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
-# Proveedores: uno de mentira, con precio, que cobra de un saldo. Apagado, como viene.
+# Proveedores de mentira: uno con precio, que cobra de un saldo, y uno sin costo que VESPER puede elegir sola. Apagado, como viene.
 hibrido="$(python3 -c '
 import json
 precio = {"input": {"nano": 2_000_000_000}, "output": {"nano": 8_000_000_000}, "source": "person"}
 print(json.dumps({"online": False, "mode": "local", "providers": [{"id": "propio-prueba", "kind": "custom", "name": "Servidor de prueba", "address": "http://127.0.0.1:8098/propio",
-                  "enabled": True, "billing": "prepaid", "prices": {"bien": precio, "caido": precio}}]}))' | xxd -p | tr -d '\n')"
+                  "enabled": True, "billing": "prepaid", "prices": {"bien": precio, "caido": precio}},
+                 {"id": "propio-libre", "kind": "custom", "name": "Servidor propio", "address": "http://127.0.0.1:8098/propio", "enabled": True, "automatic": True, "billing": "own", "favorites": ["bien"]}]}))' | xxd -p | tr -d '\n')"
 xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.hybrid.v1 -data "$hibrido"
 python3 Scripts/apis-simuladas.py 8098 "$work/apis.txt" & apis=$!
 trap 'kill $servidor $apis 2>/dev/null || true' EXIT

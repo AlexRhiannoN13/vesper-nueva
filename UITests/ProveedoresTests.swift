@@ -47,7 +47,6 @@ final class ProveedoresTests: CharlaReal {
         master.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         sleep(1)
         XCTAssertEqual(master.value as? String, "1")
-        XCTAssertFalse(button("Modo Híbrido").exists, "esta versión todavía no lo ofrece")
         reach(button("Modo Manual"), "modo Manual")
         reach(button("Servidor de prueba, "), "la ficha")
         let secret = app.secureTextFields["Clave"]
