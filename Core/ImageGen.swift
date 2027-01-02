@@ -86,6 +86,13 @@ struct GalleryItem: Codable, Equatable, Identifiable {
     var height: Int
     var at: Date
     var style: String?
+    /// Quién la hizo, si fue un proveedor. Aparte de `generator`: así una versión anterior sigue leyendo la galería.
+    var by: String? = nil
+    var video: Bool? = nil
+    /// Lo que costó.
+    var cost: Money? = nil
+    var maker: String { by ?? generator.label }
+    var isVideo: Bool { video == true }
 }
 
 struct ImageGallery: Codable, Equatable {
@@ -127,6 +134,9 @@ struct ImageGenSettings: Codable, Equatable {
     var aspect: AspectRatio
     var resolution: ImageResolution
     var style: String
+    /// Creando con un proveedor. `nil`: con `generator`.
+    var outside: MediaOrder? = nil
+    var clip: MediaOrder? = nil
 
     static func factory(fluxKey: Bool, apple: Bool) -> ImageGenSettings {
         ImageGenSettings(generator: fluxKey || !apple ? .flux : .apple, aspect: .square, resolution: .standard, style: "Ilustración")

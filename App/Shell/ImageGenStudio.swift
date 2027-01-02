@@ -1,3 +1,4 @@
+import AVKit
 import Photos
 import Security
 import SwiftUI
@@ -88,7 +89,10 @@ final class ImageStudioStore: ObservableObject {
     }
 
     func cancel() {
-        task?.cancel(); task = nil
+        task?.cancel()
+        // Con un proveedor puede haberse cobrado igual: lo dice `failed` cuando el pedido termina de cerrarse.
+        if settings.outside != nil || settings.clip != nil, status.hasPrefix("Pidiéndosela") || status.hasPrefix("Buscando") { status = "Cancelando…"; return }
+        task = nil
         working = false
         status = "Cancelado. No se guardó nada."
     }
@@ -115,6 +119,54 @@ final class ImageStudioStore: ObservableObject {
             self.finish(outcome, prompt: clean, generator: settings.generator, style: settings.generator == .apple ? settings.style : nil)
         }
     }
+
+    /// Crea una imagen con un proveedor. El costo ya se mostró en el botón.
+    func createOutside(_ prompt: String, _ order: MediaOrder, runner: CloudMediaRunner, settings hybrid: HybridSettings) {
+        let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines), order = order.clean
+        guard !clean.isEmpty, !working else { return }
+        if SecretGuard.isSecret(clean) { status = "Eso parece una clave o un dato privado: no lo mando a ningún generador."; return }
+        keep()
+        working = true
+        status = "Pidiéndosela a \(order.model.title)…"
+        gallery.remember(clean); gallery.save(index)
+        task = Task { [weak self] in
+            do {
+                let data = order.model.isVideo ? try await runner.video(clean, order, settings: hybrid) : try await runner.image(clean, order, settings: hybrid)
+                self?.keepMade(data, prompt: clean, order: order)
+            } catch { self?.failed(error, runner) }
+        }
+    }
+    /// Retira un video que quedó en camino. No cuesta nada.
+    func fetchVideo(runner: CloudMediaRunner, settings hybrid: HybridSettings) {
+        guard !working else { return }
+        working = true
+        status = "Buscando el video que quedó en camino…"
+        task = Task { [weak self] in
+            do {
+                let found = try await runner.fetch(settings: hybrid)
+                self?.keepMade(found.data, prompt: found.video.prompt, order: found.video.order)
+            } catch { self?.failed(error, runner) }
+        }
+    }
+    private func failed(_ error: Error, _ runner: CloudMediaRunner) {
+        working = false; task = nil
+        pending = runner.waiting
+        if error is CancellationError { status = pending == nil ? "Cancelado." : "Dejé de esperar. El video sigue en camino y ya está pago: podés ir a buscarlo."; return }
+        status = (error as? VesperError)?.message ?? "No se pudo crear."
+    }
+    private func keepMade(_ data: Data, prompt: String, order: MediaOrder) {
+        working = false; task = nil; pending = nil
+        let video = order.model.isVideo, made = video ? nil : UIImage(data: data)?.cgImage
+        guard video || made != nil else { status = "Llegó algo que no es una imagen. Quedó contada como cobrada."; return }
+        let item = GalleryItem(file: UUID().uuidString + (video ? ".mp4" : data.starts(with: [0x89, 0x50]) ? ".png" : ".jpg"), prompt: prompt, generator: .flux, width: made?.width ?? 0, height: made?.height ?? 0,
+                               at: Date(), style: nil, by: order.model.title, video: video ? true : nil, cost: order.price)
+        do {
+            try data.write(to: url(item), options: [.atomic, .completeFileProtection])
+            gallery.add(item); gallery.save(index); last = item
+            status = "\(video ? "Listo" : "Lista") · \(item.maker) · \(order.price.text)"
+        } catch { status = "Se hizo pero no se pudo guardar en el iPhone: \(error.localizedDescription)" }
+    }
+    @Published var pending: PendingVideo?
 
     /// La misma generación que el botón Crear, para el chat. Usa el motor y los ajustes ya guardados.
     func make(prompt: String) async -> Result<GalleryItem, ImageFailure> {
@@ -225,7 +277,7 @@ final class ImageStudioStore: ObservableObject {
         savingPhotoID = item.id
         savedPhotoID = nil
         status = "Guardando en Fotos…"
-        Self.writeToPhotos(data) { message in
+        Self.writeToPhotos(data, video: item.isVideo ? url(item) : nil) { message in
             self.savingPhotoID = nil
             if let message {
                 self.status = message
@@ -237,14 +289,15 @@ final class ImageStudioStore: ObservableObject {
     }
 
     /// `nil` si quedó en Fotos. Si no, el aviso.
-    static func writeToPhotos(_ data: Data, done: @escaping @MainActor (String?) -> Void) {
+    static func writeToPhotos(_ data: Data, video: URL? = nil, done: @escaping @MainActor (String?) -> Void) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { auth in
             guard auth == .authorized || auth == .limited else {
                 Task { @MainActor in done("Sin permiso para Fotos: activalo en Ajustes › VESPER › Fotos.") }
                 return
             }
             PHPhotoLibrary.shared().performChanges({
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+                if let video { PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: video, options: nil) }
+                else { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
             }) { ok, error in
                 Task { @MainActor in
                     if ok { done(nil) }
@@ -257,29 +310,36 @@ final class ImageStudioStore: ObservableObject {
 
 struct ImageGenStudio: View {
     @EnvironmentObject private var store: ImageStudioStore
+    @EnvironmentObject private var app: AppModel
     @State private var prompt = ""
+    @State private var making = Making.image
+    @State private var player: AVPlayer?
     @State private var keySet = CloudflareKey.isSet
     @State private var viewing: GalleryItem?
 
     var body: some View {
         VKScreen(title: "Imágenes", purpose: Feature.images.subtitle, symbol: Feature.images.symbol, accent: VK.accent(Feature.images.accentHex)) {
             VKCard(title: "Crear imagen", symbol: "wand.and.stars", accent: VK.accent(Feature.images.accentHex),
-                   caption: "Nada se manda sin que toques Crear. Generador, formato, tamaño y estilo quedan guardados.") {
+                   caption: "Nada se manda sin que toques Crear. Lo que elijas queda guardado.") {
+                Picker("Qué crear", selection: $making) { ForEach(Making.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                 TextField("Ej.: un faro al atardecer, estilo acuarela", text: $prompt, axis: .vertical)
                     .lineLimit(2...6).padding(12)
                     .background(RoundedRectangle(cornerRadius: VK.Radius.small, style: .continuous).fill(Color.black.opacity(0.35)))
                     .foregroundStyle(VK.text)
-                Picker("Generador", selection: $store.settings.generator) {
-                    ForEach(ImageGenerator.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: store.settings.generator) { _, _ in store.keep() }
-                if store.settings.generator == .flux && !keySet { CloudflareKeyCard { keySet = CloudflareKey.isSet } }
-                options
+                maker
+                if order == nil {
+                    if store.settings.generator == .flux && !keySet { CloudflareKeyCard { keySet = CloudflareKey.isSet } }
+                    options
+                } else { outsideOptions }
                 HStack {
                     if store.working {
                         ProgressView().tint(VK.venus)
-                        Button("Cancelar", role: .cancel) { store.cancel() }.buttonStyle(VKButtonStyle())
+                        Button(making == .video ? "Dejar de esperar" : "Cancelar", role: .cancel) { store.cancel() }.buttonStyle(VKButtonStyle())
+                    } else if let order {
+                        Button { if let runner { player?.pause(); store.createOutside(prompt, order, runner: runner, settings: app.hybrid) } } label: { Label("Crear por \(order.price.text)", systemImage: "sparkles") }
+                            .buttonStyle(VKButtonStyle(primary: true))
+                            .disabled(prompt.trimmingCharacters(in: .whitespaces).isEmpty || trouble != nil || store.pending != nil)
+                            .accessibilityIdentifier("crear-afuera")
                     } else {
                         Button { store.generate(prompt: prompt) } label: { Label("Crear", systemImage: "sparkles") }
                             .buttonStyle(VKButtonStyle(primary: true))
@@ -288,12 +348,83 @@ struct ImageGenStudio: View {
                 }
                 if !store.status.isEmpty { Text(store.status).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true) }
             }
+            if let video = store.pending, !store.working { pendingCard(video) }
             if let item = store.last { resultCard(item) }
             if !store.gallery.prompts.isEmpty { historyCard }
             if !store.gallery.items.isEmpty { galleryCard }
             if !(store.settings.generator == .flux && !keySet) { CloudflareKeyCard { keySet = CloudflareKey.isSet } }
         }
         .sheet(item: $viewing) { item in NavigationStack { detail(item) } }
+        .onAppear {
+            store.pending = runner?.waiting
+            if store.settings.clip == nil { store.settings.clip = MediaOrder(.grokVideoLite) }
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    enum Making: String, CaseIterable { case image = "Imagen", video = "Video" }
+
+    private var runner: CloudMediaRunner? { app.ledger.map { CloudMediaRunner(ledger: $0, key: { ProviderKeys.value(for: $0) }) } }
+    /// Lo elegido, si se crea con un proveedor. `nil`: con Cloudflare o con Apple, como siempre.
+    private var order: MediaOrder? { making == .video ? store.settings.clip?.clean : store.settings.outside?.clean }
+    private var trouble: String? { order.flatMap { runner?.trouble($0, settings: app.hybrid) } }
+    private func set(_ change: (inout MediaOrder) -> Void) {
+        guard var fresh = order else { return }
+        change(&fresh)
+        if making == .video { store.settings.clip = fresh.clean } else { store.settings.outside = fresh.clean }
+        store.keep()
+    }
+
+    private var maker: some View {
+        Picker("Con qué", selection: Binding<String>(
+            get: { order?.model.rawValue ?? store.settings.generator.rawValue },
+            set: { id in
+                if let model = MediaModel(rawValue: id) {
+                    if order == nil { store.settings.outside = MediaOrder(model); store.keep() } else { set { $0.model = model } }
+                } else if let plain = ImageGenerator(rawValue: id) { store.settings.outside = nil; store.settings.generator = plain; store.keep() }
+            })) {
+            if making == .image { ForEach(ImageGenerator.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) } }
+            ForEach(making == .video ? MediaModel.videos : MediaModel.images) { Text("\($0.title) (\($0.provider.title))").tag($0.rawValue) }
+        }
+        .pickerStyle(.menu).tint(VK.venusText)
+        .accessibilityIdentifier("con-que-crear")
+    }
+
+    @ViewBuilder private var outsideOptions: some View {
+        if let order {
+            Picker("Formato", selection: Binding(get: { order.aspect }, set: { now in set { $0.aspect = now } })) { ForEach(AspectRatio.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+            Picker("Tamaño", selection: Binding(get: { order.size }, set: { now in set { $0.size = now } })) { ForEach(order.model.sizes, id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
+            if order.model.hasQuality { Toggle("Con más detalle", isOn: Binding(get: { order.fine }, set: { now in set { $0.fine = now } })).tint(VK.venus).foregroundStyle(VK.text) }
+            if order.model.isVideo {
+                Stepper("Dura \(order.seconds) segundos", value: Binding(get: { order.seconds }, set: { now in set { $0.seconds = now } }), in: MediaOrder.durations).foregroundStyle(VK.text)
+            }
+            Text("Sale \(order.price.text) según el precio publicado, y se descuenta de tus topes. Tu pedido viaja a \(order.model.provider.title)." + (order.model.isVideo ? " Trae sonido y puede tardar varios minutos: si cerrás la app, después lo vas a buscar sin pagar de nuevo." : ""))
+                .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            if let trouble { Text(trouble).font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private func pendingCard(_ video: PendingVideo) -> some View {
+        VKCard(title: "Un video en camino", symbol: "film", caption: "Ya está pago. Buscarlo no cuesta.") {
+            Text(video.prompt).font(.footnote).foregroundStyle(VK.text).lineLimit(3)
+            HStack {
+                Button { if let runner { store.fetchVideo(runner: runner, settings: app.hybrid) } } label: { Label("Ir a buscarlo", systemImage: "arrow.down.circle") }.buttonStyle(VKButtonStyle(primary: true))
+                Button("Olvidarlo", role: .destructive) { runner?.forget(); store.pending = nil }.buttonStyle(VKButtonStyle())
+            }
+        }
+    }
+
+    /// Una imagen, o el video con sus controles.
+    @ViewBuilder private func show(_ item: GalleryItem) -> some View {
+        if item.isVideo {
+            VideoPlayer(player: player)
+                .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: VK.Radius.small, style: .continuous))
+                .onAppear { player = AVPlayer(url: store.url(item)) }
+                .id(item.id)
+        } else if let img = picture(item) { img.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: VK.Radius.small, style: .continuous)) }
+    }
+    private func facts(_ item: GalleryItem) -> String {
+        item.maker + (item.style.map { " · \($0)" } ?? "") + (item.width > 0 ? " · \(item.width)×\(item.height)" : "") + (item.cost.map { " · \($0.text)" } ?? "")
     }
 
     private var ready: Bool { store.settings.generator == .flux ? keySet : ImageStudioStore.appleDirectAvailable }
@@ -331,8 +462,8 @@ struct ImageGenStudio: View {
     }
 
     private func resultCard(_ item: GalleryItem) -> some View {
-        VKCard(title: "Resultado", symbol: "photo", caption: "Hecha con \(item.generator.label)\(item.style.map { " · \($0)" } ?? "") · \(item.width)×\(item.height)") {
-            if let img = picture(item) { img.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: VK.Radius.small, style: .continuous)) }
+        VKCard(title: "Resultado", symbol: "photo", caption: facts(item)) {
+            show(item)
             actions(item)
         }
     }
@@ -345,7 +476,9 @@ struct ImageGenStudio: View {
     @ViewBuilder private func actions(_ item: GalleryItem) -> some View {
         HStack(spacing: VK.Space.s) {
             saveButton(item)
-            if let small = picture(item) {
+            if item.isVideo {
+                ShareLink(item: store.url(item)) { Image(systemName: "square.and.arrow.up") }.buttonStyle(VKButtonStyle())
+            } else if let small = picture(item) {
                 ShareLink(item: store.url(item), preview: SharePreview("Imagen de VESPER", image: small)) { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(VKButtonStyle())
             }
@@ -376,12 +509,13 @@ struct ImageGenStudio: View {
     }
 
     private var galleryCard: some View {
-        VKCard(title: "Galería", symbol: "square.grid.2x2", caption: "\(store.gallery.items.count) imagen(es) en este iPhone.") {
+        VKCard(title: "Galería", symbol: "square.grid.2x2", caption: "\(store.gallery.items.count) en este iPhone.") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                 ForEach(store.gallery.items) { item in
                     Button { viewing = item } label: {
                         ZStack(alignment: .bottomTrailing) {
-                            if let img = picture(item, side: 560) { img.resizable().scaledToFill().frame(width: 92, height: 92).clipped() }
+                            if item.isVideo { Color.black.frame(width: 92, height: 92).overlay(Image(systemName: "play.fill").foregroundStyle(.white)) }
+                            else if let img = picture(item, side: 560) { img.resizable().scaledToFill().frame(width: 92, height: 92).clipped() }
                             else { Color.black.frame(width: 92, height: 92) }
                             Image(systemName: item.generator == .flux ? "cloud.fill" : "apple.logo")
                                 .font(.caption2).padding(4).background(Circle().fill(.black.opacity(0.6))).foregroundStyle(.white).padding(4)
@@ -396,9 +530,9 @@ struct ImageGenStudio: View {
     private func detail(_ item: GalleryItem) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VK.Space.m) {
-                if let img = picture(item) { img.resizable().scaledToFit() }
+                show(item)
                 Text(item.prompt).font(.footnote).foregroundStyle(VK.text)
-                Text("\(item.generator.label)\(item.style.map { " · \($0)" } ?? "") · \(item.width)×\(item.height)")
+                Text(facts(item))
                     .font(.caption).foregroundStyle(VK.muted)
                 actions(item)
                 HStack {

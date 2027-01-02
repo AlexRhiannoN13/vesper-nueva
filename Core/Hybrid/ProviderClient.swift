@@ -56,10 +56,10 @@ final class ProviderClient: NSObject, @unchecked Sendable {
     }
 
     /// Un archivo entero, sin tocarle un byte: para el sonido.
-    func download(_ call: HTTPCall, auth: [String: String], failed: (Int, Data) -> ProviderFailure, name: String) async throws -> Data {
+    func download(_ call: HTTPCall, auth: [String: String], failed: (Int, Data) -> ProviderFailure, name: String, patience: TimeInterval = 40) async throws -> Data {
         var status = 0, body = Data()
         do {
-            for try await part in stream(call, auth: auth, patience: 40, whole: true) {
+            for try await part in stream(call, auth: auth, patience: patience, whole: true) {
                 switch part {
                 case .head(let code, _): status = code
                 case .body(let data): body = data
@@ -76,7 +76,7 @@ final class ProviderClient: NSObject, @unchecked Sendable {
         private let out: AsyncThrowingStream<Part, Error>.Continuation
         private var status = 0
         private var buffer = Data()
-        private static let most = 32_000_000
+        private static let most = 64_000_000
         private let whole: Bool
 
         init(_ out: AsyncThrowingStream<Part, Error>.Continuation, whole: Bool) {

@@ -184,6 +184,10 @@ PUBLIC = {"data": [{"id": "gpt-oss-120b", "pricing": {"prompt": "0.00000035", "c
                    {"id": "modelo-nuevo", "pricing": {"prompt": "0.000001", "completion": "0.000002"}, "limits": {"max_context_length": 65536, "max_completion_tokens": 8000}}]}
 
 
+VIDEOS = {}
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
 class API(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -220,6 +224,22 @@ class API(http.server.BaseHTTPRequestHandler):
                                         else [{"voice_id": "voz-uno", "name": "Sofía", "category": "cloned", "labels": {"language": "es", "accent": "argentino"}},
                                               {"voice_id": "voz-paga", "name": "De la biblioteca", "category": "professional"}], "has_more": not second, "next_page_token": None if second else "dos"})
             return self.reply(200, {"tier": "free", "character_count": 1200, "character_limit": 10000, "next_character_count_reset_unix": 1801000000})
+        if who == "xai" and "/videos/" in rest:
+            if self.key(who) != KEY:
+                return self.reply(401, {})
+            name = rest.rsplit("/", 1)[-1]
+            VIDEOS[name] = VIDEOS.get(name, 0) + 1
+            if VIDEOS[name] < 3:
+                return self.reply(202, {"status": "pending"})
+            if "filtrado" in name:
+                return self.reply(200, {"status": "done", "video": {"url": "", "respect_moderation": False}})
+            if "ajeno" in name:
+                return self.reply(200, {"status": "done", "video": {"url": "https://otro-lugar.com/a.mp4", "respect_moderation": True}})
+            return self.reply(200, {"status": "done", "video": {"url": f"http://127.0.0.1:{sys.argv[1]}/archivo/video.mp4", "duration": 5, "respect_moderation": True}})
+        if who == "archivo":
+            # Si llega una clave acá, está mal: el archivo se baja sin ella.
+            data = b"" if self.headers.get("Authorization") else b"\0\0\0\x18ftypmp42" + bytes(4000)
+            self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         if who == "xai" and rest.endswith("/tts/voices"):
             return self.reply(200, {"voices": [{"voice_id": "eve", "name": "Eve", "language": "multilingual"}]}) if self.key(who) == KEY else self.reply(401, {})
         if rest.startswith("public/"):
@@ -240,6 +260,13 @@ class API(http.server.BaseHTTPRequestHandler):
                 f.write(json.dumps({"who": who, "path": rest, "model": model, "key": self.key(who) == KEY, "body": body}, ensure_ascii=False) + "\n")
         if who != "propio" and self.key(who) != KEY or model == "clave-mala":
             return self.reply(401, {"error": {"message": "Incorrect API key provided: sk-abcd********wxyz", "type": "authentication_error"}})
+        if rest.endswith("/images/generations") or body.get("response_format", {}) != {} and isinstance(body.get("response_format"), dict) and body["response_format"].get("type") == "image":
+            ask = body.get("prompt") or body["input"][0]["text"]
+            if "prohibido" in ask:
+                return self.reply(200, {"data": []} if who == "xai" else {"steps": []})
+            return self.reply(200, {"data": [{"b64_json": PIXEL}]} if who == "xai" else {"steps": [{"type": "thought", "content": [{"type": "image", "data": "AAAA"}]}, {"type": "model_output", "content": [{"type": "text", "text": "Va"}, {"type": "image", "data": PIXEL}]}]})
+        if rest.endswith("/videos/generations"):
+            return self.reply(200, {"request_id": ("filtrado" if "prohibido" in body["prompt"] else "ajeno" if "ajeno" in body["prompt"] else "video") + f"-{time.time_ns()}"})
         if "text-to-speech/" in rest or rest.endswith("/tts") or rest.endswith("/interactions"):
             return self.speak(who, rest, body)
         if model == "limite":
