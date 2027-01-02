@@ -1,4 +1,13 @@
-# Continuidad de VESPER Nueva 0.20.0
+# Continuidad de VESPER Nueva 0.22.0
+
+Rama `vesper-0.22.0`, salida de `vesper-0.20.0`. En una tarea, Claude le pasa lo sencillo a un modelo de otro proveedor.
+
+- `Core/Claude/TaskPeer.swift`: a quién, con qué permisos (`TaskPeer.blocked`) y la consulta (`TaskPeerCall`). Usa el `HybridRunner` de la charla, así que valen los mismos topes y el mismo libro, anotado con la tarea y el agente «consulta».
+- Lo elige la persona (`TaskPermits.peer`). Los permisos se miran otra vez cada vez que arranca la tarea.
+- El costo sale del libro por el identificador del pedido (`SpendLedger.spent`), así una repetición después de una pausa también cuenta.
+- La app se prueba con `[solo simulador/reparto]`.
+
+# 0.20.0
 
 Rama `vesper-0.20.0`, salida de `vesper-0.19.0`. Las tareas miran fotos y crean imágenes.
 
