@@ -26,7 +26,7 @@ final class ProveedoresTests: CharlaReal {
         search.tap()
         search.typeText(model)
         sleep(2)
-        let exact = button("Usar «\(model)» tal cual"), known = app.buttons["Usar \(model)"]
+        let exact = button("Usar «\(model)» tal cual"), known = app.buttons["Usar \(model)"].firstMatch
         if known.exists { known.tap() } else { XCTAssertTrue(exact.exists, "no aparece \(model)"); if exact.exists { exact.tap() } }
         sleep(2)
         back()
