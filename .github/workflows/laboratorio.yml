@@ -3,7 +3,7 @@ name: VESPER Nueva - laboratorio
 # Uso, en el mensaje del commit: [solo lab:escritura/e2b,sonda] o [solo lab-mac:<guion>]. Cada uno corre en su propia máquina.
 on:
   push:
-    branches: [vesper-0.12.0, vesper-0.13.0, vesper-0.14.0, vesper-0.15.0]
+    branches: [vesper-0.12.0, vesper-0.13.0, vesper-0.14.0, vesper-0.15.0, "vesper-0.1[6-9].0"]
 permissions:
   contents: read
 jobs:

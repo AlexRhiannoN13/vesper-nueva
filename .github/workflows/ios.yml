@@ -2,12 +2,12 @@ name: VESPER Nueva - IPA sin firmar
 # Corre con push a main, a las ramas de versión o a mano. Nunca con pull requests de terceros.
 on:
   push:
-    branches: [main, vesper-0.11.0, vesper-0.12.0, vesper-0.13.0, vesper-0.14.0, vesper-0.15.0]
+    branches: [main, vesper-0.11.0, vesper-0.12.0, vesper-0.13.0, vesper-0.14.0, vesper-0.15.0, "vesper-0.1[6-9].0"]
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  APP_VERSION: "0.15.0"
+  APP_VERSION: "0.16.0"
   APP_BUILD: "42"
 jobs:
   core:
