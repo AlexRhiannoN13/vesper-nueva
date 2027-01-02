@@ -203,7 +203,7 @@ struct FundSheet: View {
                 Section {
                     Picker("Tipo", selection: $fund.kind) { ForEach(Fund.Kind.allCases, id: \.self) { Text($0.title).tag($0) } }
                     TextField("Nombre, si querés", text: $fund.label)
-                    MoneyField(title: fund.kind == .monthly ? "Por mes" : "Cuánto hay", value: $amount)
+                    MoneyField(title: fund.kind == .monthly ? "Por mes" : "Cuánto hay", value: $amount, live: true)
                 } footer: {
                     Text(fund.kind == .monthly ? "Cada mes arranca entero y lo que sobra se pierde." : "El número que ves hoy en la web del proveedor.")
                 }

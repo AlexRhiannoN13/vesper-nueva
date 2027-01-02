@@ -83,6 +83,24 @@ struct Price: Codable, Equatable, Sendable {
     /// Cuándo se miró, «2027-01-02».
     var checked: String? = nil
 
+    /// El precio que corrigió la persona. Los recargos que no se ven en la pantalla siguen la misma proporción.
+    func corrected(input newInput: Money, output newOutput: Money) -> Price {
+        func scaled(_ extra: Money?, _ old: Money, _ new: Money) -> Money? {
+            guard let extra else { return nil }
+            return old > .zero ? Money(usd: extra.usd * new.usd / old.usd) : max(extra, new)
+        }
+        var out = self
+        out.cached = scaled(cached, input, newInput)
+        out.cacheWrite = scaled(cacheWrite, input, newInput)
+        out.longInput = scaled(longInput, input, newInput)
+        out.longCached = scaled(longCached, input, newInput)
+        out.longOutput = scaled(longOutput, output, newOutput)
+        out.input = newInput
+        out.output = newOutput
+        out.source = .person
+        return out
+    }
+
     static let free = Price(input: .zero, output: .zero)
     var isFree: Bool { input == .zero && output == .zero && (request ?? .zero) == .zero }
 

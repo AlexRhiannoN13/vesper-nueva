@@ -41,6 +41,7 @@ extension AppModel {
     /// `true` si la respuesta ya quedó resuelta. `false`: sigue el modelo del iPhone.
     func answerOutside(_ job: ReplyJob, flag: CancelFlag) async -> Bool {
         let s = hybrid
+        outsideTimedOut = false
         guard s.online, s.mode != .local, job.prefill == nil else { return false }
         func home(_ why: String, missed: String? = nil) -> Bool {
             if activeModel != nil {
@@ -53,6 +54,8 @@ extension AppModel {
         guard job.images.isEmpty else { return home("las fotos las mira solo el modelo del iPhone") }
         guard let thread = archive.active, let reply = thread.messages.firstIndex(where: { $0.id == job.replyID }),
               let user = thread.messages[..<reply].last(where: { $0.role == .user }) else { return false }
+        // «Retomar» una pregunta con fotos rearma el pedido sin ellas: también se queda.
+        guard (user.photos ?? []).isEmpty else { return home("las fotos las mira solo el modelo del iPhone") }
         liveNote = "Viendo quién contesta…"
 
         // Un pedido claro a una herramienta se resuelve igual que siempre: la app pregunta y no sale nada.
@@ -84,7 +87,9 @@ extension AppModel {
             if let done = packed[provider.id] { return done }
             let found = provider.share.pastChats ? wide : cards
             var source = RemoteContext.Source(history: RemoteContext.history(thread, through: user.id, files: provider.share.files), today: today)
-            source.summary = thread.summary?.block
+            if thread.summary != nil {
+                if RemoteContext.summaryMayTravel(thread, files: provider.share.files) { source.summary = thread.summary?.block } else { source.summaryBlocked = true }
+            }
             source.customNote = settings.customNote
             source.clock = ClockLine.matters(for: typed) ? job.clock : nil
             source.notes = notes
@@ -153,7 +158,6 @@ extension AppModel {
             UIApplication.shared.endBackgroundTask(token)
             token = .invalid
         }
-        outsideTimedOut = false
         defer { if token != .invalid { UIApplication.shared.endBackgroundTask(token) } }
 
         let work = Task { () -> HybridRunner.Outcome in
@@ -300,7 +304,7 @@ extension AppModel {
                 let priced = models.filter { $0.price != nil || provider.prices[$0.id] != nil }.count
                 providerNotes[id] = "Clave aceptada. \(models.count) modelos" + (provider.billing.chargesMoney ? ", \(priced) con precio conocido." : ".")
             } catch {
-                providerNotes[id] = (error as? ProviderFailure)?.message ?? (error as? VesperError)?.message ?? "No pude hablar con \(provider.name)."
+                providerNotes[id] = (error as? ProviderFailure)?.hiding(key).message ?? (error as? VesperError)?.message ?? "No pude hablar con \(provider.name)."
             }
         }
     }
