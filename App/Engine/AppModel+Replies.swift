@@ -204,7 +204,7 @@ extension AppModel {
         if !visible.isEmpty {
             streamingText = visible
             // Leer sola: arranca con la primera frase completa, sin esperar el final.
-            if readsAloud { speech.stream(id: id, visible: visible, voiceID: voice.readVoiceID, rate: voice.rate) }
+            if readsAloud { speech.stream(id: id, visible: visible, voiceID: voiceToRead, rate: voice.rate) }
         }
         // Guardado parcial: si iOS cierra la app, lo ya mostrado queda confirmado para «Retomar».
         if Date().timeIntervalSince(lastPartialSave) > 1.5 {
@@ -295,7 +295,7 @@ extension AppModel {
             if search != nil { board.noteSearch(visible, found: true) }
             if voice.autoRead, chatVisible, appActive, !conversationOpen {
                 if outcome.finish == "cancelled" { speech.stop() }
-                else if speech.closeStream(id: id, visible: visible, voiceID: voice.readVoiceID, rate: voice.rate) {
+                else if speech.closeStream(id: id, visible: visible, voiceID: voiceToRead, rate: voice.rate) {
                     diag.record(DiagEvent(kind: .speechStarted, code: "lectura_automatica"))
                 }
             }

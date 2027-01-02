@@ -116,7 +116,7 @@ extension AppModel {
     func toggleReadAloud(_ message: ChatMessage) {
         dictation.cancel()
         let wasPlaying = speech.playingID == message.id
-        if speech.toggle(id: message.id, visibleText: message.text, voiceID: voice.readVoiceID, rate: voice.rate) {
+        if speech.toggle(id: message.id, visibleText: message.text, voiceID: voiceToRead, rate: voice.rate) {
             if !wasPlaying { diag.record(DiagEvent(kind: .speechStarted, code: "lectura_manual")) }
         } else {
             diag.record(DiagEvent(kind: .speechFailed, code: "sin_voz_es"))
@@ -126,6 +126,11 @@ extension AppModel {
 
     func previewVoice(_ id: String) {
         dictation.cancel()
+        _ = voiceToRead
+        // Tocar «probar» es pedirlo: vale también en Local.
+        var open = hybrid
+        open.voiceInLocal = true
+        speech.cloud.prepare(ledger: ledger, settings: open)
         speech.preview(voiceID: id, rate: voice.rate)
     }
 }

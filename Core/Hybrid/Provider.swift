@@ -300,7 +300,15 @@ struct HybridSettings: Codable, Equatable, Sendable {
     var effort = Effort.low
     /// ElevenLabs solo hace voz: tiene su clave, su saldo y sus topes, pero no aparece entre los que contestan.
     var eleven = HybridSettings.elevenLabs
-    static var elevenLabs: ProviderConfig { ProviderConfig(kind: .custom, id: "elevenlabs", name: "ElevenLabs", address: "https://api.elevenlabs.io/v1") }
+    /// Su saldo son letras, no plata: se lee solo de la cuenta. Acá manda un tope por mes, bajo de fábrica.
+    static var elevenLabs: ProviderConfig {
+        var out = ProviderConfig(kind: .custom, id: "elevenlabs", name: "ElevenLabs", address: "https://api.elevenlabs.io/v1")
+        out.unfunded = true
+        out.budget.monthly = .usd(5)
+        return out
+    }
+    /// Leer con una voz de afuera también cuando contesta el iPhone. Apagado: en Local no sale nada.
+    var voiceInLocal = false
 
     static let key = "vesper.nueva.hybrid.v1"
     static let answerChoices = [512, 1024, 2048, 4096, 8192]
@@ -325,6 +333,7 @@ struct HybridSettings: Codable, Equatable, Sendable {
         maxAnswer = min(8192, max(256, (try? c.decodeIfPresent(Int.self, forKey: .maxAnswer)) ?? nil ?? d.maxAnswer))
         effort = (try? c.decodeIfPresent(Effort.self, forKey: .effort)) ?? nil ?? .low
         if let saved = (try? c.decodeIfPresent(ProviderConfig.self, forKey: .eleven)) ?? nil, saved.id == d.eleven.id { eleven = saved }
+        voiceInLocal = (try? c.decodeIfPresent(Bool.self, forKey: .voiceInLocal)) ?? nil ?? false
         maxContext = min(64000, max(1000, (try? c.decodeIfPresent(Int.self, forKey: .maxContext)) ?? nil ?? d.maxContext))
     }
 
@@ -346,7 +355,6 @@ struct HybridSettings: Codable, Equatable, Sendable {
         case .elevenlabs: return eleven
         case .xai: return providers.first { $0.kind == .xai }
         case .gemini: return providers.first { $0.kind == .gemini }
-        case .openrouter: return providers.first { $0.kind == .openrouter }
         }
     }
 

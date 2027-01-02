@@ -6,8 +6,8 @@
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>44</string>
-  <key>CFBundleShortVersionString</key><string>0.17.0</string>
+  <key>CFBundleVersion</key><string>45</string>
+  <key>CFBundleShortVersionString</key><string>0.18.0</string>
   <key>CFBundleDevelopmentRegion</key><string>es</string>
   <key>CFBundleIcons</key>
   <dict>

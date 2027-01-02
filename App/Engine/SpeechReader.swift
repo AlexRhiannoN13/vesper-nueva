@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Lectura en voz alta con las voces del iPhone (AVSpeechSynthesizer): sin red y sin servicios pagos.
+/// Lectura en voz alta con las voces del iPhone (AVSpeechSynthesizer) o, si la persona la eligió, con una de afuera.
 /// Recibe SOLO texto ya limpio (`SpeechText.prepare`). Nunca escribe lo que lee en ningún registro.
 final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Qué se está leyendo: el id del mensaje, o `preview:<voz>` para una muestra.
@@ -17,6 +17,10 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     private var hushedID: String?
     private var streamVoice: AVSpeechSynthesisVoice?
     private var streamRate = VoiceSettings.defaultRate
+    /// Las voces de afuera. Con cualquier problema, sigue la del iPhone.
+    let cloud = CloudVoiceBox()
+    private let player = SoundPlayer()
+    private var streamCloud: CloudVoice?
 
     override init() {
         super.init()
@@ -44,6 +48,8 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         guard hushedID != id, openStream(id, voiceID: voiceID, rate: rate) else { return }
         queue.feed(visible)
         pump()
+        // Ya llegó la frase que sigue: se pide mientras suena la anterior.
+        if let voice = streamCloud, let next = queue.waiting.first.flatMap(SpeechText.prepare) { cloud.want(next, voice) }
     }
 
     /// La respuesta terminó: dice lo que falte. Si no había arrancado, la lee entera.
@@ -71,6 +77,7 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         }
         streamID = id
         streamVoice = voice
+        streamCloud = cloud.usable(voiceID)
         streamRate = rate
         queue = SpeechQueue()
         return true
@@ -85,12 +92,28 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             utterance.voice = streamVoice
             utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, streamRate)))
             currentUtterance = utterance
-            synth.speak(utterance)
+            if let voice = streamCloud, let next = queue.waiting.first.flatMap(SpeechText.prepare) { cloud.want(next, voice) }
+            sound(utterance, with: streamCloud, rate: streamRate)
             return
         }
+        // Ya está la frase que sigue, aunque todavía suene la anterior.
         guard queue.isDone else { return }
         streamID = nil
         if playingID != nil { playingID = nil; releaseSession() }
+    }
+
+    /// Dice una frase con la voz de afuera o, si no se puede, con la del iPhone.
+    private func sound(_ utterance: AVSpeechUtterance, with voice: CloudVoice?, rate: Double) {
+        guard let voice else { synth.speak(utterance); return }
+        cloud.sound(utterance.speechString, voice) { [weak self] data in
+            guard let self, self.currentUtterance === utterance else { return }
+            guard let data, self.player.play(data, speed: rate, finished: { [weak self] _ in self?.finish(utterance) }) else {
+                // El resto de esta respuesta, con la del iPhone: no insistir en cada frase.
+                self.streamCloud = nil
+                self.synth.speak(utterance)
+                return
+            }
+        }
     }
 
     // MARK: Leer
@@ -131,6 +154,20 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         utterance.voice = voice
         utterance.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, rate)))
         utterance.preUtteranceDelay = 0.05
+        let outside = cloud.usable(voiceID)
+        if outside != nil {
+            // Por frases: empieza antes y se paga solo lo que se escucha.
+            streamID = id
+            hushedID = nil
+            streamVoice = voice
+            streamCloud = outside
+            streamRate = rate
+            queue = SpeechQueue()
+            queue.close(text)
+            playingID = id
+            pump()
+            return true
+        }
         currentUtterance = utterance
         playingID = id
         synth.speak(utterance)
@@ -146,6 +183,9 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         currentUtterance = nil
         playingID = nil
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
+        player.stop()
+        streamCloud = nil
+        cloud.forget()
         if wasSpeaking { releaseSession() }
     }
 
@@ -168,17 +208,18 @@ final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { ended(utterance) }
 
     private func ended(_ utterance: AVSpeechUtterance) {
-        let finished = ObjectIdentifier(utterance)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let current = self.currentUtterance, ObjectIdentifier(current) == finished else { return }
-            self.currentUtterance = nil
-            if self.streamID != nil {
-                self.queue.finishedSpeaking()
-                self.pump()
-                return
-            }
-            self.playingID = nil
-            self.releaseSession()
+        DispatchQueue.main.async { [weak self] in self?.finish(utterance) }
+    }
+
+    private func finish(_ utterance: AVSpeechUtterance) {
+        guard currentUtterance === utterance else { return }
+        currentUtterance = nil
+        if streamID != nil {
+            queue.finishedSpeaking()
+            pump()
+            return
         }
+        playingID = nil
+        releaseSession()
     }
 }

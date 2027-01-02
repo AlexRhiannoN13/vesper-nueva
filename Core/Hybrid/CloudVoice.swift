@@ -3,14 +3,13 @@ import Foundation
 /// Un servicio que convierte texto en voz. Formas y precios mirados en la documentación de cada uno el 2/1/2027.
 /// OpenAI cierra el suyo el 6 de enero y Groq no tiene español: no están.
 enum VoiceService: String, Codable, CaseIterable, Sendable, Identifiable {
-    case elevenlabs, xai, gemini, openrouter
+    case elevenlabs, xai, gemini
     var id: String { rawValue }
     var title: String {
         switch self {
         case .elevenlabs: return "ElevenLabs"
         case .xai: return "xAI"
         case .gemini: return "Google Gemini"
-        case .openrouter: return "OpenRouter"
         }
     }
     /// Calidad y precio. El primero es el que se usa si no se elige otro.
@@ -19,7 +18,6 @@ enum VoiceService: String, Codable, CaseIterable, Sendable, Identifiable {
         case .elevenlabs: return [("eleven_v4_turbo", "Rápida"), ("eleven_v4", "Más expresiva"), ("eleven_flash_v2_5", "Anterior, rápida"), ("eleven_multilingual_v2", "Anterior, natural")]
         case .xai: return [("tts", "Única")]
         case .gemini: return [("gemini-3.8-flash-lite-tts", "Liviana"), ("gemini-3.8-flash-tts", "Mejor")]
-        case .openrouter: return []
         }
     }
 
@@ -31,15 +29,20 @@ enum VoiceService: String, Codable, CaseIterable, Sendable, Identifiable {
         case .xai: return Money(nano: Int64(letters) * 15_000)
         // 25 tokens por segundo y, como mucho, un segundo cada 6 letras, más el texto.
         case .gemini: return Money.usd(model.contains("lite") ? 12 : 18).times(tokens: (letters / 6 + 2) * 25) + Money.usd(1).times(tokens: text.utf8.count + 50)
-        case .openrouter: return Money(nano: Int64(letters) * 100_000)
         }
+    }
+    /// Lo que salió de verdad. Donde se cobra el audio, se mide el que llegó.
+    func cost(_ text: String, model: String, pcm: Int) -> Money {
+        guard self == .gemini else { return ceiling(text, model: model) }
+        let heard = Money.usd(model.contains("lite") ? 12 : 18).times(tokens: pcm * 25 / (VoiceWire.rate * 2) + 1) + Money.usd(1).times(tokens: text.utf8.count / 2 + 10)
+        return min(heard, ceiling(text, model: model))
     }
     /// Cuánto sale leer una respuesta mediana, para mostrar antes de elegir.
     func sample(_ model: String) -> Money { ceiling(String(repeating: "a", count: 1000), model: model) }
 }
 
 /// Una voz de afuera. Se guarda donde antes iba el identificador de la voz del iPhone: «nube|elevenlabs|eleven_v4_turbo|abc|Nombre».
-struct CloudVoice: Equatable, Hashable, Identifiable, Sendable {
+struct CloudVoice: Codable, Equatable, Hashable, Identifiable, Sendable {
     var service: VoiceService
     var model: String
     var voice: String
@@ -83,7 +86,7 @@ enum VoiceWire {
         switch service {
         case .elevenlabs: return ["xi-api-key": key]
         case .gemini: return ["x-goog-api-key": key]
-        case .xai, .openrouter: return ["Authorization": "Bearer \(key)"]
+        case .xai: return ["Authorization": "Bearer \(key)"]
         }
     }
 
@@ -104,8 +107,6 @@ enum VoiceWire {
             return try call(base, "/interactions", [
                 "model": voice.model, "store": false, "input": [["type": "user_input", "content": [["type": "text", "text": text]]] as [String: Any]],
                 "response_format": ["type": "audio", "mime_type": "audio/l16", "sample_rate": rate] as [String: Any], "generation_config": ["speech_config": [["voice": voice.voice]]]])
-        case .openrouter:
-            return try call(base, "/audio/speech", ["model": voice.model, "input": text, "voice": voice.voice, "response_format": "pcm"])
         }
     }
 
@@ -118,7 +119,6 @@ enum VoiceWire {
             parts.queryItems = [URLQueryItem(name: "page_size", value: "100")] + (next.map { [URLQueryItem(name: "next_page_token", value: $0)] } ?? [])
             return parts.url.map { HTTPCall(url: $0, method: "GET") }
         case .xai: return URL(string: base.absoluteString + "/tts/voices").map { HTTPCall(url: $0, method: "GET") }
-        case .openrouter: return URL(string: base.absoluteString + "/models?output_modalities=speech").map { HTTPCall(url: $0, method: "GET") }
         case .gemini: return nil
         }
     }
@@ -140,12 +140,6 @@ enum VoiceWire {
             let list = (json["voices"] as? [[String: Any]] ?? json["data"] as? [[String: Any]] ?? []).compactMap { raw -> CloudVoice? in
                 guard let id = raw["voice_id"] as? String ?? raw["id"] as? String else { return nil }
                 return CloudVoice(service: .xai, model: "tts", voice: id, name: raw["name"] as? String ?? id.capitalized, detail: raw["language"] as? String ?? "")
-            }
-            return (list, nil)
-        case .openrouter:
-            let list = (json["data"] as? [[String: Any]] ?? []).flatMap { raw -> [CloudVoice] in
-                guard let model = raw["id"] as? String else { return [] }
-                return (raw["supported_voices"] as? [String] ?? []).map { CloudVoice(service: .openrouter, model: model, voice: $0, name: $0.capitalized, detail: raw["name"] as? String ?? model) }
             }
             return (list, nil)
         case .gemini: return (google, nil)
@@ -189,5 +183,71 @@ enum VoiceWire {
         case "voice_not_found": return ProviderFailure(reason: .badRequest, charge: .none, message: "Esa voz ya no está en tu cuenta de \(service.title).", code: code)
         default: return .from(status: status, retryAfter: nil, body: body, name: service.title, kind: .custom)
         }
+    }
+}
+
+/// Convierte una frase en sonido con el mismo control de gasto que una consulta: aparta lo máximo, pide, y anota lo que fue.
+struct CloudVoiceRunner: Sendable {
+    var ledger: SpendLedger
+    var key: @Sendable (ProviderConfig) -> String?
+
+    /// Por qué no se puede usar esta voz ahora. `nil`: se puede.
+    func trouble(_ service: VoiceService, settings: HybridSettings) -> String? {
+        guard settings.online else { return "«Usar modelos de afuera» está apagado en Proveedores." }
+        guard settings.mode != .local || settings.voiceInLocal else { return "En modo Local lee la voz del iPhone, para que no salga nada." }
+        guard let payer = settings.payer(service), payer.enabled else { return "\(service.title) está apagado en Proveedores." }
+        return key(payer) == nil ? "Falta la clave de \(service.title)." : nil
+    }
+
+    /// El sonido, listo para reproducir.
+    func say(_ text: String, with voice: CloudVoice, settings: HybridSettings) async throws -> Data {
+        if let why = trouble(voice.service, settings: settings) { throw VesperError("voz_afuera", why) }
+        guard let payer = settings.payer(voice.service), let secret = key(payer) else { throw VesperError("voz_afuera", "Falta la clave de \(voice.service.title).") }
+        let call = try VoiceWire.speech(voice, text: text, base: payer.base()), most = voice.service.ceiling(text, model: voice.model)
+        let id: Int64
+        switch ledger.reserve(payer, model: voice.model == "tts" ? "voz de \(voice.service.title)" : voice.model, ceiling: most, settings: settings, thread: nil, message: nil, agent: "Voz") {
+        case .success(let made): id = made
+        case .failure(let block): throw VesperError("voz_tope", block.message)
+        }
+        do {
+            let raw = try await ProviderClient().download(call, auth: VoiceWire.auth(voice.service, key: secret), failed: { VoiceWire.failure(voice.service, status: $0, body: $1) }, name: voice.service.title)
+            guard let pcm = VoiceWire.audio(voice.service, raw) else {
+                ledger.settle(id, state: .ceiling, cost: most, use: TokenUse())
+                throw VesperError("voz_vacia", "\(voice.service.title) contestó sin sonido.")
+            }
+            ledger.settle(id, state: .counted, cost: voice.service.cost(text, model: voice.model, pcm: pcm.count), use: TokenUse())
+            return VoiceWire.wav(pcm)
+        } catch let failure as ProviderFailure {
+            ledger.settle(id, state: failure.charge == .none ? .void : .ceiling, cost: failure.charge == .none ? .zero : most, use: TokenUse())
+            throw VesperError("voz_\(failure.code)", failure.hiding(secret).message)
+        } catch {
+            // Ya cerrada, no se vuelve a tocar; cortada a la mitad, cuenta entera.
+            ledger.settle(id, state: .ceiling, cost: most, use: TokenUse())
+            throw error
+        }
+    }
+
+    /// Las voces de la cuenta. No gasta.
+    func voices(_ service: VoiceService, settings: HybridSettings) async throws -> (voices: [CloudVoice], account: ElevenAccount?) {
+        guard settings.online else { throw VesperError("voz_afuera", "Primero prendé «Usar modelos de afuera».") }
+        guard let payer = settings.payer(service), let secret = key(payer) else { throw VesperError("voz_afuera", "Falta la clave de \(service.title).") }
+        let base = try payer.base(), client = ProviderClient(), auth = VoiceWire.auth(service, key: secret)
+        guard VoiceWire.voicesCall(service, base: base) != nil else { return (VoiceWire.voices(service, Data()).voices, nil) }
+        var all: [CloudVoice] = [], next: String?
+        func get(_ call: HTTPCall) async throws -> Data {
+            do { return try await client.download(call, auth: auth, failed: { VoiceWire.failure(service, status: $0, body: $1) }, name: service.title) }
+            catch let failure as ProviderFailure { throw VesperError("voz_\(failure.code)", failure.hiding(secret).message) }
+        }
+        for _ in 0..<10 {
+            guard let call = VoiceWire.voicesCall(service, base: base, next: next) else { break }
+            let page = VoiceWire.voices(service, try await get(call))
+            all += page.voices
+            next = page.next
+            if next == nil { break }
+        }
+        // Una clave limitada puede no dejar ver la cuenta: las voces igual sirven.
+        var account: ElevenAccount?
+        if service == .elevenlabs, let call = VoiceWire.accountCall(base: base), let data = try? await get(call) { account = ElevenAccount.parse(data) }
+        return (all, account)
     }
 }

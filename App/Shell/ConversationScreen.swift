@@ -94,7 +94,8 @@ struct ConversationScreen: View {
             session.hangUp()
             dismiss()
         }
-        session.begin(voiceID: app.voice.readVoiceID, rate: app.voice.rate, echoCancel: app.smart.echoCancel)
+        session.cloud = app.speech.cloud
+        session.begin(voiceID: app.voiceToRead, rate: app.voice.rate, echoCancel: app.smart.echoCancel)
     }
 
     private var header: some View {

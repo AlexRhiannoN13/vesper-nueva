@@ -23,6 +23,12 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
     private var echoBroken = false
     private var preparing = false
     private var voice: AVSpeechSynthesisVoice?
+    /// Una voz de afuera, si se eligió. La pone la pantalla; con cualquier problema sigue la del iPhone.
+    var cloud: CloudVoiceBox?
+    private var outside: CloudVoice?
+    private let player = SoundPlayer()
+    /// Se está trayendo el sonido de la frase.
+    private var fetching = false
     private let requestLock = NSLock()
     private var ignoreSynthEnd = false
     private var engine: AVAudioEngine?
@@ -60,7 +66,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         synth.delegate = self
     }
 
-    private var talking: Bool { synth.isSpeaking || duplex?.isSpeaking == true }
+    private var talking: Bool { synth.isSpeaking || player.isPlaying || duplex?.isSpeaking == true }
     private var earOpen: Bool { engine?.isRunning == true || (duplex?.isRunning == true && request != nil) }
 
     func begin(voiceID: String?, rate: Double, echoCancel: Bool = true) {
@@ -72,6 +78,8 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         echoBroken = false
         preparing = false
         voice = nil
+        outside = cloud?.usable(voiceID)
+        player.onLevel = { [weak self] value in if self?.snapshot.phase == .speaking { self?.level = value } }
         queue = SpeechQueue()
         message = nil
         snapshot = .opened
@@ -549,7 +557,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     /// Dice la próxima frase, si no hay otra sonando.
     private func pump() {
-        guard alive, snapshot.phase == .speaking, utterance == nil, !preparing else { return }
+        guard alive, snapshot.phase == .speaking, utterance == nil, !preparing, !fetching else { return }
         guard let piece = queue.next() else {
             if queue.isDone { finishedReading() }
             return
@@ -574,24 +582,39 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
         next.voice = voice
         next.volume = 1
         next.rate = Float(min(VoiceSettings.rateRange.upperBound, max(VoiceSettings.rateRange.lowerBound, rate)))
+        guard let outside, let cloud else { ready(next, nil); return }
+        if let after = queue.waiting.first.flatMap(SpeechText.prepare) { cloud.want(after, outside) }
+        fetching = true
+        cloud.sound(clean, outside) { [weak self] sound in
+            guard let self, self.fetching, self.queue.speaking == piece else { return }
+            self.fetching = false
+            if sound == nil { self.outside = nil }
+            guard self.alive, self.snapshot.phase == .speaking else { return }
+            self.ready(next, sound)
+        }
+    }
+
+    /// La frase está lista para decirse: abre el micrófono antes si se la puede interrumpir.
+    private func ready(_ next: AVSpeechUtterance, _ sound: Data?) {
         let interrupt = snapshot.mode == .interrupt && !closeAfterSpeech
-        guard interrupt, !earOpen else { say(next, interrupt: interrupt); return }
+        guard interrupt, !earOpen else { say(next, sound, interrupt: interrupt); return }
         preparing = true
         startRecognizer(alongsideSpeech: true) { [weak self] in
             guard let self else { return }
             self.preparing = false
             guard self.alive, self.snapshot.phase == .speaking else { return }
-            self.say(next, interrupt: true)
+            self.say(next, sound, interrupt: true)
         }
     }
 
-    private func say(_ next: AVSpeechUtterance, interrupt: Bool) {
+    private func say(_ next: AVSpeechUtterance, _ sound: Data?, interrupt: Bool) {
         utterance = next
+        let over: (Bool) -> Void = { [weak self] _ in
+            guard let self, self.utterance === next else { return }
+            self.pieceEnded()
+        }
         if let duplex, duplex.isRunning, snapshot.mode == .interrupt {
-            duplex.say(next) { [weak self] _ in
-                guard let self, self.utterance === next else { return }
-                self.pieceEnded()
-            }
+            if let sound { duplex.say(sound, finished: over) } else { duplex.say(next, finished: over) }
             return
         }
         if duplex != nil { closeDuplex() }
@@ -605,7 +628,7 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
             }
         }
         forceSpeaker()
-        synth.speak(next)
+        if let sound, player.play(sound, speed: rate, finished: over) {} else { synth.speak(next) }
         forceSpeaker()
     }
 
@@ -627,6 +650,9 @@ final class ConversationSession: NSObject, ObservableObject, AVSpeechSynthesizer
 
     private func stopSynth() {
         utterance = nil
+        fetching = false
+        player.stop()
+        cloud?.forget()
         duplex?.hush()
         if synth.isSpeaking || synth.isPaused { synth.stopSpeaking(at: .immediate) }
     }

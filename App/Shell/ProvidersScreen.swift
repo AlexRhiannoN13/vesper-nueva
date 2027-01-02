@@ -6,6 +6,7 @@ struct ProvidersScreen: View {
     var openCosts: () -> Void
     @State private var editing: ProviderConfig?
     @State private var choosing = false
+    @State private var voices = false
     /// Un perfil que pide subir el tope por consulta: se pregunta antes.
     @State private var raising: (PowerProfile, Money)?
 
@@ -20,6 +21,7 @@ struct ProvidersScreen: View {
         }
         .sheet(item: $editing) { ProviderSheet(id: $0.id).environmentObject(app) }
         .sheet(isPresented: $choosing) { ModelPickerSheet().environmentObject(app) }
+        .sheet(isPresented: $voices) { CloudVoicesSheet().environmentObject(app).environmentObject(app.speech) }
         .onAppear {
             guard let id = app.askedProvider else { return }
             app.askedProvider = nil
@@ -130,6 +132,8 @@ struct ProvidersScreen: View {
                 app.hybrid.providers.append(fresh)
                 editing = fresh
             } label: { Label("Agregar uno compatible con OpenAI", systemImage: "plus") }
+                .buttonStyle(VKButtonStyle())
+            Button { voices = true } label: { Label("Voces: ElevenLabs y las de tus proveedores", systemImage: "waveform") }
                 .buttonStyle(VKButtonStyle())
             Button { openCosts() } label: { Label("Abrir Gastos", systemImage: Feature.costs.symbol) }
                 .buttonStyle(VKButtonStyle())

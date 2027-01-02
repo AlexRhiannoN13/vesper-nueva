@@ -144,6 +144,11 @@ final class AppModel: ObservableObject {
     @Published var phoneTest = PhoneTestState()
 
     let speech = SpeechReader()
+    /// Las voces de cada servicio de afuera, como las informó, y lo que queda en ElevenLabs.
+    @Published var cloudVoices: [VoiceService: [CloudVoice]] = [:]
+    @Published var elevenAccount: ElevenAccount?
+    @Published var readingVoices: Set<VoiceService> = []
+    @Published var voiceNotes: [VoiceService: String] = [:]
     let dictation = Dictation()
     let images: ImageStudioStore
     let downloader: ModelDownloader
@@ -229,6 +234,7 @@ final class AppModel: ObservableObject {
         }
         notice = opening.notice
         loadCatalogs()
+        loadVoices()
         refreshSpend()
         loadTasks()
         downloader.onReady = { [weak self] _, file in self?.receive(file) }

@@ -32,7 +32,6 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(eleven.voices.map(\.name), ["Sofía"])
         XCTAssertEqual(eleven.voices[0].detail, "tuya, es, argentino")
         XCTAssertEqual(eleven.next, "n")
-        XCTAssertEqual(VoiceWire.voices(.openrouter, Data(#"{"data":[{"id":"casa/voz","name":"Casa","supported_voices":["ana","leo"]},{"id":"otro"}]}"#.utf8)).voices.map(\.voice), ["ana", "leo"])
         XCTAssertEqual(ElevenAccount.parse(Data(#"{"tier":"free","character_count":1200,"character_limit":10000,"next_character_count_reset_unix":1800000000}"#.utf8))?.left, 8800)
         XCTAssertNil(ElevenAccount.parse(Data("{}".utf8)))
         XCTAssertTrue(VoiceWire.voices(.xai, Data("basura".utf8)).voices.isEmpty)
@@ -69,5 +68,78 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(back.eleven, s.eleven)
         XCTAssertFalse(try JSONDecoder().decode(HybridSettings.self, from: Data("{}".utf8)).eleven.enabled)
         XCTAssertTrue(VoiceWire.failure(.elevenlabs, status: 401, body: Data(#"{"detail":{"status":"quota_exceeded"}}"#.utf8)).message.contains("caracteres"))
+    }
+}
+
+/// Contra las APIs simuladas: voces, sonido y gasto de punta a punta.
+final class CloudVoiceServerTests: XCTestCase {
+    private var root = "", book: SpendLedger!, settings = HybridSettings()
+
+    override func setUpWithError() throws {
+        guard let address = ProcessInfo.processInfo.environment["VESPER_APIS"] else { throw XCTSkip("sin APIs simuladas") }
+        root = address
+        book = try SpendLedger(path: ":memory:")
+        settings = HybridSettings()
+        settings.online = true
+        settings.mode = .manual
+        settings.eleven.address = root + "/elevenlabs/v1"
+        settings.eleven.enabled = true
+        for (kind, path) in [(ProviderKind.xai, "v1"), (.gemini, "v1beta")] {
+            let i = settings.providers.firstIndex { $0.kind == kind }!
+            settings.providers[i].address = "\(root)/\(kind.rawValue)/\(path)"
+            settings.providers[i].enabled = true
+            try book.save(Fund(provider: settings.providers[i].id, amount: .usd(5), starts: Date(timeIntervalSinceNow: -60)))
+        }
+    }
+    private func runner(_ key: String? = "clave-de-prueba") -> CloudVoiceRunner { CloudVoiceRunner(ledger: book, key: { _ in key }) }
+
+    func testListsVoicesAndWhatIsLeft() async throws {
+        let eleven = try await runner().voices(.elevenlabs, settings: settings)
+        XCTAssertEqual(eleven.voices.map(\.name), ["Sofía", "De la biblioteca", "Mateo"], "las dos páginas")
+        XCTAssertEqual(eleven.account?.left, 8800)
+        let xai = try await runner().voices(.xai, settings: settings), google = try await runner().voices(.gemini, settings: settings)
+        XCTAssertEqual(xai.voices.map(\.voice), ["eve"])
+        XCTAssertFalse(google.voices.isEmpty)
+        XCTAssertEqual(book.month().queries, 0, "mirar no gasta")
+        do { _ = try await runner("otra").voices(.elevenlabs, settings: settings); XCTFail("clave mala") } catch { XCTAssertFalse((error as? VesperError)?.message.contains("otra") ?? true) }
+    }
+
+    func testEachServiceSoundsAndIsCharged() async throws {
+        let text = "Hola, soy VESPER. Así suena esta voz cuando te leo una respuesta."
+        for voice in [CloudVoice(service: .elevenlabs, model: "eleven_v4_turbo", voice: "voz-uno", name: "Sofía"), CloudVoice(service: .xai, model: "tts", voice: "eve", name: "Eve"), VoiceWire.google[0]] {
+            let before = book.month()
+            let sound = try await runner().say(text, with: voice, settings: settings)
+            XCTAssertEqual(sound.prefix(4), Data("RIFF".utf8))
+            XCTAssertEqual(sound.count, 44 + 48_000, "\(voice.service): un segundo entero")
+            let after = book.month()
+            XCTAssertEqual(after.queries, before.queries + 1)
+            XCTAssertGreaterThan(after.cost, before.cost)
+            XCTAssertLessThanOrEqual(after.cost, before.cost + voice.service.ceiling(text, model: voice.model))
+        }
+        XCTAssertEqual(book.breakdown(.agent).map(\.name), ["Voz"])
+    }
+
+    func testRefusalsDoNotCostAndCapsStop() async throws {
+        func why(_ text: String, _ voice: String, _ s: HybridSettings) async -> String {
+            do { _ = try await runner().say(text, with: CloudVoice(service: .elevenlabs, model: "eleven_v4", voice: voice, name: "x"), settings: s); return "sonó" } catch { return (error as? VesperError)?.message ?? "\(error)" }
+        }
+        let paid = await why("Hola", "voz-paga", settings), empty = await why("sin cupo", "voz-uno", settings)
+        XCTAssertTrue(paid.contains("plan pago"), paid)
+        XCTAssertTrue(empty.contains("caracteres"), empty)
+        XCTAssertEqual(book.month().cost, .zero)
+        var tight = settings
+        tight.eleven.budget.monthly = .usd(0.0001)
+        let capped = await why("Una frase cualquiera", "voz-uno", tight)
+        XCTAssertTrue(capped.contains("tope"), capped)
+        var local = settings
+        local.mode = .local
+        let home = await why("Hola", "voz-uno", local)
+        XCTAssertTrue(home.contains("Local"), home)
+        local.voiceInLocal = true
+        let allowed = await why("Hola", "voz-uno", local)
+        XCTAssertEqual(allowed, "sonó")
+        local.online = false
+        let off = await why("Hola", "voz-uno", local)
+        XCTAssertTrue(off.contains("apagado"), off)
     }
 }

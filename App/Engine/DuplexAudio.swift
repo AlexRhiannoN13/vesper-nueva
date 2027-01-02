@@ -59,7 +59,32 @@ final class DuplexAudio {
 
     /// Dice un texto. `finished(true)` cuando terminó de sonar; `false` si se cortó.
     func say(_ utterance: AVSpeechUtterance, finished: @escaping (Bool) -> Void) {
-        guard let format else { finished(false); return }
+        guard let (mine, format) = open(finished) else { return }
+        synth.write(utterance) { [weak self] raw in
+            guard let buffer = raw as? AVAudioPCMBuffer else { return }
+            DispatchQueue.main.async {
+                guard let self, self.ticket == mine else { return }
+                if buffer.frameLength == 0 { self.closePiece(mine, format: format); return }
+                if let ready = self.convert(buffer, to: format) { self.player.scheduleBuffer(ready, completionHandler: nil) }
+            }
+        }
+    }
+
+    /// Lo mismo con un sonido ya hecho: WAV de 16 bits y un canal.
+    func say(_ sound: Data, finished: @escaping (Bool) -> Void) {
+        guard let (mine, format) = open(finished) else { return }
+        let samples = sound.dropFirst(44), count = samples.count / 2
+        guard count > 0, let from = AVAudioFormat(standardFormatWithSampleRate: Double(VoiceWire.rate), channels: 1),
+              let raw = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: AVAudioFrameCount(count)), let out = raw.floatChannelData?[0] else { end(mine, natural: false); return }
+        raw.frameLength = AVAudioFrameCount(count)
+        samples.withUnsafeBytes { bytes in for i in 0..<count { out[i] = Float(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32_768 } }
+        guard let ready = convert(raw, to: format) else { end(mine, natural: false); return }
+        player.scheduleBuffer(ready, completionHandler: nil)
+        closePiece(mine, format: format)
+    }
+
+    private func open(_ finished: @escaping (Bool) -> Void) -> (Int, AVAudioFormat)? {
+        guard let format else { finished(false); return nil }
         ticket += 1
         let mine = ticket
         isSpeaking = true
@@ -70,14 +95,7 @@ final class DuplexAudio {
             warmed = true
             if let quiet = Self.silence(format, seconds: 0.25) { player.scheduleBuffer(quiet, completionHandler: nil) }
         }
-        synth.write(utterance) { [weak self] raw in
-            guard let buffer = raw as? AVAudioPCMBuffer else { return }
-            DispatchQueue.main.async {
-                guard let self, self.ticket == mine else { return }
-                if buffer.frameLength == 0 { self.closePiece(mine, format: format); return }
-                if let ready = self.convert(buffer, to: format) { self.player.scheduleBuffer(ready, completionHandler: nil) }
-            }
-        }
+        return (mine, format)
     }
 
     /// El final se marca con un silencio corto: cuando ese sonó, terminó la frase.

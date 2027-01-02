@@ -11,6 +11,7 @@ struct SettingsScreen: View {
     @State private var device = DeviceInfo.line
     @FocusState private var noteFocused: Bool
     @State private var voicesOpen = false
+    @State private var cloudOpen = false
     @State private var memoryStatus: MemoryEngine.Status?
     @State private var oldCopy: Int64 = 0
     @State private var confirmOldCopy = false
@@ -292,7 +293,7 @@ struct SettingsScreen: View {
 
     private var voiceCard: some View {
         VKCard(title: "Voz", symbol: "speaker.wave.2.fill", accent: VK.venus,
-               caption: "Voces del iPhone: sin internet y sin costo. La misma voz lee el chat y habla en la conversación.") {
+               caption: "Las del iPhone no usan internet ni cuestan. Las de afuera se pagan por lo que leen. La que elijas lee el chat y habla en la conversación.") {
             Toggle(isOn: $app.voice.autoRead) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Leer respuestas automáticamente").foregroundStyle(VK.text)
@@ -315,7 +316,7 @@ struct SettingsScreen: View {
                 Button { withAnimation(.easeInOut(duration: 0.2)) { voicesOpen.toggle() } } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(activeVoice?.name ?? "Sin voz").foregroundStyle(VK.text).font(.subheadline.weight(.semibold))
+                            Text(app.chosenCloudVoice != nil ? "Del iPhone: \(activeVoice?.name ?? "")" : activeVoice?.name ?? "Sin voz").foregroundStyle(VK.text).font(.subheadline.weight(.semibold))
                             if let v = activeVoice {
                                 Text("\(VoiceCatalog.languageTitle(v.language)) · \(v.quality.title)")
                                     .font(.caption).foregroundStyle(VK.muted)
@@ -342,6 +343,8 @@ struct SettingsScreen: View {
                 }
             }
 
+            cloudVoiceRow
+
             VStack(alignment: .leading, spacing: VK.Space.s) {
                 HStack {
                     Text("Velocidad").foregroundStyle(VK.text)
@@ -352,7 +355,7 @@ struct SettingsScreen: View {
             }
 
             // Probar la voz actual (no cambia nada).
-            if let v = activeVoice {
+            if app.chosenCloudVoice == nil, let v = activeVoice {
                 let playing = speech.playingID == "preview:" + v.id
                 Button { app.previewVoice(v.id) } label: {
                     Label(playing ? "Detener la muestra" : "Probar la voz actual", systemImage: playing ? "stop.fill" : "play.fill")
@@ -362,6 +365,32 @@ struct SettingsScreen: View {
         }
         .onAppear { installed = SpeechReader.installedVoices() }
         .onDisappear { speech.stop() }
+    }
+
+    /// La voz de afuera elegida, o la puerta para elegir una.
+    private var cloudVoiceRow: some View {
+        let chosen = app.chosenCloudVoice
+        return VStack(alignment: .leading, spacing: 6) {
+            Button { cloudOpen = true } label: {
+                HStack {
+                    Image(systemName: "waveform").foregroundStyle(VK.venusText)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(chosen?.name ?? "Voces de afuera").foregroundStyle(VK.text).font(.subheadline.weight(.semibold))
+                        Text(chosen.map { "\($0.service.title) · unos \($0.service.sample($0.model).text) cada 1000 letras" } ?? "ElevenLabs, xAI y Google Gemini").font(.caption).foregroundStyle(VK.muted)
+                    }
+                    Spacer()
+                    if chosen != nil { Image(systemName: "checkmark").foregroundStyle(VK.venusText) }
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(VK.muted)
+                }
+                .padding(VK.Space.s)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(VK.mine.opacity(0.7)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("voces-de-afuera")
+            if let why = app.cloudVoiceTrouble { Text(why + " Mientras tanto lee la del iPhone.").font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }
+        }
+        .sheet(isPresented: $cloudOpen) { CloudVoicesSheet().environmentObject(app).environmentObject(speech) }
     }
 
     // MARK: Permisos
@@ -476,7 +505,7 @@ struct SettingsScreen: View {
     }
 
     private func voiceRow(_ v: VoiceInfo) -> some View {
-        let chosen = activeVoice?.id == v.id
+        let chosen = app.chosenCloudVoice == nil && activeVoice?.id == v.id
         let playing = speech.playingID == "preview:" + v.id
         return HStack(spacing: VK.Space.s) {
             Button { app.voice.readVoiceID = v.id; withAnimation { voicesOpen = false } } label: {

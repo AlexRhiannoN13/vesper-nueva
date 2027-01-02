@@ -6,7 +6,7 @@ El nombre del modelo elige qué pasa: «bien», «sin-uso», «corta», «corta-
 «puerta», «lento», «redirige», «vacio», «largo», «piensa», «repite-clave», «busca» (usa dos veces la búsqueda del proveedor). Cualquier otro nombre contesta bien.
 La clave de prueba es siempre «clave-de-prueba».
 """
-import http.server, json, sys, time
+import base64, http.server, json, math, struct, sys, time
 
 KEY = "clave-de-prueba"
 WORDS = ["Hola, ", "soy ", "VESPER. ", "Recibí ", "tu ", "pregunta ", "con ", "ñandú."]
@@ -192,6 +192,8 @@ class API(http.server.BaseHTTPRequestHandler):
             return self.headers.get("x-api-key") if self.headers.get("anthropic-version") else None
         if who == "gemini":
             return self.headers.get("x-goog-api-key")
+        if who == "elevenlabs":
+            return self.headers.get("xi-api-key")
         raw = self.headers.get("Authorization") or ""
         return raw[7:] if raw.startswith("Bearer ") else None
 
@@ -209,6 +211,17 @@ class API(http.server.BaseHTTPRequestHandler):
         who, _, rest = self.path.lstrip("/").partition("/")
         if who == "openrouter" and rest.endswith("/key"):
             return self.reply(200, {"data": {"limit": 20, "limit_remaining": 12.5, "usage": 7.5, "usage_monthly": 3.25}}) if self.key(who) == KEY else self.reply(401, {})
+        if who == "elevenlabs":
+            if self.key(who) != KEY:
+                return self.reply(401, {"detail": {"status": "invalid_api_key", "message": "Invalid API key"}})
+            if rest.startswith("v2/voices"):
+                second = "next_page_token=dos" in rest
+                return self.reply(200, {"voices": [{"voice_id": "voz-dos", "name": "Mateo", "category": "premade", "labels": {"language": "es"}}] if second
+                                        else [{"voice_id": "voz-uno", "name": "Sofía", "category": "cloned", "labels": {"language": "es", "accent": "argentino"}},
+                                              {"voice_id": "voz-paga", "name": "De la biblioteca", "category": "professional"}], "has_more": not second, "next_page_token": None if second else "dos"})
+            return self.reply(200, {"tier": "free", "character_count": 1200, "character_limit": 10000, "next_character_count_reset_unix": 1801000000})
+        if who == "xai" and rest.endswith("/tts/voices"):
+            return self.reply(200, {"voices": [{"voice_id": "eve", "name": "Eve", "language": "multilingual"}]}) if self.key(who) == KEY else self.reply(401, {})
         if rest.startswith("public/"):
             return self.reply(200, PUBLIC)
         if who not in LISTS:
@@ -227,6 +240,8 @@ class API(http.server.BaseHTTPRequestHandler):
                 f.write(json.dumps({"who": who, "path": rest, "model": model, "key": self.key(who) == KEY, "body": body}, ensure_ascii=False) + "\n")
         if who != "propio" and self.key(who) != KEY or model == "clave-mala":
             return self.reply(401, {"error": {"message": "Incorrect API key provided: sk-abcd********wxyz", "type": "authentication_error"}})
+        if "text-to-speech/" in rest or rest.endswith("/tts") or rest.endswith("/interactions"):
+            return self.speak(who, rest, body)
         if model == "limite":
             return self.reply(429, {"error": {"message": "Rate limit reached", "type": "rate_limit_error"}}, {"Retry-After": "7"})
         if model == "sin-saldo":
@@ -270,6 +285,23 @@ class API(http.server.BaseHTTPRequestHandler):
                 time.sleep(0.4 if model == "lento" else 0.005)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
+
+    def speak(self, who, rest, body):
+        """Medio segundo de un tono suave cada 30 letras: alcanza para saber que sonó y cuánto duró."""
+        text = body.get("text") or body["input"][0]["content"][0]["text"]
+        if "voz-paga" in rest:
+            return self.reply(402, {"detail": {"type": "payment_required", "code": "paid_plan_required", "message": "Free users cannot use library voices via the API."}})
+        if "sin cupo" in text:
+            return self.reply(401, {"detail": {"status": "quota_exceeded", "message": "This request exceeds your quota."}})
+        n = 24000 * max(1, len(text) // 30) // 2
+        pcm = b"".join(struct.pack("<h", int(3000 * math.sin(i * 0.06))) for i in range(n))
+        if who == "gemini":
+            return self.reply(200, {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": base64.b64encode(pcm).decode()}]}]})
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/pcm")
+        self.send_header("Content-Length", str(len(pcm)))
+        self.end_headers()
+        self.wfile.write(pcm)
 
     def pour(self, pieces):
         self.send_response(200)

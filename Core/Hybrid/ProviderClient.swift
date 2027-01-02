@@ -15,7 +15,7 @@ final class ProviderClient: NSObject, @unchecked Sendable {
     /// Cuánto se espera sin que llegue nada. Un modelo que piensa puede estar callado un rato.
     static let patience: TimeInterval = 120
 
-    func stream(_ call: HTTPCall, auth: [String: String], patience: TimeInterval = ProviderClient.patience) -> AsyncThrowingStream<Part, Error> {
+    func stream(_ call: HTTPCall, auth: [String: String], patience: TimeInterval = ProviderClient.patience, whole: Bool = false) -> AsyncThrowingStream<Part, Error> {
         AsyncThrowingStream { continuation in
             let config = URLSessionConfiguration.ephemeral
             config.urlCache = nil
@@ -23,7 +23,7 @@ final class ProviderClient: NSObject, @unchecked Sendable {
             config.httpShouldSetCookies = false
             config.timeoutIntervalForRequest = patience
             config.timeoutIntervalForResource = 900
-            let pipe = Pipe(continuation)
+            let pipe = Pipe(continuation, whole: whole)
             let session = URLSession(configuration: config, delegate: pipe, delegateQueue: nil)
             var request = URLRequest(url: call.url, timeoutInterval: patience)
             request.httpMethod = call.method
@@ -55,13 +55,34 @@ final class ProviderClient: NSObject, @unchecked Sendable {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
+    /// Un archivo entero, sin tocarle un byte: para el sonido.
+    func download(_ call: HTTPCall, auth: [String: String], failed: (Int, Data) -> ProviderFailure, name: String) async throws -> Data {
+        var status = 0, body = Data()
+        do {
+            for try await part in stream(call, auth: auth, patience: 40, whole: true) {
+                switch part {
+                case .head(let code, _): status = code
+                case .body(let data): body = data
+                case .line: break
+                }
+            }
+        } catch let error as URLError { throw ProviderFailure.network(error.code, name: name) }
+        try Task.checkCancellation()
+        guard status == 200 else { throw failed(status, body) }
+        return body
+    }
+
     private final class Pipe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let out: AsyncThrowingStream<Part, Error>.Continuation
         private var status = 0
         private var buffer = Data()
         private static let most = 32_000_000
+        private let whole: Bool
 
-        init(_ out: AsyncThrowingStream<Part, Error>.Continuation) { self.out = out }
+        init(_ out: AsyncThrowingStream<Part, Error>.Continuation, whole: Bool) {
+            self.out = out
+            self.whole = whole
+        }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                         completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
@@ -76,7 +97,7 @@ final class ProviderClient: NSObject, @unchecked Sendable {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             guard buffer.count + data.count <= Self.most else { dataTask.cancel(); return }
             buffer.append(data)
-            guard status == 200 else { return }
+            guard status == 200, !whole else { return }
             // Se corta por renglón, en bytes: una letra con tilde puede llegar partida en dos.
             var start = buffer.startIndex
             while let end = buffer[start...].firstIndex(of: 0x0A) {
@@ -93,7 +114,7 @@ final class ProviderClient: NSObject, @unchecked Sendable {
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             if let error { out.finish(throwing: (error as? URLError) ?? URLError(.networkConnectionLost)) } else {
-                if status == 200 { if !buffer.isEmpty { yield(buffer) } } else { out.yield(.body(buffer)) }
+                if status == 200, !whole { if !buffer.isEmpty { yield(buffer) } } else { out.yield(.body(buffer)) }
                 out.finish()
             }
             session.finishTasksAndInvalidate()
