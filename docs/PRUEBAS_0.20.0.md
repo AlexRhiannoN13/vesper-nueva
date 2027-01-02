@@ -20,3 +20,5 @@ Se suma a `PRUEBAS_0.19.0.md`. Se instala encima. Las tareas ahora miran fotos y
 
 ## Para volver atrás
 Instalar encima el IPA de la 0.19.0. Una tarea con imágenes se sigue viendo, pero sus imágenes se abren recién al volver a la 0.20.0.
+
+Volver hasta la 0.14.0 con los datos de esta versión está comprobado con el código de las dos (`[solo lab:volver/vesper-0.15.0]`): charlas, gastos, saldos y ajustes se abren, y al regresar siguen. Una versión anterior no guarda lo que no conoce: después hay que prender otra vez el permiso de fotos, las herramientas de cada modelo y los topes de ElevenLabs.
