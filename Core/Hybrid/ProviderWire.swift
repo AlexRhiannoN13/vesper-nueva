@@ -41,8 +41,8 @@ enum ProviderWire {
         }
     }
 
-    private static func headers(_ kind: ProviderKind) -> [String: String] {
-        kind == .anthropic ? ["anthropic-version": "2023-06-01"] : [:]
+    static func headers(_ kind: ProviderKind) -> [String: String] {
+        kind == .anthropic ? ["anthropic-version": "2026-10-21"] : [:]
     }
 
     static func listCall(_ provider: ProviderConfig, next: String? = nil) throws -> HTTPCall {

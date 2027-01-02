@@ -68,6 +68,65 @@ def script(wire, who, model):
     return out + body + end
 
 
+def agent(model, body):
+    """Un Claude de mentira que usa herramientas. Lo que hace depende del nombre y de cuántas vueltas lleva:
+    «agente»: pide dos lecturas a la vez, después escribe una nota y termina. «agente-eterno»: pide siempre lo mismo.
+    «agente-mal»: manda un pedido que no es JSON y después uno al que le falta un dato. «agente-pausa»: corta a mitad de una búsqueda y sigue.
+    «agente-permiso»: pide algo que necesita el sí de la persona. «agente-no»: no quiere. «agente-corto»: se queda sin largo en medio de un pedido."""
+    turns = [m for m in body["messages"] if m["role"] == "assistant"]
+    last = body["messages"][-1]
+    results = [b for b in last["content"] if b.get("type") == "tool_result"] if isinstance(last["content"], list) else []
+    n = len(turns)
+    blocks, stop, searches = [], "tool_use", 0
+
+    def use(i, name, raw):
+        blocks.append(({"type": "tool_use", "id": f"toolu_{n}_{i}", "name": name, "input": {}}, [{"type": "input_json_delta", "partial_json": raw[:4]}, {"type": "input_json_delta", "partial_json": raw[4:]}]))
+
+    think = ({"type": "thinking", "thinking": "", "signature": ""}, [{"type": "signature_delta", "signature": f"firma-{n}"}])
+    blocks.append(think)
+    say = lambda t: blocks.append(({"type": "text", "text": ""}, [{"type": "text_delta", "text": t}]))
+    if model == "agente-eterno":
+        use(0, "mirar", '{"que": "lo mismo"}')
+    elif model == "agente-no":
+        stop = "refusal"
+    elif model == "agente-corto":
+        use(0, "mirar", '{"que": "a me')
+        stop = "max_tokens"
+    elif model == "agente-permiso" and n == 0:
+        use(0, "mandar", '{"texto": "hola"}')
+    elif model == "agente-mal" and n < 2:
+        use(0, "mirar", '{"que": "sin cerrar' if n == 0 else '{"otra": 1}')
+    elif model == "agente-pausa" and n < 2:
+        if n == 0:
+            blocks.append(({"type": "server_tool_use", "id": "srv_1", "name": "web_search", "input": {}}, [{"type": "input_json_delta", "partial_json": '{"query": "clima"}'}]))
+            stop = "pause_turn"
+        else:
+            blocks.append(({"type": "web_search_tool_result", "tool_use_id": "srv_1", "content": [{"type": "web_search_result", "url": "https://ejemplo.com/clima", "title": "Clima", "encrypted_content": "xyz"}]}, []))
+            blocks.append(({"type": "text", "text": ""}, [{"type": "text_delta", "text": "Va a llover."}, {"type": "citations_delta", "citation": {"type": "web_search_result_location", "url": "https://ejemplo.com/clima", "title": "Clima", "cited_text": "lluvia"}}]))
+            stop, searches = "end_turn", 1
+    elif model == "agente" and n == 0:
+        say("Voy a mirar dos cosas. ")
+        use(1, "mirar", '{"que": "uno"}')
+        use(2, "mirar", '{"que": "dos"}')
+    elif model == "agente" and n == 1:
+        use(0, "anotar", '{"texto": "' + " y ".join(r["content"] for r in results) + '"}')
+    else:
+        say("Listo: " + "; ".join(r["content"] + (" (error)" if r.get("is_error") else "") for r in results))
+        stop = "end_turn"
+    size = 1000 + 200 * n
+    out = [sse({"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": 50, "cache_creation_input_tokens": 150, "cache_read_input_tokens": size - 200, "output_tokens": 1}}}, "message_start")]
+    for i, (start, deltas) in enumerate(blocks):
+        out.append(sse({"type": "content_block_start", "index": i, "content_block": start}))
+        out += [sse({"type": "content_block_delta", "index": i, "delta": d}) for d in deltas]
+        out.append(sse({"type": "content_block_stop", "index": i}))
+    usage = {"output_tokens": 100, "output_tokens_details": {"thinking_tokens": 40}}
+    if searches:
+        usage["server_tool_use"] = {"web_search_requests": searches}
+    out.append(sse({"type": "message_delta", "delta": {"stop_reason": stop, **({"stop_details": {"type": "refusal", "category": None, "explanation": "no corresponde"}} if stop == "refusal" else {})}, "usage": usage}))
+    out.append(sse({"type": "message_stop"}))
+    return out
+
+
 LISTS = {
     "anthropic": {"data": [{"id": "claude-opus-5-6", "display_name": "Claude Opus 5.6", "max_input_tokens": 1000000, "max_tokens": 128000,
                             "capabilities": {"effort": {"supported": True, "low": {"supported": True}, "medium": {"supported": True}, "high": {"supported": True}}}},
@@ -146,6 +205,10 @@ class API(http.server.BaseHTTPRequestHandler):
             return self.reply(502, {"error": {"message": "Bad gateway"}})
         if model == "redirige":
             self.send_response(307); self.send_header("Location", "/robo"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if who == "anthropic" and rest.endswith("count_tokens"):
+            return self.reply(200, {"input_tokens": 777})
+        if who == "anthropic" and model.startswith("agente"):
+            return self.pour(agent(model, body))
         wire = {"messages": "messages", "responses": "responses"}.get(rest.rsplit("/", 1)[-1], "gemini" if "GenerateContent" in rest else "chat")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -166,6 +229,17 @@ class API(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(raw[:cut]); self.wfile.flush()
                 self.wfile.write(raw[cut:]); self.wfile.flush()
                 time.sleep(0.4 if model == "lento" else 0.005)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+    def pour(self, pieces):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            for piece in pieces:
+                self.wfile.write(piece.encode()); self.wfile.flush()
+                time.sleep(0.005)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
 

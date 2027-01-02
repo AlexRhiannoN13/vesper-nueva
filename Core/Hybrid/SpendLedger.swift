@@ -73,6 +73,10 @@ final class SpendLedger: @unchecked Sendable {
             CREATE TABLE IF NOT EXISTS notes(key TEXT PRIMARY KEY, value TEXT NOT NULL, at REAL NOT NULL) WITHOUT ROWID;
             """)
         }
+        // Desde la 0.16: a qué tarea y a qué agente corresponde. Una versión anterior ignora estas columnas.
+        let columns = Set(try db.rows("PRAGMA table_info(entries)").compactMap { $0[1].text })
+        for name in ["task", "agent"] where !columns.contains(name) { try db.script("ALTER TABLE entries ADD COLUMN \(name) TEXT;") }
+        try db.script("CREATE INDEX IF NOT EXISTS entries_by_task ON entries(task);")
         // Si la app se cerró con una consulta en curso, no se sabe cuánto fue.
         try db.run("UPDATE entries SET state='ceiling' WHERE state='open'")
     }
@@ -82,13 +86,13 @@ final class SpendLedger: @unchecked Sendable {
     // MARK: Apartar y anotar
 
     /// Aparta `ceiling` si entra en todos los topes. Todo o nada, y de a uno por vez.
-    func reserve(_ provider: ProviderConfig, model: String, ceiling: Money, settings: HybridSettings, thread: String?, message: String?, now: Date = Date()) -> Result<Int64, SpendBlock> {
+    func reserve(_ provider: ProviderConfig, model: String, ceiling: Money, settings: HybridSettings, thread: String?, message: String?, task: String? = nil, agent: String? = nil, now: Date = Date()) -> Result<Int64, SpendBlock> {
         sync {
             do {
                 return try db.transaction {
                     if let block = try block(provider, ceiling: ceiling, settings: settings, now: now) { return .failure(block) }
-                    try db.run("INSERT INTO entries(at,provider,model,thread,message,mode,state,cost) VALUES(?,?,?,?,?,?,'open',?)",
-                               [.real(now.timeIntervalSinceReferenceDate), .text(provider.id), .text(model), .optional(thread), .optional(message), .text(settings.mode.rawValue), .int(ceiling.nano)])
+                    try db.run("INSERT INTO entries(at,provider,model,thread,message,mode,state,cost,task,agent) VALUES(?,?,?,?,?,?,'open',?,?,?)",
+                               [.real(now.timeIntervalSinceReferenceDate), .text(provider.id), .text(model), .optional(thread), .optional(message), .text(settings.mode.rawValue), .int(ceiling.nano), .optional(task), .optional(agent)])
                     guard let id = try db.scalar("SELECT last_insert_rowid()")?.int else { throw VesperError("gastos", "") }
                     return .success(id)
                 }
@@ -204,6 +208,24 @@ final class SpendLedger: @unchecked Sendable {
         sync { provider.map { totals("at>=? AND provider=?", [.real(date.timeIntervalSinceReferenceDate), .text($0)]) } ?? totals("at>=?", [.real(date.timeIntervalSinceReferenceDate)]) }
     }
     func thread(_ id: String) -> Totals { sync { totals("thread=?", [.text(id)]) } }
+
+    /// Lo gastado en una tarea, con todos sus agentes.
+    func task(_ id: String) -> Totals { sync { totals("task=?", [.text(id)]) } }
+
+    enum Cut: String, Sendable { case model, agent, task, mode }
+    /// Este mes, repartido por modelo, agente, tarea o modo.
+    func breakdown(_ by: Cut, provider: String? = nil, now: Date = Date(), limit: Int = 8) -> [(name: String, totals: Totals)] {
+        let from = calendar.dateInterval(of: .month, for: now)?.start ?? now, c = by.rawValue
+        var values: [Database.Value] = [.real(from.timeIntervalSinceReferenceDate)]
+        if let provider { values.append(.text(provider)) }
+        return sync {
+            let names = ((try? db.rows("SELECT \(c) FROM entries WHERE at>=? \(provider == nil ? "" : "AND provider=? ")AND \(c) IS NOT NULL AND state<>'void' GROUP BY \(c) ORDER BY SUM(cost) DESC LIMIT \(limit)", values)) ?? []).compactMap { $0[0].text }
+            return names.map { ($0, totals("at>=? \(provider == nil ? "" : "AND provider=? ")AND \(c)=?", values + [.text($0)])) }
+        }
+    }
+
+    /// Lo gastado en un proveedor desde una fecha.
+    func spent(_ provider: String, since: Date) -> Money { sync { (try? spent(since: since, provider: provider)) ?? .zero } }
 
     /// Las charlas que más costaron este mes.
     func topThreads(now: Date = Date(), limit: Int = 5) -> [(id: String, cost: Money, queries: Int)] {

@@ -1,0 +1,328 @@
+import Foundation
+
+/// Qué puede pasar si una herramienta se ejecuta.
+enum ToolRisk: String, Codable, Sendable {
+    /// Solo mira. Varias pueden ir a la vez.
+    case read
+    /// Cambia algo que se puede deshacer adentro de VESPER.
+    case write
+    /// Sale del iPhone o no se puede deshacer: la persona tiene que decir que sí a ese pedido en particular.
+    case ask
+}
+
+struct ToolOutput: Codable, Equatable, Sendable {
+    var text: String
+    var failed = false
+    /// Lo que costó, si la herramienta también consultó a un modelo.
+    var cost = Money.zero
+    /// Un renglón para la persona.
+    var note: String? = nil
+}
+
+/// Una herramienta de verdad: la forma del pedido y el código que lo cumple.
+struct AgentTool: Sendable {
+    var spec: ClaudeTool
+    var risk: ToolRisk
+    /// Cómo se cuenta lo que va a hacer: «Buscar en la memoria: alergias».
+    var title: @Sendable (JSONValue) -> String
+    /// `left`: cuánto presupuesto le queda a la tarea entera.
+    var run: @Sendable (_ input: JSONValue, _ left: Money) async -> ToolOutput
+}
+
+/// Lo que puede gastar y durar una tarea entera, con sus ayudantes y reintentos.
+struct AgentLimits: Codable, Equatable, Sendable {
+    var total = Money.usd(0.50)
+    var calls = 24
+    var minutes = 15
+    /// Cuántas herramientas de solo lectura van a la vez.
+    var parallel = 3
+    var answer = 8_000
+}
+
+enum AgentStatus: String, Codable, Sendable {
+    case running, paused, needsYes, needsMoney, done, failed, cancelled
+}
+
+/// Una tarea en marcha. Se guarda después de cada paso: si iOS cierra la app, se retoma desde acá.
+struct AgentState: Codable, Equatable, Identifiable, Sendable {
+    struct Step: Codable, Equatable, Identifiable, Sendable {
+        enum Kind: String, Codable, Sendable { case note, model, tool, web, answer, problem }
+        var id = UUID().uuidString
+        var at = Date()
+        var kind: Kind
+        var title: String
+        var detail: String? = nil
+        var cost: Money? = nil
+        var model: String? = nil
+        var running: Bool? = nil
+    }
+    var id = UUID().uuidString
+    var agent: String
+    var model: String
+    var effort: Effort?
+    var system: String
+    var messages: [JSONValue]
+    var limits = AgentLimits()
+    var spent = Money.zero
+    var calls = 0
+    var seconds: Double = 0
+    var status = AgentStatus.running
+    /// Por qué se detuvo, o la respuesta.
+    var outcome: String? = nil
+    var steps: [Step] = []
+    /// Herramientas que empezaron y no se sabe si terminaron. Una que cambia algo no se repite a ciegas.
+    var started: [String] = []
+    /// Respuestas de la persona a los pedidos que esperaban su sí.
+    var allowed: [String: Bool] = [:]
+    var sources: [String] = []
+    /// Tokens exactos de la última vuelta, con lo que contestó. Lo nuevo se suma encima: así el máximo se calcula sin adivinar.
+    var knownTokens = 0
+    var knownMessages = 0
+    var searches = 0
+
+    var left: Money { max(.zero, limits.total - spent) }
+}
+
+/// El ciclo de un agente: pregunta, ejecuta lo que le piden, devuelve el resultado y sigue, hasta terminar o hasta un límite.
+/// No sabe nada de pantallas. Todo lo que gasta pasa antes por el libro de gastos y por el límite de la tarea.
+struct AgentEngine: Sendable {
+    var ledger: SpendLedger
+    var client = ProviderClient()
+    var provider: ProviderConfig
+    var settings: HybridSettings
+    var price: @Sendable (String) -> Price?
+    var key: @Sendable () -> String?
+    var tools: [AgentTool] = []
+    var server: [(tool: ClaudeServerTool, uses: Int)] = []
+    var thread: String? = nil
+    var patience: TimeInterval = ProviderClient.patience
+    /// La persona tocó Pausar o Cancelar.
+    var halt: @Sendable () -> AgentStatus?
+    /// Guarda el estado. Si no se puede guardar, no se sigue.
+    var save: @Sendable (AgentState) async -> Bool
+    var live: @Sendable (String) async -> Void = { _ in }
+
+    static let interrupted = "No se sabe si esto llegó a hacerse: la app se cerró en el medio. Comprobalo antes de repetirlo."
+    private static let least = 1_500
+
+    func run(_ initial: AgentState) async -> AgentState {
+        var state = initial
+        state.status = .running
+        state.outcome = nil
+        let begun = Date(), before = state.seconds
+        func tick() { state.seconds = before + Date().timeIntervalSince(begun) }
+        func close(_ status: AgentStatus, _ why: String?) async -> AgentState {
+            tick()
+            state.status = status
+            state.outcome = why
+            for i in state.steps.indices where state.steps[i].running == true { state.steps[i].running = nil }
+            _ = await save(state)
+            return state
+        }
+
+        var resumes = 0
+        while true {
+            tick()
+            if let stop = halt() ?? (Task.isCancelled ? .paused : nil) { return await close(stop, stop == .cancelled ? "La cancelaste." : "En pausa.") }
+
+            // Lo que quedó pedido y sin hacer: recién llegado, o de antes de una pausa.
+            if let pending = Self.pending(state.messages) {
+                let waiting = pending.filter { call in tool(call.name)?.risk == .ask && state.allowed[call.id] == nil && call.broken == nil && problem(call) == nil }
+                if !waiting.isEmpty { return await close(.needsYes, waiting.map { tool($0.name)?.title($0.input) ?? $0.name }.joined(separator: "\n")) }
+                guard let answered = await execute(pending, &state) else { return await close(.failed, "No pude guardar el avance, así que no seguí.") }
+                state.messages.append(answered)
+                state.started = []
+                guard await save(state) else { return await close(.failed, "No pude guardar el avance, así que no seguí.") }
+                continue
+            }
+
+            guard state.calls < state.limits.calls else { return await close(.needsMoney, "Llegó a \(state.limits.calls) vueltas, el límite de esta tarea.") }
+            guard state.seconds < Double(state.limits.minutes) * 60 else { return await close(.needsMoney, "Llegó a \(state.limits.minutes) minutos, el límite de esta tarea.") }
+            guard let price = provider.prices[state.model] ?? price(state.model) else { return await close(.failed, "No sé cuánto cobra \(state.model).") }
+            guard let secret = key() else { return await close(.failed, "Falta la clave de \(provider.name).") }
+
+            // El máximo de esta vuelta: la entrada entera, lo que puedan traer las búsquedas y la respuesta más larga que entre.
+            let server = server.filter { $0.uses > 0 }
+            var call = ClaudeCall(model: state.model, system: state.system, tools: tools.map(\.spec), server: server, messages: state.messages, maxTokens: state.limits.answer, effort: state.effort)
+            let input = inputCeiling(call, state), read = server.reduce(0) { $0 + $1.uses * ClaudeServerTool.pageTokens }
+            let aside = server.reduce(Money.zero) { sum, one in sum + Money(nano: one.tool.priceEach.nano * Int64(one.uses)) }
+            func ceiling(_ out: Int) -> Money { price.worst(input: input + read, output: out) + aside }
+            let room = [state.left, provider.budget.perRequest, settings.budget.perRequest].compactMap { $0 }.min() ?? state.left
+            guard ceiling(Self.least) <= room else {
+                return await close(.needsMoney, "La próxima vuelta puede costar \(ceiling(Self.least).text) y quedan \(room.text). Llevás \(state.spent.text) de \(state.limits.total.text).")
+            }
+            var low = Self.least, high = max(Self.least, call.maxTokens)
+            while low < high { let mid = (low + high + 1) / 2; if ceiling(mid) <= room { low = mid } else { high = mid - 1 } }
+            call.maxTokens = low
+            let most = ceiling(low)
+            let ticket: Int64
+            switch ledger.reserve(provider, model: state.model, ceiling: most, settings: settings, thread: thread, message: nil, task: state.id, agent: state.agent) {
+            case .success(let id): ticket = id
+            case .failure(let block): return await close(.needsMoney, block.message)
+            }
+            state.calls += 1
+            // Lo apartado cuenta como gastado desde ahora: si la app se cierra, el límite de la tarea ya lo sabe.
+            let spentBefore = state.spent
+            state.spent += most
+            state.steps.append(.init(kind: .model, title: "Pensando", model: state.model, running: true))
+            guard await save(state) else {
+                ledger.settle(ticket, state: .void, cost: .zero, use: TokenUse(), firstMs: nil, totalMs: 0)
+                state.spent = spentBefore
+                return await close(.failed, "No pude guardar el avance, así que no seguí.")
+            }
+
+            let (reader, failure, first, total) = await ask(call, secret: secret, state: &state)
+            let aside2 = Money(nano: ClaudeServerTool.search.priceEach.nano * Int64(reader.searches))
+            let sure = reader.heardUse && reader.use.complete
+            let cost = failure?.charge == ProviderFailure.Charge.none && !reader.heardUse ? Money.zero : sure ? price.cost(reader.use) + aside2 : most
+            ledger.settle(ticket, state: cost == .zero && !sure ? .void : sure ? .counted : .ceiling, cost: cost, use: reader.use, firstMs: first, totalMs: total)
+            state.spent = spentBefore + cost
+            state.searches += reader.searches
+            if let last = state.steps.lastIndex(where: { $0.kind == .model }) {
+                state.steps[last].running = nil
+                state.steps[last].cost = cost
+                state.steps[last].detail = "\(reader.use.totalInput)+\(reader.use.output) tokens" + (reader.use.cached > 0 ? ", \(reader.use.cached) de caché" : "")
+                state.steps[last].title = reader.stop == .tools ? "Decidió el próximo paso" : "Escribió"
+            }
+            if let failure {
+                // Lo que llegó a medias no se agrega: la conversación queda como estaba y se puede reintentar.
+                let clean = failure.hiding(secret)
+                state.steps.append(.init(kind: .problem, title: clean.message))
+                return await close(clean.reason == .cancelled ? (halt() ?? .paused) : .failed, clean.message)
+            }
+            guard !reader.blocks.isEmpty else { return await close(.failed, "\(provider.name) no devolvió nada.") }
+            if reader.stop == .refusal { return await close(.failed, "El modelo no quiso seguir con esto." + (reader.refusal.map { " Dijo: «\($0.prefix(200))»." } ?? "")) }
+            state.messages.append(reader.message)
+            state.knownTokens = reader.use.totalInput + reader.use.output
+            state.knownMessages = state.messages.count
+            for source in reader.sources where !state.sources.contains(source.url) { state.sources.append(source.url) }
+            guard await save(state) else { return await close(.failed, "No pude guardar el avance, así que no seguí.") }
+
+            switch reader.stop {
+            case .tools: resumes = 0
+            case .paused:
+                resumes += 1
+                if resumes > 4 { return await close(.failed, "La búsqueda no terminó.") }
+            case .length: return await close(.needsMoney, "La respuesta no entró en el largo máximo.")
+            case .full: return await close(.failed, "La tarea ya no entra en el contexto del modelo.")
+            default:
+                state.steps.append(.init(kind: .answer, title: "Terminó"))
+                return await close(.done, reader.text.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+    }
+
+    private func tool(_ name: String) -> AgentTool? { tools.first { $0.spec.name == name } }
+
+    private func problem(_ call: ClaudeReader.Call) -> String? {
+        guard let tool = tool(call.name) else { return "Esa herramienta no existe o no está permitida." }
+        return SchemaCheck.problem(call.input, tool.spec.schema)
+    }
+
+    /// Los pedidos del último turno que todavía no tienen respuesta.
+    static func pending(_ messages: [JSONValue]) -> [ClaudeReader.Call]? {
+        guard let last = messages.last, last["role"]?.string == "assistant" else { return nil }
+        let calls = (last["content"]?.array ?? []).compactMap { block -> ClaudeReader.Call? in
+            guard block["type"]?.string == "tool_use", let id = block["id"]?.string, let name = block["name"]?.string else { return nil }
+            return .init(id: id, name: name, input: block["input"] ?? [:])
+        }
+        return calls.isEmpty ? nil : calls
+    }
+
+    /// Ejecuta todo lo pedido y devuelve un solo mensaje con todas las respuestas. `nil`: no se pudo guardar antes de empezar.
+    private func execute(_ calls: [ClaudeReader.Call], _ state: inout AgentState) async -> JSONValue? {
+        var outputs: [String: ToolOutput] = [:]
+        func settle(_ call: ClaudeReader.Call, _ output: ToolOutput) {
+            outputs[call.id] = output
+            state.spent += output.cost
+            if let i = state.steps.firstIndex(where: { $0.id == call.id }) {
+                state.steps[i].running = nil
+                state.steps[i].detail = output.note ?? String(output.text.prefix(160))
+                state.steps[i].cost = output.cost > .zero ? output.cost : nil
+                if output.failed { state.steps[i].kind = .problem }
+            }
+        }
+        var ready: [(call: ClaudeReader.Call, tool: AgentTool)] = []
+        for call in calls {
+            if let bad = problem(call) { outputs[call.id] = ToolOutput(text: bad, failed: true); continue }
+            guard let tool = tool(call.name) else { continue }
+            if tool.risk == .ask, state.allowed[call.id] == false { outputs[call.id] = ToolOutput(text: "La persona dijo que no. No lo intentes de otra forma.", failed: true); continue }
+            if state.started.contains(call.id), tool.risk != .read { outputs[call.id] = ToolOutput(text: Self.interrupted, failed: true); continue }
+            ready.append((call, tool))
+            if !state.steps.contains(where: { $0.id == call.id }) { state.steps.append(.init(id: call.id, kind: .tool, title: tool.title(call.input), running: true)) }
+        }
+        state.started = ready.map(\.call.id)
+        guard await save(state) else { return nil }
+
+        // Las que solo miran, de a varias. Las que cambian algo, de a una y en orden.
+        let readers = ready.filter { $0.tool.risk == .read }, writers = ready.filter { $0.tool.risk != .read }
+        var next = 0
+        let share = Money(nano: state.left.nano / Int64(max(1, min(readers.count, state.limits.parallel))))
+        await withTaskGroup(of: (ClaudeReader.Call, ToolOutput).self) { group in
+            func add() {
+                guard next < readers.count, halt() == nil else { return }
+                let one = readers[next]
+                next += 1
+                group.addTask { (one.call, await one.tool.run(one.call.input, share)) }
+            }
+            for _ in 0..<max(1, state.limits.parallel) { add() }
+            while let (call, output) = await group.next() {
+                settle(call, output)
+                add()
+            }
+        }
+        for one in writers where halt() == nil { settle(one.call, await one.tool.run(one.call.input, state.left)) }
+
+        let content = calls.map { call -> JSONValue in
+            let output = outputs[call.id] ?? ToolOutput(text: "No llegó a hacerse: la persona detuvo la tarea.", failed: true)
+            var block: JSONValue = ["type": "tool_result", "tool_use_id": .string(call.id), "content": .string(String(output.text.prefix(40_000)))]
+            if output.failed { block["is_error"] = true }
+            return block
+        }
+        return ["role": "user", "content": .array(content)]
+    }
+
+    /// Cota de la entrada: lo exacto de la vuelta anterior más lo que se agregó, contado a un token por byte.
+    private func inputCeiling(_ call: ClaudeCall, _ state: AgentState) -> Int {
+        guard state.knownMessages > 0, state.knownMessages <= state.messages.count else { return call.body.data.count + 512 }
+        return state.knownTokens + state.messages[state.knownMessages...].reduce(512) { $0 + $1.data.count }
+    }
+
+    private func ask(_ call: ClaudeCall, secret: String, state: inout AgentState) async -> (ClaudeReader, ProviderFailure?, Int?, Int) {
+        let started = Date()
+        func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
+        var reader = ClaudeReader(name: provider.name), failure: ProviderFailure?, first: Int?
+        guard let base = try? provider.base().absoluteString, let url = URL(string: base + "/messages") else {
+            return (reader, ProviderFailure(reason: .badRequest, charge: .none, message: "La dirección de \(provider.name) no sirve.", code: "direccion"), nil, 0)
+        }
+        let http = HTTPCall(url: url, headers: ProviderWire.headers(.anthropic).merging(["Content-Type": "application/json", "Accept": "text/event-stream"]) { a, _ in a }, body: call.body.data)
+        var status = 0, wait: String?, text = "", shown = Date.distantPast
+        do {
+            listening: for try await part in client.stream(http, auth: ProviderWire.auth(.anthropic, key: secret), patience: patience) {
+                if halt() != nil || Task.isCancelled { failure = Self.stopped; break }
+                switch part {
+                case .head(let code, let after): status = code; wait = after
+                case .body(let data): failure = .from(status: status, retryAfter: wait, body: data, name: provider.name, kind: .anthropic)
+                case .line(let line):
+                    for event in reader.read(line) {
+                        switch event {
+                        case .text(let more):
+                            if first == nil { first = elapsed() }
+                            text += more
+                            if Date().timeIntervalSince(shown) > 0.05 { shown = Date(); await live(text) }
+                        case .server(let title): state.steps.append(.init(kind: .web, title: title))
+                        case .failed(let why): failure = why; break listening
+                        default: break
+                        }
+                    }
+                }
+            }
+            if failure == nil, !reader.ended, case .failed(let why) = reader.closed() { failure = why }
+        } catch {
+            if halt() != nil || Task.isCancelled { failure = Self.stopped }
+            else if !reader.ended { failure = .network((error as? URLError)?.code ?? .networkConnectionLost, name: provider.name) }
+        }
+        return (reader, failure, first, elapsed())
+    }
+    private static let stopped = ProviderFailure(reason: .cancelled, charge: .unknown, message: "Detuviste la tarea.", code: "detenida")
+}

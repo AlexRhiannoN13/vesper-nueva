@@ -11,7 +11,7 @@ final class HybridWireTests: XCTestCase {
     func testEachProviderGetsItsOwnShape() throws {
         let anthropic = try call(.anthropic), a = try body(anthropic)
         XCTAssertEqual(anthropic.url.absoluteString, "https://api.anthropic.com/v1/messages")
-        XCTAssertEqual(anthropic.headers["anthropic-version"], "2023-06-01")
+        XCTAssertEqual(anthropic.headers["anthropic-version"], "2026-10-21")
         XCTAssertEqual(a["system"] as? String, "Sos VESPER.")
         XCTAssertEqual(a["max_tokens"] as? Int, 900)
         XCTAssertEqual((a["messages"] as? [[String: Any]])?.count, 3)
