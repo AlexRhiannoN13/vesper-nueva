@@ -43,7 +43,8 @@ struct Money: Codable, Comparable, Hashable, Sendable {
     /// «US$ 0,0042». Lo chico se muestra con más decimales: redondearlo a cero sería mentir.
     var text: String {
         let value = abs(usd)
-        let format = value == 0 || value >= 1 ? "%.2f" : value >= 0.01 ? "%.3f" : value >= 0.0001 ? "%.4f" : "%.6f"
+        // Un monto redondo en centavos se escribe como siempre: «0,80» y no «0,800».
+        let format = nano % 10_000_000 == 0 || value >= 1 ? "%.2f" : value >= 0.01 ? "%.3f" : value >= 0.0001 ? "%.4f" : "%.6f"
         return (nano < 0 ? "−" : "") + "US$ " + String(format: format, value).replacingOccurrences(of: ".", with: ",")
     }
 

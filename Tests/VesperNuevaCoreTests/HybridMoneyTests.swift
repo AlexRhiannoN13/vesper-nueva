@@ -160,7 +160,7 @@ final class HybridMoneyTests: XCTestCase {
         let alerts = book.alerts(s, now: now).joined(separator: "\n")
         XCTAssertTrue(alerts.contains("tu tope de hoy"), alerts)
         XCTAssertTrue(alerts.contains("vence en"), alerts)
-        XCTAssertTrue(alerts.contains("le quedan US$ 0,150 de US$ 1,00"), alerts)
+        XCTAssertTrue(alerts.contains("le quedan US$ 0,15 de US$ 1,00"), alerts)
         let csv = book.csv(names: [p.id: "OpenAI"])
         XCTAssertEqual(csv.split(separator: "\n").count, 2)
         XCTAssertTrue(csv.contains("OpenAI,gpt-6-luna"))
