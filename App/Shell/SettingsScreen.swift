@@ -117,7 +117,7 @@ struct SettingsScreen: View {
             }
 
             VKCard(title: "Acerca de", symbol: "info.circle", accent: VK.muted) {
-                Text("VESPER Nueva \(AppModel.version). La charla, la memoria y la voz corren en el iPhone. Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís.")
+                Text("VESPER Nueva \(AppModel.version). La charla, la memoria y la voz corren en el iPhone. Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís, y los modelos de Proveedores, si los prendés.")
                     .font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

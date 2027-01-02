@@ -4,7 +4,7 @@ import XCTest
 final class HomeLayoutTests: XCTestCase {
     func testOnlyRealFeaturesAppear() {
         XCTAssertEqual(HomeLayout.factoryOrder, ["chat", "images", "agents", "memory", "settings"])
-        XCTAssertEqual(Feature.menuFeatures, [.agents, .models, .settings])
+        XCTAssertEqual(Feature.menuFeatures, [.agents, .models, .providers, .costs, .settings])
         XCTAssertFalse(Feature.allCases.contains { $0.rawValue == "voice" })
     }
 

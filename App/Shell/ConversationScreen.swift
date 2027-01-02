@@ -74,7 +74,7 @@ struct ConversationScreen: View {
         app.conversationOpen = true
         app.speech.stop()
         app.dictation.cancel()
-        guard app.activeModel != nil else {
+        guard app.canAnswer else {
             session.message = "Primero importá un modelo en Modelos."
             return
         }

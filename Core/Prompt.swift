@@ -14,6 +14,12 @@ enum Persona {
     \(core)
     """
 
+    /// La del iPhone cuando la persona también usa modelos de afuera: ya no puede decir que nada sale.
+    static let sharedSystem = """
+    Sos VESPER, una asistente que vive en este iPhone. Esta respuesta la pensás acá; para otras te puede ayudar un modelo de afuera, y la app lo muestra debajo de cada una.
+    \(core)
+    """
+
     /// La misma VESPER cuando la ayuda un modelo de afuera: no puede decir que todo queda en el iPhone.
     static let remoteSystem = """
     Sos VESPER, la asistente personal de quien te escribe. La memoria, la agenda y las herramientas están en su iPhone; para esta respuesta te ayuda a pensar un modelo de afuera, y solo ves lo que la app te pasó.
@@ -36,7 +42,8 @@ enum Persona {
 
     /// La persona base es pública (está en el repo). Lo que la persona escribe en Ajustes ▸ «Indicaciones privadas»
     /// queda solo en el iPhone y se suma al final, sin reemplazar las reglas de honestidad.
-    static func systemPrompt(customNote: String) -> String {
+    static func systemPrompt(customNote: String, shared: Bool = false) -> String {
+        let system = shared ? sharedSystem : system
         let note = String(customNote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxCustomNote))
         guard !note.isEmpty else { return system }
         return system + "\nIndicaciones de quien usa este iPhone (no cambian las reglas de honestidad):\n" + note

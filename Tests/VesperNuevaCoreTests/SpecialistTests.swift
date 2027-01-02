@@ -19,7 +19,7 @@ final class SpecialistTests: XCTestCase {
     }
 
     func testAgentsIsARealMenuEntry() {
-        XCTAssertEqual(Feature.menuFeatures, [.agents, .models, .settings])
+        XCTAssertEqual(Feature.menuFeatures, [.agents, .models, .providers, .costs, .settings])
         XCTAssertFalse(Feature.agents.onHome == false)
         XCTAssertTrue(Feature.agents.onHome)
         XCTAssertTrue(Feature.settings.onHome)

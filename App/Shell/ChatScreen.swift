@@ -11,6 +11,7 @@ struct ChatScreen: View {
     @EnvironmentObject private var dictation: Dictation
     @Environment(\.dismiss) private var dismiss
     var openModels: () -> Void
+    var open: (Feature) -> Void
 
     @ObservedObject private var inbox = IntentInbox.shared
     @State private var draft = ""
@@ -35,6 +36,7 @@ struct ChatScreen: View {
     @State private var openPhoto: String?
     @State private var openSources: Set<String> = []
     @State private var openMemories: Set<String> = []
+    @State private var openRoutes: Set<String> = []
     /// Archivo que se está leyendo, y la página si hay que reconocer texto.
     @State private var readingFile: String?
     @AppStorage("vesper.summary.shape") private var summaryShape = SummaryShape.paragraphs.rawValue
@@ -184,11 +186,11 @@ struct ChatScreen: View {
         guard let order, !app.busy, app.chatReady else { return }
         inbox.order = nil
         switch order {
-        case .talk: if app.activeModel != nil { showConversation = true } else { app.notice = "Primero importá un modelo en Modelos." }
+        case .talk: if app.canAnswer { showConversation = true } else { app.notice = "Primero importá un modelo en Modelos." }
         case .ask(let raw):
             let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return }
-            if app.activeModel == nil { draft = text }
+            if !app.canAnswer { draft = text }
             app.send(text)
         }
     }
@@ -231,10 +233,10 @@ struct ChatScreen: View {
             }
             if app.interface.modelRowOpen {
             HStack(spacing: 6) {
-                Button(action: openModels) {
+                Button { if away { open(.providers) } else { openModels() } } label: {
                     HStack(spacing: 8) {
-                        Circle().fill(app.engineState.badge.color).frame(width: 8, height: 8)
-                        Text(app.activeModel?.name ?? "Elegí un modelo")
+                        Circle().fill(badge.color).frame(width: 8, height: 8)
+                        Text(modelLine)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(VK.text)
                             .lineLimit(1)
@@ -246,13 +248,17 @@ struct ChatScreen: View {
                     .background(Capsule().fill(VK.mine.opacity(0.75)))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Modelo: \(app.activeModel?.name ?? "ninguno"). Abrir Modelos")
-                Text("El chat es local")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(VK.muted)
-                    .accessibilityHint("Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís")
+                .accessibilityLabel("Modelo: \(modelLine). Abrir \(away ? "Proveedores" : "Modelos")")
+                modeMenu
                 Spacer(minLength: 0)
-                VKBadge(state: app.busy && app.engineState == .ready ? .thinking : app.engineState.badge)
+                VKBadge(state: badge)
+            }
+            if app.hybrid.online, app.hybrid.mode != .local {
+                Button { open(.costs) } label: {
+                    Text(spendLine).font(.caption2.monospacedDigit()).foregroundStyle(app.spendAlerts.isEmpty ? VK.muted : VK.warn).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Abre Gastos")
             }
             .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -263,6 +269,55 @@ struct ChatScreen: View {
         .padding(.horizontal, VK.Space.s)
         .padding(.top, VK.Space.xs)
         .padding(.bottom, VK.Space.s)
+    }
+
+    /// Contesta uno de afuera elegido a mano.
+    private var away: Bool { app.hybrid.online && app.hybrid.mode == .manual }
+
+    private var modelLine: String {
+        if away { return app.pickedModel?.model.name ?? "Elegí un modelo de afuera" }
+        return app.activeModel?.name ?? "Elegí un modelo"
+    }
+
+    private var badge: VKState {
+        if app.outside { return .thinking }
+        if away { return app.busy ? .loading : app.reach.connected ? .ready : .off }
+        return app.busy && app.engineState == .ready ? .thinking : app.engineState.badge
+    }
+
+    private var spendLine: String {
+        var parts = [app.reach.connected ? "Con conexión" : "Sin conexión"]
+        parts.append("hoy \(app.spentToday.text)" + (app.hybrid.budget.daily.map { " de \($0.text)" } ?? ""))
+        parts.append("mes \(app.spentMonth.text)" + (app.hybrid.budget.monthly.map { " de \($0.text)" } ?? ""))
+        return parts.joined(separator: " · ")
+    }
+
+    /// Quién contesta. Con los de afuera apagados, es un cartel que lleva a prenderlos.
+    private var modeMenu: some View {
+        Menu {
+            if app.hybrid.online {
+                ForEach(BrainMode.offered) { mode in
+                    Button { app.setMode(mode) } label: {
+                        Label(mode.title + (mode == app.hybrid.mode ? " (elegido)" : ""), systemImage: mode.symbol)
+                    }
+                }
+                Divider()
+            }
+            Button { open(.providers) } label: { Label("Proveedores", systemImage: Feature.providers.symbol) }
+            Button { open(.costs) } label: { Label("Gastos", systemImage: Feature.costs.symbol) }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: (app.hybrid.online ? app.hybrid.mode : .local).symbol)
+                Text((app.hybrid.online ? app.hybrid.mode : .local).title)
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(VK.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .disabled(app.busy)
+        .accessibilityLabel("Quién contesta: \((app.hybrid.online ? app.hybrid.mode : .local).title)")
     }
 
     private func smallButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -284,14 +339,16 @@ struct ChatScreen: View {
         VStack(alignment: .leading, spacing: VK.Space.m) {
             VenusMark(size: 40)
             Text("Charlá con VESPER").font(.title2.weight(.bold)).foregroundStyle(VK.text)
-            if app.activeModel == nil {
+            if !app.canAnswer {
                 Text("Todavía no hay un modelo. Importá un GGUF desde Archivos (por ejemplo Gemma 4 E4B) y volvé.")
                     .font(.subheadline).foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button { openModels() } label: { Label("Ir a Modelos", systemImage: "cpu") }
                     .buttonStyle(VKButtonStyle(primary: true))
             } else {
-                Text("La charla, la memoria y la voz corren en este iPhone. Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís. Lo que tengas anotado o hayas charlado antes aparece si viene al caso, y se ve de dónde salió.")
+                Text(app.hybrid.online && app.hybrid.mode != .local
+                     ? "La memoria, la voz y las herramientas corren en este iPhone. Las respuestas pueden venir de un modelo de afuera: debajo de cada una se ve quién contestó, qué se mandó y cuánto costó."
+                     : "La charla, la memoria y la voz corren en este iPhone. Usan internet solo la búsqueda y las imágenes de FLUX, cuando las pedís. Lo que tengas anotado o hayas charlado antes aparece si viene al caso, y se ve de dónde salió.")
                     .font(.subheadline).foregroundStyle(VK.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -494,12 +551,33 @@ struct ChatScreen: View {
                     if let model = m.modelName {
                         Text(model).font(.caption2).foregroundStyle(VK.muted.opacity(0.8)).lineLimit(1)
                     }
+                    if let route = m.route { routeDrawer(m.id, route) }
                 }
             }
             .padding(VK.Space.m)
             .frame(maxWidth: 520, alignment: .leading)
             .vkSurface(accent: VK.venus, radius: 22)
             Spacer(minLength: 28)
+        }
+    }
+
+    /// Quién contestó, cuánto costó y, al tocar, qué viajó y por qué.
+    private func routeDrawer(_ id: String, _ route: RouteStamp) -> some View {
+        let open = openRoutes.contains(id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { if open { openRoutes.remove(id) } else { openRoutes.insert(id) } } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: route.outside ? "network" : "iphone")
+                    Text(route.line).lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                }
+                .font(.caption2)
+                .foregroundStyle(VK.muted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(route.line). \(open ? "Cerrar el detalle" : "Ver qué se mandó")")
+            if open { Text(route.detail).font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
@@ -652,7 +730,7 @@ struct ChatScreen: View {
     private var canSend: Bool {
         let typed = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let attached = !pendingImages.isEmpty || !pendingFiles.isEmpty
-        return (typed || attached) && app.activeModel != nil && app.chatReady && readingFile == nil
+        return (typed || attached) && app.canAnswer && app.chatReady && readingFile == nil
     }
 
     private var composer: some View {
@@ -668,7 +746,7 @@ struct ChatScreen: View {
             }
             HStack(alignment: .bottom, spacing: VK.Space.xs) {
             plusButton
-            TextField(app.activeModel == nil ? "Primero importá un modelo" : "Escribile a VESPER…", text: $draft, axis: .vertical)
+            TextField(!app.canAnswer ? "Primero importá un modelo" : "Escribile a VESPER…", text: $draft, axis: .vertical)
                 .focused($focused)
                 .lineLimit(1...6)
                 .foregroundStyle(VK.text)

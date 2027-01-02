@@ -29,7 +29,7 @@ struct RemoteAgentCard: View {
                 Stepper(app.remote.history == 0 ? "Manda solo la pregunta" : "Manda también \(app.remote.history) mensajes anteriores", value: $app.remote.history, in: 0...10, step: 2)
                     .font(.subheadline)
             }
-            Text("Nunca van tus indicaciones privadas, la memoria, los archivos ni las fotos.")
+            Text("Nunca van tus indicaciones privadas, la memoria, los archivos ni las fotos. Lo que preguntes por acá no entra en los topes de Gastos: para un servicio que cobra, usá Proveedores.")
                 .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
         }
     }

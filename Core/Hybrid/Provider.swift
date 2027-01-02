@@ -185,7 +185,8 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
         automatic = (try? c.decodeIfPresent(Bool.self, forKey: .automatic)) ?? nil ?? false
         priority = min(5, max(1, (try? c.decodeIfPresent(Int.self, forKey: .priority)) ?? nil ?? 3))
         let saved = (try? c.decodeIfPresent(Billing.self, forKey: .billing)) ?? nil
-        billing = saved.flatMap { kind.billings.contains($0) ? $0 : nil } ?? kind.billings[0]
+        let allowed = kind.billings
+        billing = saved.flatMap { allowed.contains($0) ? $0 : nil } ?? allowed[0]
         share = (try? c.decodeIfPresent(SharePolicy.self, forKey: .share)) ?? nil ?? SharePolicy()
         budget = (try? c.decodeIfPresent(Budget.self, forKey: .budget)) ?? nil ?? Budget()
         favorites = (try? c.decodeIfPresent([String].self, forKey: .favorites)) ?? nil ?? []
@@ -224,6 +225,8 @@ struct ModelRef: Codable, Hashable, Sendable {
 /// Quién contesta.
 enum BrainMode: String, Codable, CaseIterable, Sendable, Identifiable {
     case local, manual, automatic, hybrid
+    /// Los que esta versión ofrece. Automático e Híbrido llegan en la 0.15.
+    static let offered: [BrainMode] = [.local, .manual]
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -275,6 +278,8 @@ struct HybridSettings: Codable, Equatable, Sendable {
     var maxAnswer = 2048
     /// Cuánto de la charla puede viajar, en tokens aproximados.
     var maxContext = 6000
+    /// Cuánto se le pide que piense a un modelo de afuera. Lo que piensa se cobra.
+    var effort = Effort.low
 
     static let key = "vesper.nueva.hybrid.v1"
     static let answerChoices = [512, 1024, 2048, 4096, 8192]
@@ -297,6 +302,7 @@ struct HybridSettings: Codable, Equatable, Sendable {
         fallbackLocal = (try? c.decodeIfPresent(Bool.self, forKey: .fallbackLocal)) ?? nil ?? true
         preference = (try? c.decodeIfPresent(RoutePreference.self, forKey: .preference)) ?? nil ?? .balanced
         maxAnswer = min(8192, max(256, (try? c.decodeIfPresent(Int.self, forKey: .maxAnswer)) ?? nil ?? d.maxAnswer))
+        effort = (try? c.decodeIfPresent(Effort.self, forKey: .effort)) ?? nil ?? .low
         maxContext = min(64000, max(1000, (try? c.decodeIfPresent(Int.self, forKey: .maxContext)) ?? nil ?? d.maxContext))
     }
 

@@ -52,7 +52,7 @@ extension AppModel {
         speech.stop()
         dictation.cancel()
         conversationOpen = false
-        if let id = streamingID, toolJob == nil { markInterrupted(id, text: streamingText, reason: "segundo_plano") }
+        if let id = streamingID, toolJob == nil, !outside { markInterrupted(id, text: streamingText, reason: "segundo_plano") }
         // iOS da unos segundos para terminar de escribir en la base.
         let app = UIApplication.shared
         let token = app.beginBackgroundTask()

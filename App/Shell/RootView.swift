@@ -24,12 +24,14 @@ struct RootView: View {
 
     @ViewBuilder private func screen(for feature: Feature) -> some View {
         switch feature {
-        case .chat: ChatScreen { path.append(.models) }
+        case .chat: ChatScreen(openModels: { path.append(.models) }, open: { path.append($0) })
         case .images: ImageGenStudio().environmentObject(app.images)
         case .agents: AgentsScreen()
         case .models: ModelsScreen()
         case .settings: SettingsScreen { path.append(.models) }
         case .memory: MemoryScreen()
+        case .providers: ProvidersScreen { path.append(.costs) }
+        case .costs: CostsScreen { path.append(.providers) }
         }
     }
 }

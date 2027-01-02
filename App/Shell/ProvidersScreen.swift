@@ -1,0 +1,419 @@
+import SwiftUI
+
+/// Modelos de afuera: quién contesta, con qué clave, qué puede recibir y hasta cuánto puede gastar.
+struct ProvidersScreen: View {
+    @EnvironmentObject private var app: AppModel
+    var openCosts: () -> Void
+    @State private var editing: ProviderConfig?
+    @State private var choosing = false
+
+    private let accent = VK.accent(Feature.providers.accentHex)
+
+    var body: some View {
+        VKScreen(title: "Proveedores", purpose: Feature.providers.subtitle, symbol: Feature.providers.symbol, accent: accent) {
+            brainCard
+            listCard
+            if app.hybrid.online { travelCard }
+        }
+        .sheet(item: $editing) { ProviderSheet(id: $0.id).environmentObject(app) }
+        .sheet(isPresented: $choosing) { ModelPickerSheet().environmentObject(app) }
+    }
+
+    private var brainCard: some View {
+        VKCard(title: "Quién contesta", symbol: "brain.head.profile", accent: accent,
+               caption: "Con esto apagado no sale nada del iPhone y VESPER funciona como siempre.") {
+            Toggle("Usar modelos de afuera", isOn: $app.hybrid.online).tint(VK.venus).disabled(app.busy)
+            if app.hybrid.online {
+                ForEach(BrainMode.offered) { mode in
+                    let on = app.hybrid.mode == mode
+                    Button { app.setMode(mode) } label: {
+                        HStack(spacing: VK.Space.m) {
+                            Image(systemName: mode.symbol).foregroundStyle(on ? VK.venusText : VK.muted).frame(width: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(mode.title).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                                Text(mode.detail).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                            if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(VK.venusText) }
+                        }
+                        .padding(VK.Space.s)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? VK.mine : VK.card))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(on ? VK.venus : VK.line, lineWidth: on ? 1.5 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(app.busy)
+                    .accessibilityLabel("Modo \(mode.title)\(on ? ", elegido" : "")")
+                }
+                if app.hybrid.mode == .manual {
+                    Button { choosing = true } label: {
+                        Label(app.pickedModel.map { "\($0.model.name) · \($0.provider.name)" } ?? "Elegir el modelo", systemImage: "cpu")
+                    }
+                    .buttonStyle(VKButtonStyle(primary: app.pickedModel == nil))
+                    .accessibilityIdentifier("elegir-modelo")
+                }
+                Toggle(isOn: $app.hybrid.fallbackLocal) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Si falla, contesta el iPhone").foregroundStyle(VK.text)
+                        Text("Se ve en la respuesta. No se reintenta solo: no se paga dos veces.").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(VK.venus)
+            }
+        }
+    }
+
+    private var listCard: some View {
+        VKCard(title: "Proveedores", symbol: Feature.providers.symbol, accent: accent,
+               caption: "Cada uno tiene su clave, sus permisos y sus topes. Las claves van al Llavero de este iPhone y no salen en el respaldo.") {
+            VStack(spacing: VK.Space.s) {
+                ForEach(app.hybrid.providers) { provider in row(provider) }
+            }
+            Button {
+                let fresh = ProviderConfig(kind: .custom, name: "Mi servidor")
+                app.hybrid.providers.append(fresh)
+                editing = fresh
+            } label: { Label("Agregar uno compatible con OpenAI", systemImage: "plus") }
+                .buttonStyle(VKButtonStyle())
+            Button { openCosts() } label: { Label("Abrir Gastos", systemImage: Feature.costs.symbol) }
+                .buttonStyle(VKButtonStyle())
+        }
+    }
+
+    private func row(_ provider: ProviderConfig) -> some View {
+        let key = ProviderKeys.has(provider)
+        let state: (String, Color) = !provider.enabled ? ("Apagado", VK.muted) : provider.needsKey && !key ? ("Falta la clave", VK.warn) : ("Listo", VK.ok)
+        return Button { editing = provider } label: {
+            HStack(spacing: VK.Space.s) {
+                Circle().fill(state.1).frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                    Text(state.0 + (provider.enabled ? " · " + provider.billing.title : "")).font(.caption).foregroundStyle(VK.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(VK.muted)
+            }
+            .padding(VK.Space.s)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(VK.mine.opacity(0.6)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(provider.name), \(state.0). Configurar")
+    }
+
+    private var travelCard: some View {
+        VKCard(title: "Cuánto viaja y cuánto escribe", symbol: "arrow.up.arrow.down", accent: accent,
+               caption: "Vale para todos. Más charla y más largo cuestan más. Qué puede recibir cada uno se elige en su ficha.") {
+            picker("Charla que puede viajar", $app.hybrid.maxContext, HybridSettings.contextChoices) { "\($0 / 1000)k" }
+            picker("Respuesta, como mucho", $app.hybrid.maxAnswer, HybridSettings.answerChoices) { "\($0)" }
+            Text("En tokens. Si el tope por consulta no alcanza, VESPER pide una respuesta más corta.").font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cuánto piensa antes de contestar").font(.subheadline).foregroundStyle(VK.text)
+                Picker("Cuánto piensa", selection: $app.hybrid.effort) {
+                    Text("Nada").tag(Effort.none)
+                    Text("Poco").tag(Effort.low)
+                    Text("Medio").tag(Effort.medium)
+                    Text("Mucho").tag(Effort.high)
+                }
+                .pickerStyle(.segmented)
+                Text("Lo que piensa se cobra como respuesta. Si el modelo no acepta ese nivel, usa el más cercano.").font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func picker(_ title: String, _ value: Binding<Int>, _ choices: [Int], _ label: @escaping (Int) -> String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.subheadline).foregroundStyle(VK.text)
+            Picker(title, selection: value) { ForEach(choices, id: \.self) { Text(label($0)).tag($0) } }.pickerStyle(.segmented)
+        }
+    }
+}
+
+/// Un monto que se puede dejar vacío.
+struct MoneyField: View {
+    var title: String
+    @Binding var value: Money?
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack {
+            Text(title).font(.subheadline).foregroundStyle(VK.text)
+            Spacer()
+            Text("US$").font(.caption).foregroundStyle(VK.muted)
+            TextField("sin tope", text: $text)
+                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).focused($focused)
+                .frame(width: 92).padding(6)
+                .background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(VK.field))
+                .foregroundStyle(wrong ? VK.danger : VK.text)
+                .accessibilityLabel(title)
+        }
+        .onAppear { text = value.map(Self.plain) ?? "" }
+        .onChange(of: text) { _, now in
+            guard focused else { return }
+            if now.trimmingCharacters(in: .whitespaces).isEmpty { value = nil } else if let money = Money.parse(now) { value = money }
+        }
+        .onChange(of: focused) { _, on in if !on { text = value.map(Self.plain) ?? "" } }
+    }
+    private var wrong: Bool { !text.isEmpty && Money.parse(text) == nil }
+    static func plain(_ money: Money) -> String {
+        var out = String(format: "%.4f", money.usd)
+        while out.hasSuffix("0") { out.removeLast() }
+        if out.hasSuffix(".") { out.removeLast() }
+        return out.replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+/// La ficha de un proveedor.
+struct ProviderSheet: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+    @State private var key = ""
+    @State private var hasKey = false
+    @State private var confirm = false
+
+    private var provider: Binding<ProviderConfig> {
+        Binding(get: { app.hybrid.provider(id) ?? ProviderConfig(kind: .custom, id: id) },
+                set: { fresh in if let i = app.hybrid.providers.firstIndex(where: { $0.id == id }) { app.hybrid.providers[i] = fresh } })
+    }
+    private var kind: ProviderKind { provider.wrappedValue.kind }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: VK.Space.l) {
+                    accessCard
+                    shareCard
+                    moneyCard
+                    Button(role: .destructive) { confirm = true } label: {
+                        Label(kind == .custom ? "Eliminar este proveedor" : "Borrar la clave y volver a fábrica", systemImage: "trash")
+                    }
+                    .buttonStyle(VKButtonStyle())
+                    .disabled(app.busy)
+                    .confirmationDialog("¿Borrar la clave y la configuración de \(provider.wrappedValue.name)?", isPresented: $confirm, titleVisibility: .visible) {
+                        Button("Borrar", role: .destructive) { app.removeProvider(id); dismiss() }
+                        Button("Cancelar", role: .cancel) {}
+                    } message: { Text("El historial de gastos y los saldos anotados quedan.") }
+                }
+                .padding(VK.Space.m)
+            }
+            .vkKeyboardDismiss()
+            .background(VK.bg.ignoresSafeArea())
+            .navigationTitle(provider.wrappedValue.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } } }
+        }
+        .onAppear { hasKey = ProviderKeys.has(provider.wrappedValue) }
+        .onChange(of: provider.wrappedValue.address) { _, _ in hasKey = ProviderKeys.has(provider.wrappedValue) }
+    }
+
+    private var accessCard: some View {
+        VKCard(title: "Acceso", symbol: "key", caption: kind.privacy) {
+            Toggle("Permitir que VESPER lo use", isOn: provider.enabled).tint(VK.venus)
+            if kind == .custom { field("Nombre", "Mi servidor", provider.name) }
+            field("Dirección", "https://…/v1", provider.address).keyboardType(.URL)
+            if let problem = addressProblem { Text(problem).font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }
+            SecureField(hasKey ? "Hay una clave guardada. Pegá otra para reemplazarla" : kind == .custom ? "Clave, si pide una" : "Pegá tu clave", text: $key)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().foregroundStyle(VK.text)
+                .padding(VK.Space.s).background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(VK.field))
+                .accessibilityLabel("Clave")
+            HStack {
+                Button {
+                    if app.saveKey(key, for: id) { key = ""; hasKey = true } else { app.providerNotes[id] = "Esa clave no sirve: revisá que no tenga espacios y que la dirección esté bien." }
+                } label: { Text(hasKey ? "Reemplazar" : "Guardar") }
+                    .buttonStyle(VKButtonStyle(primary: !key.isEmpty)).disabled(key.isEmpty)
+                Button { app.verify(id) } label: { Text(app.checking.contains(id) ? "Probando…" : "Verificar") }
+                    .buttonStyle(VKButtonStyle()).disabled(app.checking.contains(id) || (!hasKey && kind != .custom))
+                if hasKey {
+                    Button { ProviderKeys.clear(provider.wrappedValue); hasKey = false; app.providerNotes[id] = "Clave borrada." } label: { Image(systemName: "trash") }
+                        .buttonStyle(VKButtonStyle()).accessibilityLabel("Borrar la clave")
+                }
+            }
+            if let note = app.providerNotes[id] { Text(note).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true) }
+            Text("Verificar pide la lista de modelos: no gasta tokens." + (app.catalogDates[id].map { " Última lista: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""))
+                .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var addressProblem: String? {
+        do {
+            let url = try provider.wrappedValue.base()
+            return url.host == URL(string: kind.address)?.host || kind == .custom ? nil : "No es la dirección de fábrica. La clave guardada para otra dirección no se usa acá."
+        } catch { return provider.wrappedValue.address.isEmpty ? nil : (error as? VesperError)?.message }
+    }
+
+    private var shareCard: some View {
+        VKCard(title: "Qué puede recibir", symbol: "hand.raised", caption: "Siempre va tu pregunta. Lo demás, solo si lo prendés. Algo que parezca una clave o una tarjeta no sale nunca.") {
+            Picker("Mensajes anteriores", selection: provider.share.history) {
+                ForEach(SharePolicy.historyChoices, id: \.self) { Text($0 == 0 ? "Ninguno" : "\($0) mensajes anteriores").tag($0) }
+            }
+            .tint(VK.venusText)
+            toggle("Resumen de la charla", "Para que siga el hilo de lo más viejo.", provider.share.summary)
+            toggle("Recuerdos", "Solo las fichas que vengan al caso.", provider.share.memory)
+            if provider.wrappedValue.share.memory { toggle("Pedazos de otras charlas", "Solo los que vengan al caso.", provider.share.pastChats) }
+            toggle("Indicaciones privadas", "Las que escribiste en Configuración.", provider.share.notes)
+            toggle("Archivos", "El texto de los PDF y documentos que adjuntes. Las fotos no salen.", provider.share.files)
+        }
+    }
+
+    private var moneyCard: some View {
+        VKCard(title: "Plata", symbol: Feature.costs.symbol, accent: VK.accent(Feature.costs.accentHex), caption: kind.balance) {
+            if kind.billings.count > 1 {
+                Picker("Cómo cobra", selection: provider.billing) { ForEach(kind.billings, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+            }
+            switch provider.wrappedValue.billing {
+            case .prepaid: Text("No manda nada si no hay saldo anotado en Gastos.").font(.caption).foregroundStyle(VK.muted)
+            case .free: Text("Elegilo solo si tu cuenta está en el plan gratis: VESPER no cuenta costo.").font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
+            case .postpaid: Text("Te cobra lo que uses. Necesita un tope por mes.").font(.caption).foregroundStyle(VK.warn)
+            case .own: Text("No se cuenta costo.").font(.caption).foregroundStyle(VK.muted)
+            }
+            if provider.wrappedValue.billing.chargesMoney {
+                MoneyField(title: "Tope por consulta", value: provider.budget.perRequest)
+                MoneyField(title: "Tope por día", value: provider.budget.daily)
+                MoneyField(title: "Tope por mes", value: provider.budget.monthly)
+                Text("Los topes generales de Gastos también valen: manda el más bajo.").font(.caption2).foregroundStyle(VK.muted)
+            }
+        }
+    }
+
+    private func field(_ title: String, _ hint: String, _ value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(VK.muted)
+            TextField(hint, text: value).textInputAutocapitalization(.never).autocorrectionDisabled().font(.subheadline).foregroundStyle(VK.text)
+                .accessibilityLabel(title)
+        }
+    }
+    private func toggle(_ title: String, _ detail: String, _ value: Binding<Bool>) -> some View {
+        Toggle(isOn: value) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(VK.text)
+                Text(detail).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(VK.venus)
+    }
+}
+
+/// Elegir el modelo de Manual, marcar favoritos y escribir un precio que falte.
+struct ModelPickerSheet: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var typed = ""
+    @State private var pricing: Priced?
+
+    private struct Priced: Identifiable { var provider: String; var model: ModelInfo; var id: String { provider + model.id } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let ready = app.hybrid.providers.filter(\.enabled)
+                if ready.isEmpty { Text("Primero prendé un proveedor y guardá su clave.").foregroundStyle(VK.muted) }
+                ForEach(ready) { provider in
+                    Section(provider.name) {
+                        let models = list(provider)
+                        if models.isEmpty { Text(app.catalogs[provider.id] == nil ? "Tocá «Verificar» en su ficha para traer la lista." : "Nada con ese nombre.").font(.footnote).foregroundStyle(VK.muted) }
+                        ForEach(models) { row($0, provider) }
+                        if !search.isEmpty, !models.contains(where: { $0.id == search }) {
+                            Button("Usar «\(search)» tal cual") { pick(search, provider) }.font(.footnote)
+                        }
+                    }
+                    .listRowBackground(VK.card)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(VK.bg.ignoresSafeArea())
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar modelo")
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .navigationTitle("Modelo de afuera")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
+            .sheet(item: $pricing) { PriceSheet(provider: $0.provider, model: $0.model).environmentObject(app).presentationDetents([.medium]) }
+        }
+    }
+
+    /// Los favoritos primero.
+    private func list(_ provider: ProviderConfig) -> [ModelInfo] {
+        let all = (app.catalogs[provider.id] ?? []).filter { search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search) }
+        return all.filter { provider.favorites.contains($0.id) } + all.filter { !provider.favorites.contains($0.id) }
+    }
+
+    private func row(_ model: ModelInfo, _ provider: ProviderConfig) -> some View {
+        let chosen = app.hybrid.picked == ModelRef(provider: provider.id, model: model.id), star = provider.favorites.contains(model.id)
+        return HStack(spacing: VK.Space.s) {
+            Button { pick(model.id, provider) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.name).foregroundStyle(VK.text)
+                    Text(detail(model, provider)).font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Usar \(model.name)")
+            if chosen { Image(systemName: "checkmark").foregroundStyle(VK.venusText) }
+            if provider.billing.chargesMoney {
+                Button { pricing = Priced(provider: provider.id, model: model) } label: { Image(systemName: "dollarsign.circle").foregroundStyle(VK.muted) }.accessibilityLabel("Precio de \(model.name)")
+            }
+            Button { toggleStar(model.id, provider.id) } label: { Image(systemName: star ? "star.fill" : "star").foregroundStyle(star ? VK.warn : VK.muted) }
+                .accessibilityLabel(star ? "Quitar de favoritos" : "Marcar como favorito")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func detail(_ model: ModelInfo, _ provider: ProviderConfig) -> String {
+        var parts: [String] = []
+        if !provider.billing.chargesMoney { parts.append(provider.billing == .free ? "plan gratis" : "sin costo") }
+        else if let price = provider.prices[model.id] ?? model.price {
+            parts.append(price.isFree ? "gratis" : "entra \(MoneyField.plain(price.input)), sale \(MoneyField.plain(price.output)) US$ por millón" + (price.source == .person ? " (tuyo)" : price.source == .table ? " (tabla del \(price.checked ?? ""))" : ""))
+        } else { parts.append("sin precio: escribilo para usarlo") }
+        if let context = model.context { parts.append("\(context / 1000)k de contexto") }
+        if !model.capsThinking, model.thinks ?? true { parts.append("no deja ponerle techo a lo que piensa") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func pick(_ model: String, _ provider: ProviderConfig) {
+        app.hybrid.picked = ModelRef(provider: provider.id, model: model)
+        dismiss()
+    }
+    private func toggleStar(_ model: String, _ provider: String) {
+        guard let i = app.hybrid.providers.firstIndex(where: { $0.id == provider }) else { return }
+        if let j = app.hybrid.providers[i].favorites.firstIndex(of: model) { app.hybrid.providers[i].favorites.remove(at: j) } else { app.hybrid.providers[i].favorites.append(model) }
+    }
+}
+
+/// El precio de un modelo, si no se conoce o cambió.
+struct PriceSheet: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let provider: String
+    let model: ModelInfo
+    @State private var input: Money?
+    @State private var output: Money?
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: VK.Space.m) {
+                Text("En dólares por millón de tokens, como lo publica el proveedor. Los topes se calculan con esto.").font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                MoneyField(title: "Entrada", value: $input)
+                MoneyField(title: "Salida", value: $output)
+                HStack {
+                    Button("Guardar") {
+                        if let input, let output { set(Price(input: input, output: output, source: .person)) }
+                        dismiss()
+                    }
+                    .buttonStyle(VKButtonStyle(primary: true)).disabled(input == nil || output == nil)
+                    if saved != nil { Button("Usar el publicado") { set(nil); dismiss() }.buttonStyle(VKButtonStyle()) }
+                }
+                Spacer()
+            }
+            .padding(VK.Space.l)
+            .background(VK.bg.ignoresSafeArea())
+            .navigationTitle(model.name).navigationBarTitleDisplayMode(.inline)
+        }
+        .onAppear { let now = saved ?? model.price; input = now?.input; output = now?.output }
+    }
+    private var saved: Price? { app.hybrid.provider(provider)?.prices[model.id] }
+    private func set(_ price: Price?) {
+        guard let i = app.hybrid.providers.firstIndex(where: { $0.id == provider }) else { return }
+        app.hybrid.providers[i].prices[model.id] = price
+    }
+}

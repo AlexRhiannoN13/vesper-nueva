@@ -55,13 +55,14 @@ struct ReplyStats: Codable, Equatable {
 
 /// Una respuesta que se cortó (segundo plano, pantalla bloqueada, cambio de app o la app se cerró).
 struct Interruption: Codable, Equatable {
-    /// segundo_plano | app_cerrada
+    /// segundo_plano | app_cerrada | conexion
     var reason: String
     /// Se cortó mientras pensaba (todavía sin texto visible).
     var duringThought: Bool
 
     var title: String {
-        reason == "app_cerrada" ? "Respuesta interrumpida: la app se cerró mientras respondía."
+        if reason == "conexion" { return "Respuesta cortada: se perdió la conexión con el modelo de afuera." }
+        return reason == "app_cerrada" ? "Respuesta interrumpida: la app se cerró mientras respondía."
                                 : "Respuesta interrumpida: la app pasó a segundo plano (iOS no deja usar la GPU ahí)."
     }
 }
@@ -93,11 +94,13 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var proposal: ActionProposal? = nil
     /// 0.11: qué recuerdos entraron en esta respuesta (para mostrarlos; no se mandan otra vez al modelo).
     var recalled: [RecalledItem]? = nil
+    /// 0.14: quién la escribió, qué se mandó y cuánto costó. Nil en las de siempre.
+    var route: RouteStamp? = nil
 }
 
 extension ChatMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources, proposal, recalled
+        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources, proposal, recalled, route
     }
 
     init(from decoder: Decoder) throws {
@@ -118,6 +121,7 @@ extension ChatMessage {
         sources = try c.decodeIfPresent([SearchSource].self, forKey: .sources)
         proposal = try c.decodeIfPresent(ActionProposal.self, forKey: .proposal)
         recalled = try c.decodeIfPresent([RecalledItem].self, forKey: .recalled)
+        route = (try? c.decodeIfPresent(RouteStamp.self, forKey: .route)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -138,6 +142,7 @@ extension ChatMessage {
         try c.encodeIfPresent(sources, forKey: .sources)
         try c.encodeIfPresent(proposal, forKey: .proposal)
         try c.encodeIfPresent(recalled, forKey: .recalled)
+        try c.encodeIfPresent(route, forKey: .route)
     }
 }
 

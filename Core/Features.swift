@@ -8,6 +8,9 @@ enum Feature: String, CaseIterable, Codable {
     case agents
     case memory
     case models
+    /// 0.14: modelos de afuera y lo que cuestan.
+    case providers
+    case costs
     case settings
     // La voz no tiene mosaico propio.
 
@@ -19,6 +22,8 @@ enum Feature: String, CaseIterable, Codable {
         case .models: return "Modelos"
         case .settings: return "Configuración"
         case .memory: return "Memoria"
+        case .providers: return "Proveedores"
+        case .costs: return "Gastos"
         }
     }
 
@@ -30,6 +35,8 @@ enum Feature: String, CaseIterable, Codable {
         case .models: return "Importá un GGUF desde Archivos y elegí cuál usar."
         case .settings: return "Contexto, largo de respuesta, temperatura y el iPhone."
         case .memory: return "Lo que vos guardás. Aparece en la charla si viene al caso, y se ve de dónde salió."
+        case .providers: return "Modelos de afuera, con tu clave. Apagados hasta que los prendas: VESPER sigue siendo la misma y sigue andando sin internet."
+        case .costs: return "Cuánto llevás gastado, qué saldo queda y los topes que no se pasan."
         }
     }
 
@@ -41,6 +48,8 @@ enum Feature: String, CaseIterable, Codable {
         case .models: return "cpu"
         case .settings: return "gearshape"
         case .memory: return "books.vertical.fill"
+        case .providers: return "network"
+        case .costs: return "dollarsign.circle"
         }
     }
 
@@ -52,12 +61,14 @@ enum Feature: String, CaseIterable, Codable {
         case .models: return 0x22D3EE
         case .settings: return 0xB4B4C3
         case .memory: return 0x7DCEA0
+        case .providers: return 0x8FB8FF
+        case .costs: return 0x9AD27A
         }
     }
 
     var onHome: Bool { self == .chat || self == .images || self == .agents || self == .settings || self == .memory }
     /// Tiene entrada en el menú ☰ de arriba a la derecha.
-    var inMenu: Bool { self == .agents || self == .models || self == .settings }
+    var inMenu: Bool { self == .agents || self == .models || self == .providers || self == .costs || self == .settings }
 
     static var homeFeatures: [Feature] { allCases.filter(\.onHome) }
     /// Orden del menú: las secciones y, al final (separado), «Editar interfaz».

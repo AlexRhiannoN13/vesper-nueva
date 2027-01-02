@@ -20,7 +20,8 @@ extension AppModel {
             notice = "Todavía estoy abriendo esa charla. Probá en un segundo."
             return
         }
-        guard let entry = activeModel else {
+        let entry = activeModel
+        guard canAnswer else {
             notice = "Primero importá un modelo en Modelos."
             return
         }
@@ -35,6 +36,10 @@ extension AppModel {
             begin()
             accepted()
             post(text: text, entry: entry, files: usableFiles, summaryShape: summaryShape, summaryWords: summaryWords)
+            return
+        }
+        guard let entry else {
+            notice = "Las fotos las mira el modelo del iPhone. Importá uno en Modelos."
             return
         }
         sendPhotos(text, images: images, files: usableFiles, entry: entry, summaryShape: summaryShape, summaryWords: summaryWords, accepted: accepted)
@@ -116,12 +121,13 @@ extension AppModel {
         guard !busy, let message = archive.active?.messages.first(where: { $0.id == messageID }),
               let proposal = message.proposal, proposal.state == .pending else { return }
         // La pregunta de la app ocupaba el lugar de la respuesta: ahora contesta el modelo ahí mismo.
-        if proposal.isQuestion(in: message), archive.active?.messages.last(where: { $0.role != .notice })?.id == messageID, let entry = activeModel {
+        if proposal.isQuestion(in: message), archive.active?.messages.last(where: { $0.role != .notice })?.id == messageID, canAnswer {
+            let entry = activeModel
             begin()
             archive.update(messageID) {
                 $0.proposal = nil
                 $0.text = ""
-                $0.modelName = entry.name
+                $0.modelName = entry?.name
                 $0.interruption = Interruption(reason: "app_cerrada", duringThought: true)
             }
             saveChats()
@@ -164,7 +170,8 @@ extension AppModel {
     private func readAgenda(_ query: AgendaQuery, said: String) {
         Task {
             if let reply = await AgendaRunner.answer(query, timeZone: .current) { finishTool(text: said, reply: reply); return }
-            guard let entry = activeModel else { finishTool(text: said, reply: "No encontré eso en el Calendario ni en Recordatorios."); return }
+            let entry = activeModel
+            guard canAnswer else { finishTool(text: said, reply: "No encontré eso en el Calendario ni en Recordatorios."); return }
             post(text: said, entry: entry, notes: ["La app buscó en el Calendario y en Recordatorios y no encontró nada con ese nombre. Si tampoco está en la memoria, decilo: no inventes un día ni una hora."])
         }
     }
@@ -218,13 +225,14 @@ extension AppModel {
             let brief = SearchBriefBuilder.make(query: query, via: fetch.via, hits: fetch.hits, pages: pages, room: room, now: Date(), timeZone: .current, name: name)
             toolJob = nil
             liveNote = nil
-            guard let entry = activeModel else {
+            let entry = activeModel
+            guard canAnswer else {
                 archive.update(id) { $0.sources = brief.sources }
                 board.noteSearch(brief.spoken, found: true)
                 closeTool(id, text: brief.spoken)
                 return
             }
-            archive.update(id) { $0.sources = brief.sources; $0.modelName = entry.name }
+            archive.update(id) { $0.sources = brief.sources; $0.modelName = entry?.name }
             pendingSearch = (id, brief.spoken, Set(brief.sources.compactMap(\.number)))
             saveChats()
             var reply = ReplyJob(replyID: id, entry: entry)
@@ -324,12 +332,12 @@ extension AppModel {
 
     // MARK: Mensajes para el modelo
 
-    private func post(text: String, entry: ModelEntry, photos: [String] = [], bitmaps: [VisionBitmap] = [], files: [OutgoingFile] = [],
+    private func post(text: String, entry: ModelEntry?, photos: [String] = [], bitmaps: [VisionBitmap] = [], files: [OutgoingFile] = [],
                       summaryShape: String? = nil, summaryWords: Int? = nil, reserveTokens: Int = 0, clock: String? = nil, notes: [String] = []) {
         let stored = files.map { ChatFile(name: $0.name, pages: $0.pages, text: $0.body, keptChars: $0.body.count, totalChars: $0.body.count) }
         let userID = archive.append(ChatMessage(role: .user, text: text, photos: photos.isEmpty ? nil : photos, files: stored.isEmpty ? nil : stored,
                                                 summaryShape: files.isEmpty ? nil : summaryShape, summaryWords: files.isEmpty ? nil : summaryWords))
-        let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry.name,
+        let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry?.name,
                                                  interruption: Interruption(reason: "app_cerrada", duringThought: true)))
         saveChats()
         var job = ReplyJob(replyID: replyID, entry: entry)

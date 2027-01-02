@@ -21,7 +21,8 @@ extension AppModel {
             let plan = Self.idlePlan()
             if plan.propose, let learnFrom, let replyID { await suggestMemory(from: learnFrom, replyID: replyID, flag: flag) }
             if plan.compact, await compact(flag: flag, force: false) > 0 { saveChats() }
-            if plan.settle { await settleChat(flag: flag) }
+            // Con uno de afuera elegido a mano, adelantar la charla en el modelo del iPhone sería calentar por las dudas.
+            if plan.settle, !(hybrid.online && hybrid.mode == .manual) { await settleChat(flag: flag) }
             // Se mira de nuevo: lo anterior pudo haber calentado el iPhone.
             if !flag.isCancelled, appActive, Self.idlePlan().vectors { await recall.fillVectors(cancel: flag) }
         }
@@ -64,7 +65,7 @@ extension AppModel {
 
     /// Al entrar al chat, si la persona lo eligió: carga el modelo y procesa la charla.
     func warmUpIfWanted() {
-        guard smart.warmUp, !busy, engineState != .ready, engineState != .loading, let entry = activeModel, chatReady else { return }
+        guard smart.warmUp, !busy, !(hybrid.online && hybrid.mode == .manual), engineState != .ready, engineState != .loading, let entry = activeModel, chatReady else { return }
         stopIdle()
         let flag = CancelFlag()
         idle = flag

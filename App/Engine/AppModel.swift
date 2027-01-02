@@ -75,6 +75,32 @@ final class AppModel: ObservableObject {
     @Published var remote: RemoteSettings {
         didSet { remote.save(.standard) }
     }
+    /// 0.14: modelos de afuera, con su modo, permisos y topes. Apagado de fábrica. Sin claves: van en el Llavero.
+    @Published var hybrid: HybridSettings {
+        didSet {
+            guard hybrid != oldValue else { return }
+            hybrid.save(.standard)
+            // Cambió el saldo, el tope o el permiso de alguien: se le da otra oportunidad.
+            for provider in hybrid.providers where provider != oldValue.provider(provider.id) { hybridRunner?.wake(provider.id) }
+        }
+    }
+    /// El libro de gastos. Sin él no sale nada.
+    let ledger: SpendLedger?
+    let hybridRunner: HybridRunner?
+    let reach = Reach()
+    /// Modelos que informó cada proveedor, y cuándo.
+    @Published var catalogs: [String: [ModelInfo]] = [:]
+    @Published var catalogDates: [String: Date] = [:]
+    /// Lo último que pasó al verificar cada uno.
+    @Published var providerNotes: [String: String] = [:]
+    @Published var checking: Set<String> = []
+    @Published var spentToday = Money.zero
+    @Published var spentMonth = Money.zero
+    @Published var spendAlerts: [String] = []
+    /// La respuesta en curso la escribe un modelo de afuera.
+    @Published var outside = false
+    /// iOS no dio más tiempo en segundo plano.
+    var outsideTimedOut = false
     /// GGUF de embeddings importado para la memoria, si hay.
     @Published var embedder: EmbedderEntry? {
         didSet { EmbedderEntry.save(embedder, .standard) }
@@ -175,6 +201,9 @@ final class AppModel: ObservableObject {
         memory = opening.library
         smart = SmartPrefs.load(.standard)
         remote = RemoteSettings.load(.standard)
+        hybrid = HybridSettings.load(.standard)
+        ledger = try? SpendLedger(path: base.appendingPathComponent(SpendLedger.fileName).path)
+        hybridRunner = ledger.map { HybridRunner(ledger: $0) }
         embedder = EmbedderEntry.load(.standard)
         images = ImageStudioStore(base: base)
         ModelDownloader.sweep(models)
@@ -185,6 +214,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.diag.record(DiagEvent(kind: kind, code: code, milliseconds: ms)) }
         }
         notice = opening.notice
+        loadCatalogs()
+        refreshSpend()
         downloader.onReady = { [weak self] _, file in self?.receive(file) }
         store.onProblem = { [weak self] text in Task { @MainActor in self?.notice = text } }
         recall.modelPath = { [weak self] in

@@ -4,7 +4,8 @@ import SwiftUI
 /// Todo lo que define una respuesta. Se arma antes y no cambia mientras corre.
 struct ReplyJob {
     var replyID: String
-    var entry: ModelEntry
+    /// El modelo del iPhone. Nil si no hay ninguno importado y contesta uno de afuera.
+    var entry: ModelEntry?
     var clock = ClockLine.block(now: Date(), timeZone: .current)
     /// El mensaje de la persona, si trae archivos que haya que acomodar al contexto.
     var userID: String?
@@ -21,7 +22,7 @@ struct ReplyJob {
     /// Lo que se busca en la memoria. `nil` = no se busca.
     var question: String?
 
-    init(replyID: String, entry: ModelEntry) {
+    init(replyID: String, entry: ModelEntry?) {
         self.replyID = replyID
         self.entry = entry
     }
@@ -31,7 +32,7 @@ struct ReplyJob {
 extension AppModel {
     /// No cambia entre mensajes: es el comienzo de lo que el motor ya tiene procesado.
     /// Lleva el día (cambia una vez por día); la hora va con cada mensaje.
-    var systemPrompt: String { Persona.systemPrompt(customNote: settings.customNote) + "\n\n" + ClockLine.today(now: Date(), timeZone: .current) }
+    var systemPrompt: String { Persona.systemPrompt(customNote: settings.customNote, shared: hybrid.online && hybrid.mode != .local) + "\n\n" + ClockLine.today(now: Date(), timeZone: .current) }
 
     /// «Retomar»: rearma el contexto con la respuesta cortada como comienzo del turno del modelo y sigue desde ahí.
     /// No es el estado guardado del motor: la continuación puede salir distinta de lo que habría escrito.
@@ -79,23 +80,23 @@ extension AppModel {
         liveInThought = false
         lastPartialSave = Date()
         let s = settings
-        let entry = job.entry
         let system = systemPrompt
 
         Task {
+            if await answerOutside(job, flag: flag) { return }
+            guard let entry = job.entry else {
+                archive.update(job.replyID) { $0.role = .notice; $0.text = "Primero importá un modelo en Modelos."; $0.interruption = nil }
+                endReply()
+                return
+            }
+            archive.update(job.replyID) { $0.modelName = entry.name }
+            liveNote = nil
             do {
                 let info = try await loadEngine(entry)
                 if let userID = job.userID { await fitFiles(userID, job: job, system: system) }
                 await compactIfFull(before: job.replyID, flag: flag)
                 if let text = job.classify, let proposal = await propose(for: text, before: job.replyID, flag: flag) {
-                    archive.update(job.replyID) {
-                        $0.text = proposal.question
-                        $0.proposal = proposal
-                        $0.modelName = nil
-                        $0.interruption = nil
-                    }
-                    diag.record(DiagEvent(kind: .reply, code: "propuesta_\(proposal.kind.rawValue)", model: entry.name))
-                    endReply()
+                    propose(proposal, job: job)
                     return
                 }
                 var notes = job.notes
@@ -132,6 +133,19 @@ extension AppModel {
                 fail(job, error: error as? VesperError ?? VesperError("error", error.localizedDescription))
             }
         }
+    }
+
+    /// La app pregunta antes de hacer algo. Ocupa el lugar de la respuesta.
+    func propose(_ proposal: ActionProposal, job: ReplyJob) {
+        archive.update(job.replyID) {
+            $0.text = proposal.question
+            $0.proposal = proposal
+            $0.modelName = nil
+            $0.interruption = nil
+            $0.route = nil
+        }
+        diag.record(DiagEvent(kind: .reply, code: "propuesta_\(proposal.kind.rawValue)", model: job.entry?.name))
+        endReply()
     }
 
     /// Recorta los archivos a lo que entra, y lo dice.
@@ -205,7 +219,7 @@ extension AppModel {
     }
 
     /// Solo el texto visible, solo con el chat en pantalla y la app activa.
-    private var readsAloud: Bool { voice.autoRead && chatVisible && appActive && !conversationOpen && pendingSearch == nil }
+    var readsAloud: Bool { voice.autoRead && chatVisible && appActive && !conversationOpen && pendingSearch == nil }
 
     func markInterrupted(_ id: String, text: String, reason: String) {
         archive.update(id) {
@@ -226,7 +240,7 @@ extension AppModel {
         if loadFailed {
             engineState = .failed(e.message)
             loadedInfo = nil
-            registry.reportFailure(job.entry.id, code: e.code)
+            if let entry = job.entry { registry.reportFailure(entry.id, code: e.code) }
             saveRegistry()
         }
         if let search = pendingSearch, search.replyID == id {
@@ -248,11 +262,11 @@ extension AppModel {
             archive.update(id) { $0.text = partial; $0.interruption = nil }
             archive.append(ChatMessage(role: .notice, text: e.message))
         }
-        diag.record(DiagEvent(kind: loadFailed ? .modelLoadFailed : .replyFailed, code: e.code, model: job.entry.name))
+        diag.record(DiagEvent(kind: loadFailed ? .modelLoadFailed : .replyFailed, code: e.code, model: job.entry?.name))
         endReply()
     }
 
-    private func finishReply(_ job: ReplyJob, outcome: GenerationOutcome, contextSize: Int) {
+    func finishReply(_ job: ReplyJob, outcome: GenerationOutcome, contextSize: Int) {
         let id = job.replyID
         // El texto final sale del crudo COMPLETO del motor; si quedara vacío, se conserva lo que ya se mostró.
         let parsed = ReplySanitizer.parse(outcome.raw, streaming: false)
@@ -271,8 +285,10 @@ extension AppModel {
                                thinking: outcome.thinking, thinkingTokens: outcome.thinkingTokens,
                                firstVisibleMs: outcome.firstVisibleMs, totalMs: outcome.elapsedMs,
                                thinkingCapped: outcome.thinkingCapped, drafted: outcome.drafted, draftHits: outcome.draftHits)
-        if outcome.finish == "background" {
-            markInterrupted(id, text: visible, reason: "segundo_plano")
+        if outcome.finish == "background" || (outcome.finish == "cut" && search == nil) {
+            // Lo escrito queda y «Retomar» sigue con el modelo del iPhone.
+            markInterrupted(id, text: visible, reason: outcome.finish == "cut" ? "conexion" : "segundo_plano")
+            speech.closeStream(id: id, visible: visible)
             archive.update(id) { $0.stats = stats }
         } else if !visible.isEmpty {
             archive.update(id) { $0.role = .assistant; $0.text = visible; $0.stats = stats; $0.interruption = nil }
@@ -302,11 +318,11 @@ extension AppModel {
         }
         if let asked = job.classify, search == nil, ActionClaim.isFalse(visible, to: asked) {
             archive.append(ChatMessage(role: .notice, text: ActionClaim.correction))
-            diag.record(DiagEvent(kind: .reply, code: "accion_no_hecha", model: job.entry.name))
+            diag.record(DiagEvent(kind: .reply, code: "accion_no_hecha", model: job.entry?.name))
         }
         // Mensajes viejos que el modelo ya no ve: aviso dentro del chat (no un cartel que se va).
         archive.noteDropped(outcome.droppedMessages, contextSize: contextSize)
-        diag.record(DiagEvent(kind: .reply, code: outcome.finish, model: job.entry.name, promptTokens: outcome.promptTokens,
+        diag.record(DiagEvent(kind: .reply, code: outcome.finish, model: archive.active?.messages.last { $0.id == id }?.modelName, promptTokens: outcome.promptTokens,
                               generatedTokens: outcome.generatedTokens, tokensPerSecond: outcome.tokensPerSecond,
                               milliseconds: outcome.elapsedMs))
         endReply(learnFrom: outcome.finish == "stop" ? job.classify : nil)
@@ -325,6 +341,7 @@ extension AppModel {
         liveInThought = false
         cancel = nil
         remoteTask = nil
+        outside = false
         saveChats()
         importNext()
         startIdle(learnFrom: learnFrom, replyID: id)
