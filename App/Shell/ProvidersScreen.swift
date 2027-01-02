@@ -51,14 +51,29 @@ struct ProvidersScreen: View {
                     .buttonStyle(VKButtonStyle(primary: app.pickedModel == nil))
                     .accessibilityIdentifier("elegir-modelo")
                 }
+                if app.hybrid.mode == .automatic || app.hybrid.mode == .hybrid {
+                    Picker("Qué priorizar", selection: $app.hybrid.preference) { ForEach(RoutePreference.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+                    Text(preferenceText).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    let allowed = app.hybrid.providers.filter { $0.enabled && $0.automatic }
+                    Text(allowed.isEmpty ? "Todavía no autorizaste a ninguno: contesta siempre el iPhone. Se autoriza en la ficha de cada proveedor." : "Puede elegir entre: " + allowed.map(\.name).joined(separator: ", ") + ".")
+                        .font(.caption).foregroundStyle(allowed.isEmpty ? VK.warn : VK.text).fixedSize(horizontal: false, vertical: true)
+                }
                 Toggle(isOn: $app.hybrid.fallbackLocal) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Si falla, contesta el iPhone").foregroundStyle(VK.text)
+                        Text("Si ninguno puede, contesta el iPhone").foregroundStyle(VK.text)
                         Text("Se ve en la respuesta. No se reintenta solo: no se paga dos veces.").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .tint(VK.venus)
             }
+        }
+    }
+
+    private var preferenceText: String {
+        switch app.hybrid.preference {
+        case .saving: return "Solo lo difícil va afuera, al modelo más barato que alcance."
+        case .balanced: return "Lo difícil va afuera. Lo intermedio también, si hay un crédito por vencer o el iPhone está exigido."
+        case .quality: return "Lo difícil y lo intermedio van afuera, a modelos más capaces."
         }
     }
 
@@ -210,6 +225,17 @@ struct ProviderSheet: View {
     private var accessCard: some View {
         VKCard(title: "Acceso", symbol: "key", caption: kind.privacy) {
             Toggle("Permitir que VESPER lo use", isOn: provider.enabled).tint(VK.venus)
+            Toggle(isOn: provider.automatic) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("VESPER lo puede elegir sola").foregroundStyle(VK.text)
+                    Text("En Automático y en Híbrido. Si marcás favoritos, elige solo entre ellos.").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(VK.venus).disabled(!provider.wrappedValue.enabled)
+            if provider.wrappedValue.enabled, provider.wrappedValue.automatic {
+                Stepper("Prioridad \(provider.wrappedValue.priority) de 5\(provider.wrappedValue.priority == 1 ? ", primero" : "")", value: provider.priority, in: 1...5).font(.subheadline)
+                Text("Antes que la prioridad va el crédito que vence primero.").font(.caption2).foregroundStyle(VK.muted)
+            }
             if kind == .custom { field("Nombre", "Mi servidor", provider.name) }
             field("Dirección", "https://…/v1", provider.address).keyboardType(.URL)
             if let problem = addressProblem { Text(problem).font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }

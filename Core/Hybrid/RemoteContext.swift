@@ -10,11 +10,13 @@ struct SentReceipt: Codable, Equatable, Sendable {
     /// Lo que venía al caso y se quedó en el iPhone.
     var kept: [String] = []
     var tokens = 0
+    /// El resumen lo preparó el iPhone para esta consulta.
+    var brief: Bool? = nil
 
     var line: String {
         var parts = ["la pregunta"]
         if history > 0 { parts.append("\(history) mensajes anteriores") }
-        if summary { parts.append("el resumen de la charla") }
+        if summary { parts.append(brief == true ? "el resumen que hizo el iPhone" : "el resumen de la charla") }
         if memories > 0 { parts.append(memories == 1 ? "1 recuerdo" : "\(memories) recuerdos") }
         if notes { parts.append("tus indicaciones privadas") }
         if files > 0 { parts.append(files == 1 ? "1 archivo" : "\(files) archivos") }
@@ -35,6 +37,8 @@ enum RemoteContext {
         var summary: String?
         /// Cuántos mensajes del principio de `history` ya cuenta `summary`.
         var summaryCovers = 0
+        /// El resumen lo hizo el iPhone para esta consulta (modo Híbrido).
+        var brief = false
         var customNote = ""
         /// Notas de la app para este turno: hora, cuentas exactas, indicaciones de una búsqueda.
         var clock: String?
@@ -50,7 +54,10 @@ enum RemoteContext {
     }
 
     /// La charla hasta un mensaje, lista para `Source.history`. Sin permiso, el texto de los archivos se saca antes de armar nada.
-    static func history(_ thread: ChatThread, through userID: String, files: Bool) -> [PromptMessage] {
+    static func history(_ thread: ChatThread, through userID: String, files: Bool) -> [PromptMessage] { turns(thread, through: userID, files: files).map(\.turn) }
+
+    /// Lo mismo, con el identificador de cada mensaje.
+    static func turns(_ thread: ChatThread, through userID: String, files: Bool) -> [(id: String, turn: PromptMessage)] {
         guard let end = thread.messages.firstIndex(where: { $0.id == userID }) else { return [] }
         return thread.messages[min(thread.summarizedCount, end)...end].compactMap { message in
             var copy = message
@@ -61,7 +68,7 @@ enum RemoteContext {
                 copy.summaryShape = nil
                 copy.text = (copy.text.isEmpty ? "" : copy.text + "\n") + "[Un archivo que quedó en el iPhone]"
             }
-            return ChatThread.prompt(copy)
+            return ChatThread.prompt(copy).map { (id: message.id, turn: $0) }
         }
     }
 
@@ -103,7 +110,7 @@ enum RemoteContext {
         var room = maxTokens - RemotePrompt.rough(system) - last.reduce(0) { $0 + RemotePrompt.rough($1.content) }
         var summary: String?
         if let text = source.summary, !text.isEmpty {
-            if share.summary, !SecretGuard.isSecret(text) { summary = text; room -= RemotePrompt.rough(text); sent.summary = true } else { sent.kept.append("el resumen de la charla") }
+            if share.summary, !SecretGuard.isSecret(text) { summary = text; room -= RemotePrompt.rough(text); sent.summary = true; if source.brief { sent.brief = true } } else { sent.kept.append("el resumen de la charla") }
         }
         var before = Array(source.history.dropLast())
         if summary != nil, source.summaryCovers > 0 { before = Array(before.dropFirst(min(source.summaryCovers, before.count))) }

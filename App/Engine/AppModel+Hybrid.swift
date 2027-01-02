@@ -80,11 +80,17 @@ extension AppModel {
         if let text = job.classify, ToolRouter.worthAsking(text) { notes.append(ActionClaim.instruction) }
         let today = ClockLine.today(now: Date(), timeZone: .current)
         var packed: [String: Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError>] = [:]
+        var brief: PhoneBrief?
         func pack(_ provider: ProviderConfig) -> Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError> {
             if let done = packed[provider.id] { return done }
             let found = provider.share.pastChats ? wide : cards
             var source = RemoteContext.Source(history: RemoteContext.history(thread, through: user.id, files: provider.share.files), today: today)
             source.summary = thread.summary?.block
+            if let brief, provider.share.summary {
+                source.summary = brief.block
+                source.brief = true
+                source.summaryCovers = RemoteContext.turns(thread, through: user.id, files: provider.share.files).firstIndex { $0.id == brief.throughID }.map { $0 + 1 } ?? 0
+            }
             source.customNote = settings.customNote
             source.clock = ClockLine.matters(for: typed) ? job.clock : nil
             source.notes = notes
@@ -103,43 +109,59 @@ extension AppModel {
 
         // Quiénes pueden, y qué le falta al que no.
         var refused: String?
-        if s.mode == .manual, let picked = pickedModel, !picked.provider.enabled { refused = "\(picked.provider.name) está apagado en Proveedores." }
         var ready: [String: HybridAttempt] = [:]
         var list: [RouteCandidate] = []
-        for (provider, models) in options(s) {
-            if provider.needsKey, !ProviderKeys.has(provider) { refused = refused ?? "Falta la clave de \(provider.name)."; continue }
-            if s.mode != .manual, runner.isResting(provider.id) { refused = refused ?? "\(provider.name) está fallando; lo pruebo más tarde."; continue }
-            let prompt: RemotePrompt, sent: SentReceipt
-            switch pack(provider) {
-            case .success(let made): prompt = made.0; sent = made.1
-            case .failure(let why): refused = refused ?? why.message; continue
-            }
-            let slot = runner.ledger.slots(of: provider.id).first { $0.left > .zero }
-            for model in models {
-                let effort = self.effort(model, gauge: gauge, settings: s)
-                if s.mode != .manual, !model.capsThinking, effort != Effort.none, model.thinks ?? true { continue }
-                switch SpendQuote.make(provider, model, prompt: prompt, answer: job.answerCap ?? s.maxAnswer, effort: effort, settings: s) {
-                case .failure(let block): refused = refused ?? block.message
-                case .success(let quote):
-                    if let block = runner.ledger.check(provider, ceiling: quote.ceiling, settings: s) { refused = refused ?? block.message; continue }
-                    ready[provider.id + "|" + model.id] = HybridAttempt(provider: provider, model: model, prompt: prompt, sent: sent, effort: effort, quote: quote)
-                    let speed = runner.ledger.speed(provider.id, model.id)
-                    list.append(RouteCandidate(provider: provider, model: model, ceiling: quote.ceiling, expiresIn: slot?.days(from: Date()),
-                                               seconds: speed.map { Double($0.firstMs) / 1000 + 400 / max(1, $0.perSecond) }))
+        func gather() {
+            packed = [:]
+            refused = nil
+            ready = [:]
+            list = []
+            if s.mode == .manual, let picked = pickedModel, !picked.provider.enabled { refused = "\(picked.provider.name) está apagado en Proveedores." }
+            for (provider, models) in options(s) {
+                if provider.needsKey, !ProviderKeys.has(provider) { refused = refused ?? "Falta la clave de \(provider.name)."; continue }
+                if s.mode != .manual, runner.isResting(provider.id) { refused = refused ?? "\(provider.name) está fallando; lo pruebo más tarde."; continue }
+                let prompt: RemotePrompt, sent: SentReceipt
+                switch pack(provider) {
+                case .success(let made): prompt = made.0; sent = made.1
+                case .failure(let why): refused = refused ?? why.message; continue
+                }
+                let slot = runner.ledger.slots(of: provider.id).first { $0.left > .zero }
+                for model in models {
+                    let effort = self.effort(model, gauge: gauge, settings: s)
+                    if s.mode != .manual, !model.capsThinking, effort != Effort.none, model.thinks ?? true { continue }
+                    switch SpendQuote.make(provider, model, prompt: prompt, answer: job.answerCap ?? s.maxAnswer, effort: effort, settings: s) {
+                    case .failure(let block): refused = refused ?? block.message
+                    case .success(let quote):
+                        if let block = runner.ledger.check(provider, ceiling: quote.ceiling, settings: s) { refused = refused ?? block.message; continue }
+                        ready[provider.id + "|" + model.id] = HybridAttempt(provider: provider, model: model, prompt: prompt, sent: sent, effort: effort, quote: quote)
+                        let speed = runner.ledger.speed(provider.id, model.id)
+                        list.append(RouteCandidate(provider: provider, model: model, ceiling: quote.ceiling, expiresIn: slot?.days(from: Date()),
+                                                   seconds: speed.map { Double($0.firstMs) / 1000 + 400 / max(1, $0.perSecond) }))
+                    }
                 }
             }
         }
+        gather()
         var state = RouteState(hasLocal: activeModel != nil, connected: reach.connected || list.contains { $0.provider.isLocal }, needsMemory: !cards.items.isEmpty, hasFiles: files > 0)
         state.strained = Self.strained()
         state.tooLongForLocal = (typed.utf8.count + attached) / 3 > max(1000, settings.contextSize - settings.maxOutputTokens - 400)
 
-        let attempts: [HybridAttempt], why: String
+        var attempts: [HybridAttempt] = []
+        let why: String
         switch Router.choose(gauge, settings: s, state: state, candidates: list, refused: refused) {
         case .local(let reason): return home(reason)
         case .blocked(let reason): return closed(job, reason)
         case .remote(let chosen, let reason):
             attempts = chosen.compactMap { ready[$0.provider.id + "|" + $0.model.id] }
             why = reason
+            // Híbrido: el iPhone resume lo anterior y viaja eso. Si no puede, se sigue como en Automático.
+            if s.mode == .hybrid, chosen.contains(where: { $0.provider.share.summary && $0.provider.share.history > 0 }), let made = await phoneBrief(thread, before: user.id, state: state, flag: flag) {
+                brief = made
+                gather()
+                attempts = chosen.compactMap { ready[$0.provider.id + "|" + $0.model.id] }
+                guard !attempts.isEmpty else { return home(refused ?? "ningún proveedor autorizado disponible") }
+            }
+            if flag.isCancelled { return stopped(job) }
         }
 
         outside = true
@@ -178,6 +200,29 @@ extension AppModel {
         case .reply(let reply):
             finishOutside(job, reply: reply, why: why, mode: s.mode, recalled: (try? pack(hybrid.provider(reply.provider) ?? attempts[0].provider).get())?.2 ?? .none)
             return true
+        }
+    }
+
+    /// Resume en el iPhone lo que no hace falta mandar textual. `nil`: no conviene o no se pudo.
+    private func phoneBrief(_ thread: ChatThread, before userID: String, state: RouteState, flag: CancelFlag) async -> PhoneBrief? {
+        // Sin el texto de los archivos: el resumen lo puede leer un proveedor que no tiene permiso para recibirlos.
+        let before = Array(RemoteContext.turns(thread, through: userID, files: false).dropLast())
+        switch BriefPlan.next(before, saved: briefs[thread.id]) {
+        case .none: return nil
+        case .use(let saved): return saved
+        case .make(let count):
+            guard let entry = activeModel, !state.strained, appActive else { return nil }
+            liveNote = "El iPhone resume la charla antes de mandar…"
+            defer { liveNote = nil }
+            guard (try? await loadEngine(entry)) != nil, !flag.isCancelled else { return nil }
+            let base = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: before[..<count].map(\.turn))
+            guard let size = await LlamaEngine.shared.measure(base, maxOutput: 320, thinking: settings.thinking), size.fixed + size.each.reduce(0, +) < size.budget,
+                  let raw = try? await LlamaEngine.shared.auxiliary(base: base, instructions: BriefPrompt.request(maxWords: 150), input: "Escribí el resumen.",
+                                                                    grammar: nil, maxTokens: 320, thinking: settings.thinking, cancel: flag),
+                  let made = BriefCleaner.brief(raw, throughID: before[count - 1].id) else { return nil }
+            briefs[thread.id] = made
+            diag.record(DiagEvent(kind: .reply, code: "resumen_para_afuera", model: entry.name, promptTokens: count))
+            return made
         }
     }
 

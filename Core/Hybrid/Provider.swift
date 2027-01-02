@@ -225,8 +225,7 @@ struct ModelRef: Codable, Hashable, Sendable {
 /// Quién contesta.
 enum BrainMode: String, Codable, CaseIterable, Sendable, Identifiable {
     case local, manual, automatic, hybrid
-    /// Los que esta versión ofrece. Automático e Híbrido llegan en la 0.15.
-    static let offered: [BrainMode] = [.local, .manual]
+    static let offered = BrainMode.allCases
     var id: String { rawValue }
     var title: String {
         switch self {

@@ -101,6 +101,8 @@ final class AppModel: ObservableObject {
     @Published var outside = false
     /// iOS no dio más tiempo en segundo plano.
     var outsideTimedOut = false
+    /// Resúmenes hechos para modelos de afuera, por charla. Solo mientras la app está abierta.
+    var briefs: [String: PhoneBrief] = [:]
     /// GGUF de embeddings importado para la memoria, si hay.
     @Published var embedder: EmbedderEntry? {
         didSet { EmbedderEntry.save(embedder, .standard) }
