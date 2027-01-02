@@ -1,0 +1,87 @@
+# VESPER híbrida: modelos del iPhone y de afuera
+
+Una sola VESPER, una sola charla y una sola memoria. El modelo que contesta es una pieza que se cambia: la personalidad, los recuerdos, los permisos y el registro de gastos son de la app.
+
+## Plan y versiones
+| Versión | Qué trae |
+|---|---|
+| 0.14.0 | Proveedores, claves en el Llavero, modos Local y Manual, permisos por proveedor, topes y registro de gastos |
+| 0.15.0 | Modos Automático e Híbrido, seguir con otro proveedor si uno falla, usar primero los créditos que vencen antes |
+
+Con los modelos de afuera apagados (como viene) no cambia nada de la 0.13.0.
+
+## Piezas
+Todo lo de `Core/Hybrid` es Swift con Foundation y SQLite. No sabe de pantallas, de iOS ni de llama.cpp: compila y se prueba también en Linux.
+
+| Archivo | Qué hace |
+|---|---|
+| `Provider.swift` | Proveedores, permisos, topes, modos. Todo lo que elige la persona, sin claves |
+| `ModelInfo.swift` | Lista de modelos de cada proveedor y tabla de precios con fecha |
+| `ProviderWire.swift` | Arma el pedido y lee la respuesta. Cuatro formatos: Messages, Responses, Chat Completions y Gemini |
+| `ProviderClient.swift` | La red: respuesta de a pedazos, sin caché, sin cookies y sin seguir redirecciones, para que una clave no termine en otro lugar |
+| `ProviderFailure.swift` | Qué falló, si se pudo haber cobrado y cuánto esperar |
+| `RemoteContext.swift` | Arma lo mínimo que viaja según los permisos, y deja constancia de qué se mandó |
+| `SpendLedger.swift`, `Funds.swift`, `Money.swift` | Libro de gastos, saldos y topes |
+| `TaskGauge.swift`, `Router.swift` | Cuán difícil es el pedido y quién conviene que conteste |
+| `HybridRunner.swift` | Une todo: aparta la plata, manda, escucha, anota |
+| `RouteStamp.swift` | De dónde salió una respuesta |
+
+La app pone el resto: `ProviderKeys.swift` (Llavero y conexión), `AppModel+Hybrid.swift`, `ProvidersScreen.swift` y `CostsScreen.swift`.
+
+### Para llevarlo a otro proyecto
+`HybridRunner.run` pide tres cosas de afuera: cómo leer una clave, si se canceló y dónde mostrar el texto. En Apple se copia `Core/Hybrid` y se completa eso. En Python (Juno) o en una PC se reescribe con las mismas reglas: `Tests/…/Hybrid*Tests.swift` dice qué tiene que cumplir cada pieza y `Scripts/apis-simuladas.py` sirve igual para probarlo, porque es Python sin dependencias. Por ahora no se tocó ningún otro proyecto.
+
+## Qué viaja
+Siempre: la personalidad compartida (sin las reglas propias del iPhone), la fecha y la pregunta. Lo demás depende de cada proveedor:
+
+| Dato | De fábrica |
+|---|---|
+| Mensajes anteriores | 6 |
+| Resumen de lo más viejo de la charla | Sí |
+| Recuerdos que vengan al caso | No |
+| Pedazos de otras charlas | No |
+| Indicaciones privadas | No |
+| Texto de archivos | No |
+| Fotos | Nunca: las mira el modelo del iPhone |
+
+Antes de mandar se revisa que no haya algo con forma de clave o de tarjeta. Debajo de cada respuesta se puede ver qué se mandó.
+
+## Gastos
+1. Se calcula lo máximo que puede costar la consulta: la entrada por su precio más caro y la respuesta entera.
+2. Si no entra en algún tope o en el saldo anotado, no se manda. Si alcanza achicando la respuesta, se achica.
+3. Se aparta ese máximo en el libro **antes** de mandar.
+4. Al terminar se anota lo real: lo que informó el proveedor; si no informó, lo que dan sus números de tokens; si tampoco, el máximo apartado.
+5. Si la app se cierra en el medio, lo apartado queda contado como gastado.
+6. Si el libro no abre, no sale nada.
+
+El libro es `hibrido.sqlite`, aparte de `vesper.sqlite`: por eso se puede volver a la 0.13.0 sin perder charlas. Guarda números y nombres de modelos, nunca el texto.
+
+VESPER no compra saldo ni activa recargas: no hay código que lo haga. Que la cuenta de un proveedor tenga la recarga automática apagada se mira en su web.
+
+## Claves
+- En el Llavero de iOS, solo para este dispositivo y con el teléfono desbloqueado. No van al respaldo de VESPER ni a iCloud.
+- Cada clave queda atada a la dirección para la que se guardó. Si la dirección cambia, no viaja al lugar nuevo.
+- No aparecen en el diagnóstico, en el historial ni en los mensajes de error: lo que devuelve un proveedor no se muestra tal cual.
+- Un servidor intermediario no hace falta para uso personal: la clave va directo del Llavero al proveedor. Haría falta si la app se compartiera con otras personas, porque una clave propia no se puede repartir dentro de una app.
+
+## Los proveedores
+Mirado en sus documentos oficiales el 2 de enero de 2027. Los precios de la tabla llevan esa fecha y se pueden corregir en la app.
+
+| | Formato | Costo que informa | Saldo con una clave común |
+|---|---|---|---|
+| Anthropic | Messages | Tokens, con caché aparte | No |
+| OpenAI | Responses, sin guardar | Tokens | No |
+| xAI | Responses, sin guardar | Costo exacto | No; pide clave de administración |
+| Google Gemini | Propio | Tokens | No |
+| Cerebras | Chat Completions | Tokens | No |
+| Groq | Chat Completions | Tokens | No; cobra por mes |
+| OpenRouter | Chat Completions | Costo exacto | Solo el límite de la clave |
+| Propio | Chat Completions | Si informa tokens | No |
+
+Un proveedor que hable como OpenAI se agrega desde la app. Uno con formato propio necesita una versión nueva.
+
+## Límites
+- xAI no deja ponerle techo a lo que el modelo piensa. Puede costar más que lo apartado; por eso conviene un tope por día y usarlo con «Nada».
+- El saldo es una cuenta de la app: no ve lo que se gaste por otro lado.
+- «Otro modelo», la parte de la 0.12.0, sigue igual y no entra en los topes.
+- Ningún proveedor real se probó todavía: todo lo automático corre contra APIs simuladas. Falta una consulta real por proveedor, con la clave puesta en la app.

@@ -255,7 +255,7 @@ struct StreamReader {
         if let text = delta?["content"] as? String, !text.isEmpty { out += say(text) }
         else if ["reasoning", "reasoning_content"].contains(where: { !((delta?[$0] as? String) ?? "").isEmpty }) || delta?["reasoning_details"] is [Any] { out.append(.thinking) }
         // No se da por terminado acá: los números llegan después, en un pedazo aparte.
-        if let why = choice["finish_reason"] as? String { closing = why == "length" ? "length" : "stop" }
+        if closing == nil, let why = choice["finish_reason"] as? String { closing = why == "length" ? "length" : "stop" }
         return out
     }
     /// Ya dijo que terminó, aunque todavía falte el cierre.

@@ -105,7 +105,7 @@ struct CostsScreen: View {
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(VK.mine.opacity(0.6)))
             }
             Menu {
-                ForEach(app.hybrid.providers) { provider in Button(provider.name) { editing = Fund(provider: provider.id, amount: .zero) } }
+                ForEach(app.hybrid.providers) { provider in Button(provider.name) { editing = Fund(provider: provider.id, amount: .zero, confirmed: false) } }
             } label: { Label("Anotar un saldo o crédito", systemImage: "plus") }
                 .buttonStyle(VKButtonStyle(primary: funds.isEmpty))
         }

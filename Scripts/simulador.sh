@@ -40,7 +40,15 @@ xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.engine.v1 -data "$a
 otro="$(printf '{"enabled":true,"address":"http://127.0.0.1:8099","model":"prueba","history":0}' | xxd -p | tr -d '\n')"
 xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.remote.v1 -data "$otro"
 python3 Scripts/servidor-de-prueba.py 8099 "$work/recibido.txt" & servidor=$!
-trap 'kill $servidor 2>/dev/null || true' EXIT
+# Proveedores: uno de mentira, con precio, que cobra de un saldo. Apagado, como viene.
+hibrido="$(python3 -c '
+import json
+precio = {"input": {"nano": 2_000_000_000}, "output": {"nano": 8_000_000_000}, "source": "person"}
+print(json.dumps({"online": False, "mode": "local", "providers": [{"id": "propio-prueba", "kind": "custom", "name": "Servidor de prueba", "address": "http://127.0.0.1:8098/propio",
+                  "enabled": True, "billing": "prepaid", "prices": {"bien": precio, "caido": precio}}]}))' | xxd -p | tr -d '\n')"
+xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.hybrid.v1 -data "$hibrido"
+python3 Scripts/apis-simuladas.py 8098 "$work/apis.txt" & apis=$!
+trap 'kill $servidor $apis 2>/dev/null || true' EXIT
 for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$p" "$id" || true; done
 # Con PILA=1, cada tanto dice qué está haciendo la app. Apagado de fábrica: mirar cuesta minutos de procesador y falsea los tiempos.
 (
@@ -51,12 +59,12 @@ for p in calendar reminders microphone; do xcrun simctl privacy "$udid" grant "$
     echo "== Qué hace la app, $(date +%T): $(ps -o %cpu,time,rss -p "$pid" | tail -1)"; python3 Scripts/pila.py "$work/pila.txt" || true
   done
 ) & mirador=$!
-trap 'kill $servidor $mirador 2>/dev/null || true' EXIT
+trap 'kill $servidor $apis $mirador 2>/dev/null || true' EXIT
 code=0; [[ "$solo" == CharlaLargaTests ]] && tope=600
 # A un archivo y no a una tubería: lo que xcodebuild deja corriendo la mantendría abierta después del tope.
 : > "$work/test.log"
 ( tail -n +1 -F "$work/test.log" 2>/dev/null | grep --line-buffered -E "PANTALLA|TIEMPO|PROPUESTA|measured \[|error:|Test Case|crash" | grep --line-buffered -v '^objc' | awk '!seen[$0]++ { print substr($0, 1, 2000); fflush() }' ) & visor=$!
-trap 'kill $servidor $mirador $visor 2>/dev/null || true; pkill -P $visor 2>/dev/null || true' EXIT
+trap 'kill $servidor $apis $mirador $visor 2>/dev/null || true; pkill -P $visor 2>/dev/null || true' EXIT
 compilar test-without-building -test-timeouts-enabled YES ${solo:+-only-testing:VesperNuevaUITests/$solo} > "$work/test.log" 2>&1 || code=$?
 # A veces el simulador de GitHub ni siquiera arranca la prueba. Eso no dice nada de la app: se muestra por qué y se prueba una vez más.
 if (( code != 0 )) && ! grep -q "Test Case .* started" "$work/test.log"; then
@@ -66,6 +74,9 @@ if (( code != 0 )) && ! grep -q "Test Case .* started" "$work/test.log"; then
 fi
 sleep 3; pkill -P $visor 2>/dev/null || true; kill $visor $mirador 2>/dev/null || true
 echo "== Lo que salió hacia el otro modelo"; cat "$work/recibido.txt" 2>/dev/null || echo nada
+echo "== Lo que salió hacia los proveedores de mentira"; cat "$work/apis.txt" 2>/dev/null || echo nada
+echo "== La clave no puede estar en ningún archivo de la app"
+if grep -rlF "clave-de-prueba" "$(xcrun simctl get_app_container "$udid" "$id" data)" 2>/dev/null; then echo "ERROR: la clave quedó escrita"; code=1; else echo "no está"; fi
 echo "== Lo que quedó en la base"
 data="$(xcrun simctl get_app_container "$udid" "$id" data)/Library/Application Support/VESPER-Nueva"
 ls "$data"; ls -l "$data/Motor" 2>/dev/null || true; cat "$data/Motor/charla.json" 2>/dev/null || true; echo

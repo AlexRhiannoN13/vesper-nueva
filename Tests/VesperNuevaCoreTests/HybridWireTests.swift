@@ -137,4 +137,10 @@ final class HybridWireTests: XCTestCase {
         XCTAssertEqual(s.provider("openai")?.enabled, false)
         XCTAssertEqual(s.providers.count, 7)
     }
+
+    func testProviderKeysAreRecognizedInAMessage() {
+        let tail = String(repeating: "a1B2", count: 8)
+        for start in ["gsk" + "_", "csk" + "-", "xai" + "-", "AQ" + ".", "sk" + "-or-v1-", "sk" + "-ant-"] { XCTAssertTrue(SecretGuard.isSecret("mirá " + start + tail), start) }
+        XCTAssertFalse(SecretGuard.isSecret("¿conviene xai-grok o csk-algo?"))
+    }
 }

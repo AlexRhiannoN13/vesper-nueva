@@ -2,9 +2,15 @@
 
 Asistente para iPhone. La charla, la memoria y la voz corren **en el dispositivo**: un modelo GGUF (por ejemplo Gemma 4 E4B) con llama.cpp, sin cuentas.
 
-**Qué usa internet, y solo cuando lo pedís:** la búsqueda (Brave con tu clave, o Wikipedia y DuckDuckGo, y las páginas de los resultados) las imágenes de FLUX (con tu clave de Cloudflare), bajar un modelo de la lista (Hugging Face) y, si lo prendés, «Otro modelo»: una pregunta a un servidor que elegís vos, después de ver el texto y tocar Enviar. Nada más sale del iPhone.
+**Qué usa internet, y solo cuando lo pedís:** la búsqueda (Brave con tu clave, o Wikipedia y DuckDuckGo, y las páginas de los resultados) las imágenes de FLUX (con tu clave de Cloudflare), bajar un modelo de la lista (Hugging Face) y, si lo prendés, «Otro modelo»: una pregunta a un servidor que elegís vos, después de ver el texto y tocar Enviar. Desde la 0.14.0, también los modelos de «Proveedores», si los prendés: vienen apagados. Nada más sale del iPhone.
 
-Versión 0.13.0 (rama `vesper-0.13.0`):
+Versión 0.14.0 (rama `vesper-0.14.0`):
+
+- **Modelos de afuera, opcionales:** Anthropic, OpenAI, Cerebras, xAI, Google Gemini, Groq, OpenRouter y servidores propios compatibles con OpenAI, en la misma charla y con la misma personalidad. Modos Local y Manual.
+- **Gasto con freno:** aparta lo máximo que puede costar antes de mandar, con topes por consulta, día, mes y proveedor. Muestra el costo de cada respuesta.
+- **Permisos:** cada proveedor recibe solo lo que le autorizás. Las claves van al Llavero.
+
+Lo que ya estaba en la 0.13.0:
 
 - **Prueba de velocidad:** un toque en Configuración mide este iPhone con doce textos fijos, con acelerador y sin él, y deja un informe para copiar.
 - **Pantalla más liviana:** la galería y las fotos del chat usan miniaturas.
@@ -31,6 +37,7 @@ Lo que ya estaba en la 0.11.0:
 - Pruebas de la 0.11.0 en el iPhone: [docs/PRUEBAS_0.11.0.md](docs/PRUEBAS_0.11.0.md)
 - Pruebas de la 0.12.0 en el iPhone: [docs/PRUEBAS_0.12.0.md](docs/PRUEBAS_0.12.0.md)
 - Pruebas de la 0.13.0 en el iPhone: [docs/PRUEBAS_0.13.0.md](docs/PRUEBAS_0.13.0.md)
+- Modelos de afuera, cómo está hecho: [docs/HIBRIDO.md](docs/HIBRIDO.md) · [pruebas de la 0.14.0](docs/PRUEBAS_0.14.0.md)
 - Para retomar el trabajo: [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md)
 - Licencias de terceros: [LICENCIAS.md](LICENCIAS.md)
 

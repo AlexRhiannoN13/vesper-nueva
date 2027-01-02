@@ -6,6 +6,7 @@ enum SecretGuard {
     /// Prefijos y formas públicas de credenciales conocidas.
     private static let shapes: [String] = [
         #"\bsk-[A-Za-z0-9_-]{16,}"#,                              // OpenAI, Anthropic y compatibles
+        #"\b(?:gsk_|csk-|xai-|AQ\.)[A-Za-z0-9_-]{20,}"#,           // Groq, Cerebras, xAI y Google nuevas
         #"\b[sr]k_(?:live|test)_[A-Za-z0-9]{12,}"#,               // Stripe
         #"\bgh[pousr]_[A-Za-z0-9]{20,}"#, #"\bgithub_(?:pat)_[A-Za-z0-9_]{20,}"#,
         #"\bglpat-[A-Za-z0-9_-]{16,}"#, #"\bhf_[A-Za-z0-9]{20,}"#,
