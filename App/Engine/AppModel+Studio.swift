@@ -79,7 +79,7 @@ extension AppModel {
     func addToProject(_ id: String, _ urls: [URL]) {
         guard addingToProject == nil, var project = projects.first(where: { $0.id == id }) else { return }
         addingToProject = "Leyendo…"
-        let root = root
+        let root = root, first = Set(project.files.map(\.id))
         Task {
             defer { addingToProject = nil }
             var problems: [String] = [], added = 0
@@ -112,7 +112,8 @@ extension AppModel {
                 }
             }
             let files = project.files
-            changeProject(id) { $0.files = files }
+            // Una tarea pudo entregar algo mientras se leía: eso también queda.
+            changeProject(id) { now in now.files = files + now.files.filter { one in !first.contains(one.id) && !files.contains { $0.id == one.id } } }
             notice = (added == 0 ? "No sumé ningún archivo." : added == 1 ? "Sumé 1 archivo." : "Sumé \(added) archivos.") + (problems.isEmpty ? "" : " " + problems.joined(separator: " "))
         }
     }
