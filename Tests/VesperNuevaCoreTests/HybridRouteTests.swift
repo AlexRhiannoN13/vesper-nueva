@@ -28,6 +28,8 @@ final class HybridRouteTests: XCTestCase {
         XCTAssertEqual(TaskGauge.read("resumí", attachedCharacters: 20_000).level, .hard)
         XCTAssertTrue(TaskGauge.read("mi clave es hunter2!").secret)
         XCTAssertTrue(TaskGauge.read("¿qué le regalo a mi vieja?").personal)
+        for theme in ["Analizá a fondo las ventajas y desventajas de lo que venimos hablando", "¿Cómo hacemos un bucle en Python?", "supongamos que hay dos servidores"] { XCTAssertFalse(TaskGauge.read(theme).personal, theme) }
+        for life in ["analizá lo que hablamos de mi hermana", "¿a dónde fuimos en enero?", "ayer cambié de trabajo"] { XCTAssertTrue(TaskGauge.read(life).personal, life) }
     }
 
     func testNothingLeavesInLocalOrWithTheMasterSwitchOff() {

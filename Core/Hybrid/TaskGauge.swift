@@ -23,6 +23,13 @@ struct TaskGauge: Equatable, Sendable {
     private static let write: Set<String> = ["escribi", "escribime", "redacta", "redactame", "traduci", "traducime", "resumi", "resumime", "corregi", "corregime", "reescribi", "explica", "explicame", "ordena",
                                              "inventa", "inventame", "arma", "armame", "lista", "ideas", "cuento", "carta", "guion"]
 
+    /// «Lo que venimos hablando», «¿cómo hacemos un bucle?»: el nosotros habla de la charla o del tema, no de la vida de la persona.
+    private static let together: Set<String> = ["venimos", "veniamos", "estamos", "estabamos", "hablamos", "hablabamos", "charlamos", "vimos", "veamos", "veremos", "dijimos", "hacemos", "hagamos", "podemos", "podriamos",
+                                                "queremos", "usamos", "debemos", "deberiamos", "necesitamos", "pensemos", "analicemos", "supongamos", "digamos", "sigamos", "seguimos", "empecemos"]
+    private static func withoutTalk(_ text: String) -> String {
+        text.split { !$0.isLetter && !$0.isNumber }.filter { !together.contains(SecretGuard.fold(String($0))) }.joined(separator: " ")
+    }
+
     static func read(_ text: String, attachedCharacters: Int = 0) -> TaskGauge {
         let words = RequestShape.words(text)
         let set = Set(words)
@@ -46,6 +53,6 @@ struct TaskGauge: Equatable, Sendable {
         if parts >= 4 { add(2, "varias partes") } else if parts >= 2 { add(0.5, "varias partes") }
         if AskKind.isSmallTalk(text) { score = 0; why = "saludo" }
 
-        return TaskGauge(level: score >= 3 ? .hard : score >= 1 ? .medium : .simple, why: why, personal: AskKind.isPersonal(text), secret: SecretGuard.isSecret(text))
+        return TaskGauge(level: score >= 3 ? .hard : score >= 1 ? .medium : .simple, why: why, personal: AskKind.isPersonal(withoutTalk(text)), secret: SecretGuard.isSecret(text))
     }
 }
