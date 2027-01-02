@@ -5,6 +5,7 @@ import UIKit
 @MainActor extension AppModel {
     struct PhoneTestState: Equatable {
         var done = 0
+        var total = PhoneTest.pairs.count + 1
         var running = false
         var report: String?
     }
@@ -22,21 +23,24 @@ import UIKit
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
         Task {
             let engine = LlamaEngine.shared
-            var rows: [PhoneTest.Row] = [], loads: [Bool: [Double]] = [:], current: Bool?, info: LoadedModel?, kind = DraftKind.off
+            var rows: [PhoneTest.Row] = [], loads: [Double] = [], current: Bool?, info: LoadedModel?, kind = DraftKind.off
             var pace = DraftLog.load(.standard).paces[key]
             var problem: String?
             // La prueba descarga el modelo: lo ya leído de la charla abierta se guarda antes, para no leerla de nuevo después.
             await keepRead(read)
             do {
                 engineState = .loading
-                for step in PhoneTest.steps {
+                var steps = [PhoneTest.warmUp], next = 0
+                while next < steps.count {
+                    let step = steps[next], counts = next > 0
+                    next += 1
                     if current != step.accelerated {
                         if current == true { pace = await engine.measuredPace }
                         await engine.unload()
                         let started = Date()
                         let loaded = try await engine.load(path: modelPath, name: entry.name, contextSize: s.contextSize, gpu: s.gpu, projector: glasses,
                                                            tuning: EngineTuning(precision: s.precision, drafting: step.accelerated, drafter: step.accelerated ? helper : nil, heads: step.accelerated))
-                        loads[step.accelerated, default: []].append(Date().timeIntervalSince(started))
+                        loads.append(Date().timeIntervalSince(started))
                         if step.accelerated { kind = loaded.draft; if let pace { await engine.resume(pace) } }
                         info = loaded
                         engineState = .ready
@@ -50,7 +54,11 @@ import UIKit
                                                             thinking: false, cancel: flag, probe: probe) { _ in }
                     guard !flag.isCancelled else { problem = "Detuviste la prueba."; break }
                     guard outcome.finish != "background" else { problem = "La prueba se cortó porque la app salió de pantalla. Hay que dejarla abierta."; break }
-                    if let row = probe.result {
+                    if !counts {
+                        // Recién cargado se sabe si hay con qué comparar.
+                        steps += PhoneTest.steps(compares: kind == .assistant || kind == .builtin)
+                        phoneTest.total = steps.count
+                    } else if let row = probe.result {
                         rows.append(PhoneTest.Row(step: step, metrics: row))
                         measurements.append(row)
                     }
@@ -69,7 +77,7 @@ import UIKit
                 phoneTest.report = PhoneTest.report(rows, facts: PhoneTest.Facts(
                     version: Self.version, phone: "\(DeviceInfo.model) · iOS \(UIDevice.current.systemVersion)", model: entry.name, bytes: entry.bytes,
                     context: info.contextSize, precision: info.precision == .full ? "caché completa" : "caché compacta", draft: kind,
-                    loadOn: PhoneTest.middle(loads[true] ?? []) ?? 0, loadOff: PhoneTest.middle(loads[false] ?? []) ?? 0, charging: charging))
+                    firstLoad: loads.first ?? 0, nextLoad: PhoneTest.middle(Array(loads.dropFirst())), charging: charging, gpu: EngineLog.shared.notes))
             }
             // El próximo mensaje carga el modelo como siempre.
             await engine.unload()

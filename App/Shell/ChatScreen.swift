@@ -118,6 +118,8 @@ struct ChatScreen: View {
         }
         .background(VKBackdrop(tint: VK.venus))
         .toolbar(.hidden, for: .navigationBar)
+        // Dos letras: un toque de más no alcanza para despertar al modelo.
+        .onChange(of: draft.count >= 2) { _, writing in if writing { app.prepareWhileTyping() } }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             Task {

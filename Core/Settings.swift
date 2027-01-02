@@ -98,6 +98,8 @@ struct SmartPrefs: Codable, Equatable {
     var warmUp = false
     /// Guardar lo ya leído de la charla al salir, para no leerla de nuevo si iOS cierra la app.
     var quickReturn = true
+    /// Cargar el modelo y leer sus indicaciones apenas se empieza a escribir.
+    var whileTyping = true
 
     static let key = "vesper.nueva.smart.v1"
 
@@ -115,6 +117,7 @@ struct SmartPrefs: Codable, Equatable {
         appleModel = flag(.appleModel, true)
         warmUp = flag(.warmUp, false)
         quickReturn = flag(.quickReturn, true)
+        whileTyping = flag(.whileTyping, true)
     }
 
     static func load(_ defaults: UserDefaults) -> SmartPrefs {

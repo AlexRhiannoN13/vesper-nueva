@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  APP_VERSION: 0.20.0
+  APP_VERSION: 0.21.0
   APP_BUILD: "47"
 jobs:
   core:

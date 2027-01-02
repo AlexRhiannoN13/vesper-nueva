@@ -73,7 +73,7 @@ final class RecorridoTests: CharlaReal {
                     probe.tap()
                     let halt = app.buttons["Detener"].firstMatch
                     XCTAssertTrue(halt.waitForExistence(timeout: 60), "no arrancó la prueba")
-                    XCTAssertTrue(text(containing: "1 de 12").waitForExistence(timeout: 400), "la prueba no avanzó")
+                    XCTAssertTrue(text(containing: "1 de ").waitForExistence(timeout: 400), "la prueba no avanzó")
                     note("prueba de velocidad")
                     if halt.exists { halt.tap() }
                     XCTAssertTrue(probe.waitForExistence(timeout: 120), "no se detuvo")

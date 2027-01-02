@@ -10,8 +10,8 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 SECRETS='(sk-[A-Za-z0-9_-]{16,}|sk_live_|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_|xox[abpors]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|api[_-]?key[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"']{8,}|token[[:space:]]*=[[:space:]]*["'"'"'][^"'"'"']{8,}|password[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"']{4,}|/home/[a-z]+/|/Users/[A-Za-z]+/)'
 fail=0
-# Número inventado de las pruebas (5555-1234), que quedó en el historial de la 0.12.0. Solo ese: se borra del renglón y se vuelve a mirar.
-example() { sed -E 's/\+?54[ -]?9?[ -]?11[ -]?5555-1234//g' /tmp/vn_scan.txt | grep -E -e "$1" > /tmp/vn_scan2.txt; local left=$?; mv /tmp/vn_scan2.txt /tmp/vn_scan.txt; return $left; }
+# Inventados de las pruebas, que quedaron en el historial: el número 5555-1234 y una clave que es el abecedario. Solo esos: se borran del renglón y se vuelve a mirar.
+example() { sed -E -e 's/\+?54[ -]?9?[ -]?11[ -]?5555-1234//g' -e 's/apiKey = \\"sk-abcdefghijklmnopqrstuvwxyz\\"//g' /tmp/vn_scan.txt | grep -E -e "$1" > /tmp/vn_scan2.txt; local left=$?; mv /tmp/vn_scan2.txt /tmp/vn_scan.txt; return $left; }
 check() { # $1 = descripción, $2 = regex
   if git grep -nIE -e "$2" -- . ':!Scripts/escaneo-previo.sh' >/tmp/vn_scan.txt 2>/dev/null && example "$2"; then
     echo "✗ $1 en el árbol:"; cat /tmp/vn_scan.txt; fail=1

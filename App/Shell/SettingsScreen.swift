@@ -170,6 +170,7 @@ struct SettingsScreen: View {
             helper("Leer las páginas de una búsqueda", "Abre hasta cuatro resultados y contesta con citas. Apagado, usa solo los recortes.", $app.smart.readPages)
             helper("Cancelar el eco en «Interrumpir»", "Si la voz se escucha rara con algún parlante, apagalo.", $app.smart.echoCancel)
             helper("Preparar al entrar al chat", "Carga el modelo apenas abrís el chat. La primera respuesta empieza antes y gasta más batería.", $app.smart.warmUp)
+            helper("Preparar mientras escribís", "Apenas empezás a escribir, carga el modelo y lee sus indicaciones, así la respuesta arranca antes. No lo hace si contesta otro modelo o si el iPhone está caliente.", $app.smart.whileTyping)
             helper("Volver rápido a la charla", "Al salir, guarda lo que el modelo ya leyó. Si iOS cierra la app, no lo lee de nuevo. Ocupa hasta unos cientos de MB, solo en este iPhone.", $app.smart.quickReturn)
             helper("Usar el modelo de Apple para clasificar", AuxiliaryModel.appleStatus().text, $app.smart.appleModel)
             Divider()

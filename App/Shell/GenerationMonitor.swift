@@ -51,12 +51,12 @@ struct GenerationMonitor: View {
 
     @ViewBuilder private var speedTest: some View {
         Text("Prueba de velocidad").font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
-        Text("Escribe los mismos doce textos cortos, la mitad con acelerador y la mitad sin él. Tarda varios minutos y hay que dejar la app abierta. No lee tus charlas.")
+        Text("Escribe textos cortos de prueba. Si el modelo tiene acelerador, escribe cada uno con y sin él para comparar. Tarda varios minutos y hay que dejar la app abierta. No lee tus charlas.")
             .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
         if app.phoneTest.running {
             HStack(spacing: VK.Space.s) {
-                ProgressView(value: Double(app.phoneTest.done), total: Double(PhoneTest.steps.count)).tint(VK.venus)
-                Text("\(app.phoneTest.done) de \(PhoneTest.steps.count)").font(.caption.monospacedDigit()).foregroundStyle(VK.muted)
+                ProgressView(value: Double(app.phoneTest.done), total: Double(app.phoneTest.total)).tint(VK.venus)
+                Text("\(app.phoneTest.done) de \(app.phoneTest.total)").font(.caption.monospacedDigit()).foregroundStyle(VK.muted)
                 Button("Detener", role: .cancel) { app.stop() }.buttonStyle(VKButtonStyle())
             }
         } else {

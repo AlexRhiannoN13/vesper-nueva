@@ -239,7 +239,9 @@ actor LlamaEngine {
         guard FileManager.default.fileExists(atPath: path) else {
             throw VesperError("archivo_ausente", "El archivo del modelo ya no está. Importalo de nuevo en Modelos.")
         }
+        EngineLog.shared.listen()
         LlamaBackend.initialize()
+        EngineLog.shared.listen()
         var modelParams = llama_model_default_params()
         #if targetEnvironment(simulator)
         modelParams.n_gpu_layers = 0
