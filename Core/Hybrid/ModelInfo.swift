@@ -118,17 +118,19 @@ enum ModelTable {
         var out = info
         if let row = find(kind, info.id) {
             // Un precio de lista sin el recargo por guardar en caché o por pedido largo se completa con la tabla.
-            if out.price == nil { out.price = row.price }
-            else if out.price?.source == .provider, out.price?.input == row.price.input, out.price?.output == row.price.output {
-                out.price?.cacheWrite = out.price?.cacheWrite ?? row.price.cacheWrite
-                out.price?.cached = out.price?.cached ?? row.price.cached
-                if out.price?.longFrom == nil {
-                    out.price?.longFrom = row.price.longFrom
-                    out.price?.longInput = row.price.longInput
-                    out.price?.longCached = row.price.longCached
-                    out.price?.longOutput = row.price.longOutput
+            if var price = out.price {
+                if price.source == .provider, price.input == row.price.input, price.output == row.price.output {
+                    price.cacheWrite = price.cacheWrite ?? row.price.cacheWrite
+                    price.cached = price.cached ?? row.price.cached
+                    if price.longFrom == nil {
+                        price.longFrom = row.price.longFrom
+                        price.longInput = row.price.longInput
+                        price.longCached = row.price.longCached
+                        price.longOutput = row.price.longOutput
+                    }
+                    out.price = price
                 }
-            }
+            } else { out.price = row.price }
             out.context = out.context ?? row.context
             out.maxOutput = out.maxOutput ?? row.maxOutput
             out.efforts = out.efforts ?? row.efforts
