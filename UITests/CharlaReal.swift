@@ -4,6 +4,15 @@ import XCTest
 class CharlaReal: XCTestCase {
     var app: XCUIApplication!
 
+    /// Un campo listo para escribir. Un toque mientras la lista se desliza solo la frena, y el teclado no sale.
+    func focus(_ field: XCUIElement) -> XCUIElement {
+        for _ in 0..<4 where (field.value(forKey: "hasKeyboardFocus") as? Bool) != true {
+            field.tap()
+            sleep(1)
+        }
+        return field
+    }
+
     override func setUp() {
         // Una corrida cuenta todo lo que falla. Solo se corta si el modelo no contesta: sin eso no hay qué mirar.
         continueAfterFailure = true

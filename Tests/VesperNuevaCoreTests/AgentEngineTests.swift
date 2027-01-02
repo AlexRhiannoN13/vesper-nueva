@@ -60,6 +60,27 @@ final class AgentEngineTests: XCTestCase {
         AgentState(agent: "director", model: model, effort: .medium, system: "Sos VESPER.", messages: [["role": "user", "content": "Hacelo."]], limits: limits)
     }
 
+    /// El tope por consulta puede frenar una tarea aunque le sobre presupuesto: lo dice, y alcanza con permitir más en esa tarea.
+    func testTheCapPerQuestionCanBeWidenedForOneTask() async throws {
+        settings.budget.perRequest = .usd(0.03)
+        let log = Log()
+        var long = state("agente")
+        // Mide más de lo que entra: también contado por Anthropic no alcanza para escribir.
+        long.messages = [["role": "user", "content": .string(String(repeating: "a", count: 9_000))]]
+        let stuck = await engine(log).run(long)
+        XCTAssertEqual(stuck.status, .needsMoney, stuck.outcome ?? "")
+        let need = try XCTUnwrap(stuck.tight)
+        XCTAssertGreaterThan(need, .usd(0.03))
+        XCTAssertLessThan(need, stuck.limits.total)
+        XCTAssertEqual(book.task(stuck.id).cost, .zero)
+        var wide = stuck
+        wide.limits.perCall = need + need
+        let end = await engine(log).run(wide)
+        XCTAssertEqual(end.status, .done, end.outcome ?? "")
+        XCTAssertNil(end.tight)
+        XCTAssertEqual(settings.budget.perRequest, .usd(0.03), "el tope general no se toca")
+    }
+
     func testReadsTogetherThenWritesThenAnswers() async throws {
         let log = Log(), end = await engine(log).run(state("agente"))
         XCTAssertEqual(end.status, .done, end.outcome ?? "")
@@ -131,6 +152,8 @@ final class AgentEngineTests: XCTestCase {
         XCTAssertEqual(end.calls, 3)
         let cut = await engine(log).run(state("agente-corto"))
         XCTAssertEqual(cut.status, .needsMoney)
+        XCTAssertEqual(cut.messages.count, 1, "lo cortado no queda en la conversación: se puede reintentar")
+        XCTAssertGreaterThan(cut.spent, .zero)
         XCTAssertEqual(log.runs, [], "un pedido cortado no se ejecuta")
         let no = await engine(log).run(state("agente-no"))
         XCTAssertEqual(no.status, .failed)
