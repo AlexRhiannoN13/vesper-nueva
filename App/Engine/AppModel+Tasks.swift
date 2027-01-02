@@ -38,6 +38,9 @@ extension AppModel {
             about = ProjectContext.note(project, question: text, files: [], room: 9000, leaves: true).text + "\n\nLa tarea:\n"
             if !mine.kept.isEmpty { notice = "No mandé \(mine.kept.joined(separator: ", ")): parece tener una clave adentro." }
         }
+        // Un nivel que ese modelo no acepta haría rebotar todo.
+        let known = taskProvider.map { info(model, of: $0) }, modern = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5", "claude-fable-5"].contains { model.hasPrefix($0) }
+        let level = known?.efforts == nil ? (modern ? effort : nil) : known?.closest(to: effort)
         var limits = AgentLimits()
         limits.total = limit
         limits.perCall = perCall
@@ -47,7 +50,7 @@ extension AppModel {
         let names = files.prefix(60).map(\.name).joined(separator: ", ") + (files.count > 60 ? " y \(files.count - 60) más" : "")
         let first = about + text + (files.isEmpty ? "" : "\n\nArchivos adjuntos: " + names + ".")
         var job = TaskJob(title: TaskJob.title(text), request: text, project: projectID, permits: permits,
-                          state: AgentState(agent: "director", model: model, effort: effort, system: "", messages: [["role": "user", "content": .string(first)]], limits: limits))
+                          state: AgentState(agent: "director", model: model, effort: level, system: "", messages: [["role": "user", "content": .string(first)]], limits: limits))
         let folder = TaskStore.folder(job.id, in: root)
         do { for file in files { _ = try TaskStore.add(file.name, file.body, made: false, to: &job, in: folder) } } catch { notice = "No pude guardar los archivos de la tarea."; return nil }
         guard TaskStore.save(job, in: folder) else { notice = "No pude guardar la tarea."; return nil }
@@ -68,6 +71,7 @@ extension AppModel {
         Task {
             let end = await desk.run()
             desks[id] = nil
+            pausing.remove(id)
             taskLive[id] = nil
             show(end)
             keepResults(end)
@@ -77,7 +81,12 @@ extension AppModel {
         }
     }
 
-    func pauseTask(_ id: String) { desks[id]?.pause() }
+    /// Deja terminar la vuelta en curso, que ya está paga. Con `now`, la corta.
+    func pauseTask(_ id: String, now: Bool = false) {
+        guard let desk = desks[id] else { return }
+        pausing.insert(id)
+        desk.pause(now: now)
+    }
     func cancelTask(_ id: String) {
         if let desk = desks[id] { desk.cancel(); return }
         guard var job = tasks.first(where: { $0.id == id }) else { return }

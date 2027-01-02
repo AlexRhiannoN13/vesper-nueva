@@ -128,7 +128,9 @@ enum ProviderWire {
                 }
             }
             let server = [(NativeTool.search, ClaudeServerTool.search), (.pages, .fetch)].filter { names.contains($0.0) }
-            if uses > 0, !server.isEmpty { body["tools"] = server.map { $0.1.json(maxUses: uses).foundation } }
+            // El máximo apartado cuenta los usos de todas juntas: se reparten.
+            let shared = server.enumerated().map { ($1.1, (uses + server.count - 1 - $0) / server.count) }.filter { $0.1 > 0 }
+            if !shared.isEmpty { body["tools"] = shared.map { $0.0.json(maxUses: $0.1).foundation } }
             if let level { body["output_config"] = ["effort": level] }
         case .responses:
             path = "/responses"

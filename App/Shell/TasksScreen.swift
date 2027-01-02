@@ -235,11 +235,16 @@ struct TaskDetail: View {
             }
             ProgressView(value: min(1, Double(job.spent.nano) / Double(max(1, job.state.limits.total.nano)))).tint(accent)
             if job.running, let now = app.taskLive[id], !now.isEmpty { Text(now.suffix(280)).font(.footnote).foregroundStyle(VK.muted).lineLimit(5) }
+            if job.running, app.pausing.contains(id) { Text("Termina esta vuelta, que ya está paga, y se detiene.").font(.footnote).foregroundStyle(VK.text) }
             if !job.running, job.state.status != .done, job.state.status != .needsYes, let why = job.state.outcome { Text(why).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 switch job.state.status {
                 case .running:
-                    Button { app.pauseTask(id) } label: { Label("Pausar", systemImage: "pause.fill") }.buttonStyle(VKButtonStyle())
+                    if app.pausing.contains(id) {
+                        Button { app.pauseTask(id, now: true) } label: { Label("Cortar ya", systemImage: "stop.fill") }.buttonStyle(VKButtonStyle())
+                    } else {
+                        Button { app.pauseTask(id) } label: { Label("Pausar", systemImage: "pause.fill") }.buttonStyle(VKButtonStyle())
+                    }
                     Button { app.cancelTask(id) } label: { Label("Cancelar", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
                 case .paused, .failed:
                     Button { app.runTask(id) } label: { Label("Seguir", systemImage: "play.fill") }.buttonStyle(VKButtonStyle(primary: true))

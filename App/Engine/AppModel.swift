@@ -191,6 +191,8 @@ final class AppModel: ObservableObject {
     /// Tareas por etapas: las guardadas, lo que están escribiendo y las que están en marcha.
     @Published var tasks: [TaskJob] = []
     @Published var taskLive: [String: String] = [:]
+    /// Las que se están deteniendo: terminan la vuelta en curso.
+    @Published var pausing = Set<String>()
     var desks: [String: TaskDesk] = [:]
     var keeper: TaskKeeper?
 
