@@ -45,7 +45,10 @@ struct AgentLimits: Codable, Equatable, Sendable {
     var minutes = 15
     /// Cuántas herramientas de solo lectura van a la vez.
     var parallel = 3
-    var answer = 8_000
+    /// Lo más que puede escribir en una vuelta, con lo que piensa adentro.
+    var answer = 16_000
+    /// Cuánto puede costar cada vuelta en esta tarea, si la persona eligió algo distinto de su tope por consulta.
+    var perCall: Money? = nil
 }
 
 enum AgentStatus: String, Codable, Sendable {
@@ -94,6 +97,8 @@ struct AgentState: Codable, Equatable, Identifiable, Sendable {
     var knownTokens = 0
     var knownMessages = 0
     var searches = 0
+    /// Lo que haría falta permitir por vuelta para seguir: la frenó el tope por consulta y no el límite de la tarea.
+    var tight: Money? = nil
 
     var left: Money { max(.zero, limits.total - spent) }
 }
@@ -124,6 +129,7 @@ struct AgentEngine: Sendable {
         var state = initial
         state.status = .running
         state.outcome = nil
+        state.tight = nil
         // El libro manda: si la app se cerró con un ayudante en marcha, lo que gastó está ahí.
         if state.parent == nil { state.spent = max(state.spent, ledger.task(state.id).cost) }
         let begun = Date(), before = state.seconds
@@ -165,21 +171,36 @@ struct AgentEngine: Sendable {
             // El máximo de esta vuelta: la entrada entera, lo que puedan traer las búsquedas y la respuesta más larga que entre.
             let server = server.filter { $0.uses > 0 }
             var call = ClaudeCall(model: state.model, system: state.system, tools: tools.map(\.spec), server: server, messages: state.messages, maxTokens: state.limits.answer, effort: state.effort)
-            let input = inputCeiling(call, state), looks = server.reduce(0) { $0 + $1.uses }
-            // En cada búsqueda Claude vuelve a leer todo, con lo que trajo la anterior: se cuenta la suma.
-            let read = (0...looks).reduce(0) { $0 + input + $1 * ClaudeServerTool.pageTokens }
+            var input = inputCeiling(call, state)
+            let looks = server.reduce(0) { $0 + $1.uses }
             let aside = server.reduce(Money.zero) { sum, one in sum + Money(nano: one.tool.priceEach.nano * Int64(one.uses)) }
-            func ceiling(_ out: Int) -> Money { price.worst(input: read, output: out) + aside }
-            let room = [state.left, provider.budget.perRequest, settings.budget.perRequest].compactMap { $0 }.min() ?? state.left
+            func ceiling(_ out: Int) -> Money {
+                // En cada búsqueda Claude vuelve a leer todo, con lo que trajo la anterior: se cuenta la suma.
+                price.worst(input: (0...looks).reduce(0) { $0 + input + $1 * ClaudeServerTool.pageTokens }, output: out) + aside
+            }
+            let cap = state.limits.perCall ?? [provider.budget.perRequest, settings.budget.perRequest].compactMap { $0 }.min()
+            let room = min(state.left, cap ?? state.left)
+            // La cota cuenta un token por byte. Si así no entra, se le pregunta a Anthropic cuánto mide de verdad: esa consulta no se cobra.
+            if ceiling(call.maxTokens) > room, let exact = await count(call, secret: secret) { input = min(input, exact + exact / 20 + 256) }
+            /// Cuánto habría que permitir por vuelta, si lo que frena es el tope por consulta.
+            func wanted(_ out: Int) -> Money? {
+                guard let cap, cap < state.left, ceiling(out) > cap else { return nil }
+                return ceiling(out)
+            }
             guard ceiling(Self.least) <= room else {
-                return await close(.needsMoney, "La próxima vuelta puede costar \(ceiling(Self.least).text) y quedan \(room.text). Llevás \(state.spent.text) de \(state.limits.total.text).")
+                state.tight = wanted(4_000)
+                return await close(.needsMoney, state.tight == nil ? "La próxima vuelta puede costar \(ceiling(Self.least).text) y quedan \(room.text). Llevás \(state.spent.text) de \(state.limits.total.text)."
+                                   : "La próxima vuelta puede costar \(ceiling(Self.least).text) y tu tope por consulta es \(room.text).")
             }
             var low = Self.least, high = max(Self.least, call.maxTokens)
             while low < high { let mid = (low + high + 1) / 2; if ceiling(mid) <= room { low = mid } else { high = mid - 1 } }
             call.maxTokens = low
             let most = ceiling(low)
             let ticket: Int64
-            switch ledger.reserve(provider, model: state.model, ceiling: most, settings: settings, thread: thread, message: nil, task: state.parent ?? state.id, agent: state.agent) {
+            var payer = provider, rules = settings
+            // La persona eligió cuánto puede costar una vuelta de esta tarea. Los topes por día y por mes siguen igual.
+            if let own = state.limits.perCall { payer.budget.perRequest = own; rules.budget.perRequest = own }
+            switch ledger.reserve(payer, model: state.model, ceiling: most, settings: rules, thread: thread, message: nil, task: state.parent ?? state.id, agent: state.agent) {
             case .success(let id): ticket = id
             case .failure(let block): return await close(.needsMoney, block.message)
             }
@@ -215,6 +236,11 @@ struct AgentEngine: Sendable {
             }
             guard !reader.blocks.isEmpty else { return await close(.failed, "\(provider.name) no devolvió nada.") }
             if reader.stop == .refusal { return await close(.failed, "El modelo no quiso seguir con esto." + (reader.refusal.map { " Dijo: «\($0.prefix(200))»." } ?? "")) }
+            if reader.stop == .length {
+                // Una respuesta cortada no se agrega: sin su final no se puede seguir desde ahí. La conversación queda como estaba.
+                state.tight = wanted(state.limits.answer)
+                return await close(.needsMoney, "La respuesta no entró en \(low) tokens. Con más lugar la escribe de nuevo desde el principio.")
+            }
             state.messages.append(reader.message)
             state.knownTokens = reader.use.totalInput + reader.use.output
             state.knownMessages = state.messages.count
@@ -226,7 +252,6 @@ struct AgentEngine: Sendable {
             case .paused:
                 resumes += 1
                 if resumes > 4 { return await close(.failed, "La búsqueda no terminó.") }
-            case .length: return await close(.needsMoney, "La respuesta no entró en el largo máximo.")
             case .full: return await close(.failed, "La tarea ya no entra en el contexto del modelo.")
             default:
                 state.steps.append(.init(kind: .answer, title: "Terminó"))
@@ -320,6 +345,14 @@ struct AgentEngine: Sendable {
     private func inputCeiling(_ call: ClaudeCall, _ state: AgentState) -> Int {
         guard state.knownMessages > 0, state.knownMessages <= state.messages.count else { return call.body.data.count + 512 }
         return state.knownTokens + state.messages[state.knownMessages...].reduce(512) { $0 + $1.data.count }
+    }
+
+    /// Cuántos tokens mide el pedido, según Anthropic. Sin costo. `nil`: no contestó, y queda la cota de siempre.
+    private func count(_ call: ClaudeCall, secret: String) async -> Int? {
+        guard let base = try? provider.base().absoluteString, let url = URL(string: base + "/messages/count_tokens") else { return nil }
+        let http = HTTPCall(url: url, headers: ProviderWire.headers(.anthropic).merging(["Content-Type": "application/json"]) { a, _ in a }, body: call.countBody.data)
+        guard let data = try? await client.fetch(http, auth: ProviderWire.auth(.anthropic, key: secret), name: provider.name, kind: .anthropic) else { return nil }
+        return ProviderWire.counted(data)
     }
 
     private func ask(_ call: ClaudeCall, secret: String, state: inout AgentState) async -> (ClaudeReader, ProviderFailure?, Int?, Int) {
