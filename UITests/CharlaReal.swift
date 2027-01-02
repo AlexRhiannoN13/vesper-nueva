@@ -38,6 +38,18 @@ class CharlaReal: XCTestCase {
         }
         XCTFail("no se pudo abrir \(name) desde el menú")
     }
+    /// Que no quede debajo de la barra de arriba ni del borde de abajo: ahí el toque le llega a otro botón.
+    func clear(_ element: XCUIElement) {
+        let height = app.frame.height
+        for _ in 0..<4 {
+            guard element.exists else { return }
+            let y = element.frame.midY, move: CGFloat = y < 170 ? 0.22 : y > height - 110 ? -0.22 : 0
+            guard move != 0 else { return }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5 + move)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
+        }
+    }
     /// Cuando algo falla, qué había en la pantalla.
     private var telling = false
     override func record(_ issue: XCTIssue) {
