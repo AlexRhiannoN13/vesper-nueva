@@ -17,6 +17,16 @@ struct ToolOutput: Codable, Equatable, Sendable {
     var cost = Money.zero
     /// Un renglón para la persona.
     var note: String? = nil
+    /// La persona detuvo la tarea antes de que terminara: no cuenta como respuesta, y al volver sigue desde donde quedó. `cost` es lo gastado hasta acá.
+    var unfinished = false
+}
+
+/// Lo que una herramienta necesita saber del pedido.
+struct ToolContext: Sendable {
+    /// El identificador del pedido: es el mismo si se retoma después de una pausa.
+    var id: String
+    /// Cuánto presupuesto le queda a la tarea entera.
+    var left: Money
 }
 
 /// Una herramienta de verdad: la forma del pedido y el código que lo cumple.
@@ -25,8 +35,7 @@ struct AgentTool: Sendable {
     var risk: ToolRisk
     /// Cómo se cuenta lo que va a hacer: «Buscar en la memoria: alergias».
     var title: @Sendable (JSONValue) -> String
-    /// `left`: cuánto presupuesto le queda a la tarea entera.
-    var run: @Sendable (_ input: JSONValue, _ left: Money) async -> ToolOutput
+    var run: @Sendable (_ input: JSONValue, _ context: ToolContext) async -> ToolOutput
 }
 
 /// Lo que puede gastar y durar una tarea entera, con sus ayudantes y reintentos.
@@ -74,6 +83,12 @@ struct AgentState: Codable, Equatable, Identifiable, Sendable {
     var started: [String] = []
     /// Respuestas de la persona a los pedidos que esperaban su sí.
     var allowed: [String: Bool] = [:]
+    /// Respuestas que ya llegaron de un pedido que quedó a medias. No se repiten.
+    var partial: [String: ToolOutput] = [:]
+    /// Lo que ya se sumó a `spent` por cada pedido: un ayudante que se pausa informa lo gastado más de una vez.
+    var counted: [String: Money] = [:]
+    /// La tarea a la que pertenece, si la empezó otro agente.
+    var parent: String? = nil
     var sources: [String] = []
     /// Tokens exactos de la última vuelta, con lo que contestó. Lo nuevo se suma encima: así el máximo se calcula sin adivinar.
     var knownTokens = 0
@@ -109,6 +124,8 @@ struct AgentEngine: Sendable {
         var state = initial
         state.status = .running
         state.outcome = nil
+        // El libro manda: si la app se cerró con un ayudante en marcha, lo que gastó está ahí.
+        if state.parent == nil { state.spent = max(state.spent, ledger.task(state.id).cost) }
         let begun = Date(), before = state.seconds
         func tick() { state.seconds = before + Date().timeIntervalSince(begun) }
         func close(_ status: AgentStatus, _ why: String?) async -> AgentState {
@@ -129,9 +146,13 @@ struct AgentEngine: Sendable {
             if let pending = Self.pending(state.messages) {
                 let waiting = pending.filter { call in tool(call.name)?.risk == .ask && state.allowed[call.id] == nil && call.broken == nil && problem(call) == nil }
                 if !waiting.isEmpty { return await close(.needsYes, waiting.map { tool($0.name)?.title($0.input) ?? $0.name }.joined(separator: "\n")) }
-                guard let answered = await execute(pending, &state) else { return await close(.failed, "No pude guardar el avance, así que no seguí.") }
-                state.messages.append(answered)
+                switch await execute(pending, &state) {
+                case .unsaved: return await close(.failed, "No pude guardar el avance, así que no seguí.")
+                case .halted: continue
+                case .answered(let message): state.messages.append(message)
+                }
                 state.started = []
+                state.partial = [:]
                 guard await save(state) else { return await close(.failed, "No pude guardar el avance, así que no seguí.") }
                 continue
             }
@@ -158,7 +179,7 @@ struct AgentEngine: Sendable {
             call.maxTokens = low
             let most = ceiling(low)
             let ticket: Int64
-            switch ledger.reserve(provider, model: state.model, ceiling: most, settings: settings, thread: thread, message: nil, task: state.id, agent: state.agent) {
+            switch ledger.reserve(provider, model: state.model, ceiling: most, settings: settings, thread: thread, message: nil, task: state.parent ?? state.id, agent: state.agent) {
             case .success(let id): ticket = id
             case .failure(let block): return await close(.needsMoney, block.message)
             }
@@ -231,12 +252,17 @@ struct AgentEngine: Sendable {
         return calls.isEmpty ? nil : calls
     }
 
-    /// Ejecuta todo lo pedido y devuelve un solo mensaje con todas las respuestas. `nil`: no se pudo guardar antes de empezar.
-    private func execute(_ calls: [ClaudeReader.Call], _ state: inout AgentState) async -> JSONValue? {
-        var outputs: [String: ToolOutput] = [:]
+    private enum Executed { case answered(JSONValue), halted, unsaved }
+
+    /// Ejecuta todo lo pedido y devuelve un solo mensaje con todas las respuestas.
+    private func execute(_ calls: [ClaudeReader.Call], _ state: inout AgentState) async -> Executed {
+        var outputs = state.partial
         func settle(_ call: ClaudeReader.Call, _ output: ToolOutput) {
+            state.spent += max(.zero, output.cost - (state.counted[call.id] ?? .zero))
+            state.counted[call.id] = max(output.cost, state.counted[call.id] ?? .zero)
+            guard !output.unfinished else { return }
             outputs[call.id] = output
-            state.spent += output.cost
+            state.partial[call.id] = output
             if let i = state.steps.firstIndex(where: { $0.id == call.id }) {
                 state.steps[i].running = nil
                 state.steps[i].detail = output.note ?? String(output.text.prefix(160))
@@ -245,7 +271,7 @@ struct AgentEngine: Sendable {
             }
         }
         var ready: [(call: ClaudeReader.Call, tool: AgentTool)] = []
-        for call in calls {
+        for call in calls where outputs[call.id] == nil {
             if let bad = problem(call) { outputs[call.id] = ToolOutput(text: bad, failed: true); continue }
             guard let tool = tool(call.name) else { continue }
             if tool.risk == .ask, state.allowed[call.id] == false { outputs[call.id] = ToolOutput(text: "La persona dijo que no. No lo intentes de otra forma.", failed: true); continue }
@@ -254,7 +280,7 @@ struct AgentEngine: Sendable {
             if !state.steps.contains(where: { $0.id == call.id }) { state.steps.append(.init(id: call.id, kind: .tool, title: tool.title(call.input), running: true)) }
         }
         state.started = ready.map(\.call.id)
-        guard await save(state) else { return nil }
+        guard await save(state) else { return .unsaved }
 
         // Las que solo miran, de a varias. Las que cambian algo, de a una y en orden.
         let readers = ready.filter { $0.tool.risk == .read }, writers = ready.filter { $0.tool.risk != .read }
@@ -265,7 +291,7 @@ struct AgentEngine: Sendable {
                 guard next < readers.count, halt() == nil else { return }
                 let one = readers[next]
                 next += 1
-                group.addTask { (one.call, await one.tool.run(one.call.input, share)) }
+                group.addTask { (one.call, await one.tool.run(one.call.input, ToolContext(id: one.call.id, left: share))) }
             }
             for _ in 0..<max(1, state.limits.parallel) { add() }
             while let (call, output) = await group.next() {
@@ -273,15 +299,21 @@ struct AgentEngine: Sendable {
                 add()
             }
         }
-        for one in writers where halt() == nil { settle(one.call, await one.tool.run(one.call.input, state.left)) }
+        for one in writers where halt() == nil { settle(one.call, await one.tool.run(one.call.input, ToolContext(id: one.call.id, left: state.left))) }
 
+        // Detenida a mitad de camino: lo que terminó queda guardado y lo demás se hace al volver.
+        if halt() != nil, calls.contains(where: { outputs[$0.id] == nil }) {
+            // Acá ya no hay nada corriendo: lo que no terminó, no empezó o es un ayudante que sigue desde su propio avance.
+            state.started = []
+            return .halted
+        }
         let content = calls.map { call -> JSONValue in
-            let output = outputs[call.id] ?? ToolOutput(text: "No llegó a hacerse: la persona detuvo la tarea.", failed: true)
+            let output = outputs[call.id] ?? ToolOutput(text: "No llegó a hacerse.", failed: true)
             var block: JSONValue = ["type": "tool_result", "tool_use_id": .string(call.id), "content": .string(String(output.text.prefix(40_000)))]
             if output.failed { block["is_error"] = true }
             return block
         }
-        return ["role": "user", "content": .array(content)]
+        return .answered(["role": "user", "content": .array(content)])
     }
 
     /// Cota de la entrada: lo exacto de la vuelta anterior más lo que se agregó, contado a un token por byte.

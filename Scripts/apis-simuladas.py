@@ -97,7 +97,31 @@ def agent(model, body):
     think = ({"type": "thinking", "thinking": "", "signature": ""}, [{"type": "signature_delta", "signature": f"firma-{n}"}])
     blocks.append(think)
     say = lambda t: blocks.append(({"type": "text", "text": ""}, [{"type": "text_delta", "text": t}]))
-    if model == "agente-eterno":
+    have = {t.get("name") for t in body.get("tools", [])}
+    system = json.dumps(body.get("system", ""), ensure_ascii=False)
+    got = [r["content"] for r in results]
+    if "Sos un ayudante de VESPER" in system:
+        # Un ayudante: lee el archivo y cuenta qué decía.
+        if n == 0:
+            use(0, "leer_archivo", '{"nombre": "notas.txt"}')
+        else:
+            say("Leí: " + " ".join(got)[:80])
+            stop = "end_turn"
+    elif "delegar" in have:
+        # El director: plan y dos ayudantes a la vez, un archivo, un recordatorio si puede, y termina.
+        if n == 0:
+            use(0, "actualizar_plan", '{"pasos": [{"titulo": "Leer las notas", "estado": "en_curso"}, {"titulo": "Escribir el resumen", "estado": "pendiente"}]}')
+            use(1, "delegar", '{"ayudante": "documentos", "encargo": "Leé notas.txt", "dificultad": "simple"}')
+            use(2, "delegar", '{"ayudante": "verificacion", "encargo": "Revisá notas.txt", "dificultad": "media"}')
+        elif n == 1:
+            use(0, "guardar_archivo", json.dumps({"nombre": "resumen.md", "contenido": "# Resumen\n" + "\n".join(got)}, ensure_ascii=False))
+            use(1, "actualizar_plan", '{"pasos": [{"titulo": "Leer las notas", "estado": "listo"}, {"titulo": "Escribir el resumen", "estado": "listo"}]}')
+        elif n == 2 and "crear_en_la_agenda" in have:
+            use(0, "crear_en_la_agenda", '{"tipo": "recordatorio", "titulo": "Revisar el resumen", "cuando": "2030-01-06T09:00"}')
+        else:
+            say("Listo: guardé **resumen.md**. " + " ".join(got))
+            stop = "end_turn"
+    elif model == "agente-eterno":
         use(0, "mirar", '{"que": "lo mismo"}')
     elif model == "agente-no":
         stop = "refusal"
@@ -219,7 +243,7 @@ class API(http.server.BaseHTTPRequestHandler):
             self.send_response(307); self.send_header("Location", "/robo"); self.send_header("Content-Length", "0"); self.end_headers(); return
         if who == "anthropic" and rest.endswith("count_tokens"):
             return self.reply(200, {"input_tokens": 777})
-        if who == "anthropic" and model.startswith("agente"):
+        if who == "anthropic" and (model.startswith("agente") or any("input_schema" in t for t in body.get("tools", []))):
             return self.pour(agent(model, body))
         wire = {"messages": "messages", "responses": "responses"}.get(rest.rsplit("/", 1)[-1], "gemini" if "GenerateContent" in rest else "chat")
         self.send_response(200)
