@@ -1,4 +1,26 @@
-# Continuidad de VESPER Nueva 0.16.0
+# Continuidad de VESPER Nueva 0.18.0
+
+Rama `vesper-0.18.0`, salida de `vesper-0.17.0`. Suma voces de afuera, imágenes y videos.
+
+- `Core/Hybrid/CloudVoice.swift`: servicios de voz, precios, pedidos y `CloudVoiceRunner`, que aparta y anota el gasto por frase.
+- `App/Engine/CloudVoiceBox.swift`: pide la frase que sigue mientras suena la anterior. Si algo falla, `SpeechReader` y `ConversationSession` siguen con la voz del iPhone.
+- ElevenLabs es un proveedor aparte (`HybridSettings.eleven`): no aparece entre los que contestan.
+- `Core/Hybrid/CloudMedia.swift`: imágenes y videos. Un video pendiente queda guardado en el libro de gastos y se retira sin pagar de nuevo.
+- La app se prueba con `[solo simulador/crear]`.
+
+# 0.17.0
+
+Rama `vesper-0.17.0`, salida de `vesper-0.16.0`. Suma las tareas por etapas.
+
+- `Core/Claude/AgentEngine.swift`: el ciclo de un agente con Claude: manda, corre herramientas, guarda después de cada paso y respeta tope, tiempo y vueltas.
+- `Core/Claude/Director.swift`: qué herramientas recibe el director y qué puede cada ayudante. Un ayudante solo lee.
+- `Core/Claude/TaskDesk.swift`: lleva una tarea entera y la guarda en `Tareas/<id>/tarea.json`. No sabe nada de pantallas.
+- `App/Engine/AppModel+Tasks.swift`: las manos de verdad y el pedido de tiempo a iOS.
+- Una dirección solo se abre si salió en una búsqueda o la escribió la persona.
+- `Core/Markdown.swift` arma los bloques; `App/Design/MarkdownView.swift` los dibuja.
+- La app se prueba con `[solo simulador/tareas]`.
+
+# 0.16.0
 
 Rama `vesper-0.16.0`, salida de `vesper-0.15.0`. Prepara a Claude Opus 5.6. El plan por versiones está en `PLAN_OPUS.md`.
 
