@@ -16,7 +16,7 @@ final class VolverTests: XCTestCase {
         XCTAssertTrue(claude.enabled && claude.share.memory)
 
         XCTAssertNoThrow(try read(ImageGenSettings.self, "imagenes.json"))
-        XCTAssertEqual(try read(ImageGallery.self, "galeria.json").items.count, 2)
+        XCTAssertEqual(ImageGallery.load(place.appendingPathComponent("galeria.json")).items.count, 2)
 
         let book = try SpendLedger(path: place.appendingPathComponent("hibrido.sqlite").path)
         XCTAssertEqual(book.funds("anthropic").count, 1)

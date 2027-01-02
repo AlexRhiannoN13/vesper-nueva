@@ -22,13 +22,13 @@ final class VolverTests: XCTestCase {
         settings.providers[at].efforts = ["claude-opus-5-6": .max]
         try JSONEncoder().encode(settings).write(to: place.appendingPathComponent("hibrido.json"))
 
-        var images = ImageGenSettings()
+        var images = ImageGenSettings.factory(fluxKey: true, apple: true)
         images.outside = MediaOrder(.grokImage); images.clip = MediaOrder(.grokVideoLite)
         try JSONEncoder().encode(images).write(to: place.appendingPathComponent("imagenes.json"))
         var gallery = ImageGallery()
-        gallery.add(GalleryItem(file: "a.jpg", prompt: "Un faro", generator: .flux, width: 1, height: 1, by: "Grok Imagine 2", cost: .usd(0.04)))
-        gallery.add(GalleryItem(file: "b.mp4", prompt: "Olas", generator: .flux, width: 0, height: 0, by: "Grok Video", video: true, cost: .usd(0.1)))
-        try JSONEncoder().encode(gallery).write(to: place.appendingPathComponent("galeria.json"))
+        gallery.add(GalleryItem(file: "a.jpg", prompt: "Un faro", generator: .flux, width: 1, height: 1, at: Date(), by: "Grok Imagine 2", cost: .usd(0.04)))
+        gallery.add(GalleryItem(file: "b.mp4", prompt: "Olas", generator: .flux, width: 0, height: 0, at: Date(), by: "Grok Video", video: true, cost: .usd(0.1)))
+        gallery.save(place.appendingPathComponent("galeria.json"))
 
         let book = try SpendLedger(path: place.appendingPathComponent("hibrido.sqlite").path)
         try book.save(Fund(id: "f", provider: "anthropic", kind: .monthly, label: "Crédito mensual", amount: .usd(100), starts: Date().addingTimeInterval(-3600)))
