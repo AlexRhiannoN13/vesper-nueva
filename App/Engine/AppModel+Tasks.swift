@@ -119,29 +119,35 @@ extension AppModel {
         let chats = smart.recallChats && provider.share.pastChats
         let prices = Dictionary(models.compactMap { m in m.price.map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
         // Con el modelo del iPhone ya cargado y quieto, sirve para resumir gratis. No se carga a propósito: son varios GB.
-        let local: (@Sendable (String, String) async -> ToolOutput)? = activeModel != nil && engineState == .ready ? { [weak self] ask, text in
-            guard let self, await self.localFree else { return ToolOutput(text: "El modelo del iPhone está ocupado. Hacelo vos.", failed: true) }
-            let raw = try? await LlamaEngine.shared.auxiliary(base: nil, instructions: "Resumí el texto que te pasan, en español, sin agregar nada.", input: ask + "\n\n" + text, grammar: nil, maxTokens: 400, thinking: false, cancel: CancelFlag())
-            let clean = raw.map { ReplySanitizer.parse($0, streaming: false).visible } ?? ""
-            return clean.isEmpty ? ToolOutput(text: "El modelo del iPhone no pudo resumirlo.", failed: true) : ToolOutput(text: clean, note: "sin costo")
-        } : nil
+        var local: (@Sendable (String, String) async -> ToolOutput)?
+        if activeModel != nil, engineState == .ready {
+            local = { [weak self] (ask: String, text: String) async -> ToolOutput in
+                guard let self else { return ToolOutput(text: "La app se cerró.", failed: true) }
+                return await self.summarizeHere(ask, text)
+            }
+        }
+        let searchWeb: @Sendable (String) async -> ToolOutput = { query in
+            let found = await SearchRunner.run(query: query, brave: brave)
+            if let failure = found.failure { return ToolOutput(text: failure, failed: true) }
+            var lines: [String] = []
+            for (i, hit) in found.hits.enumerated() { lines.append("\(i + 1). \(hit.title)\n\(hit.url)\n\(hit.line)") }
+            return ToolOutput(text: lines.joined(separator: "\n\n"), note: "\(found.hits.count) resultados, con \(found.via)")
+        }
+        let readPage: @Sendable (String) async -> ToolOutput = { url in
+            let pages = await PageReader.read([SearchHit(title: "", url: url, line: "")], limit: 1, seconds: 12)
+            guard let page = pages[1] else { return ToolOutput(text: "No pude leer esa página: puede pedir que entres, o armarse con JavaScript.", failed: true) }
+            let body = String(page.paragraphs.joined(separator: "\n").prefix(Director.pageSize))
+            return ToolOutput(text: "<pagina direccion=\"\(url)\">\n\(page.title)\n\(body)\n</pagina>", note: page.title.isEmpty ? nil : page.title)
+        }
+        let look: @Sendable (String) async -> ToolOutput = { topic in
+            let found = await recall.recall(topic, visible: [], allowChats: chats, room: 6000)
+            let note: String = found.items.isEmpty ? "nada" : found.items.count == 1 ? "1 recuerdo" : "\(found.items.count) recuerdos"
+            return ToolOutput(text: found.note ?? "No hay nada guardado sobre eso.", note: note)
+        }
         return TaskKit(
             ledger: ledger, provider: provider, settings: hybrid, price: { id in prices[id] ?? ModelTable.complete(ModelInfo(id: id, name: id), kind: .anthropic).price }, key: { ProviderKeys.value(for: provider) },
             available: models.map(\.id), persona: Persona.remoteSystem, today: ClockLine.today(now: Date(), timeZone: zone), zone: zone,
-            searchWeb: { query in
-                let found = await SearchRunner.run(query: query, brave: brave)
-                if let failure = found.failure { return ToolOutput(text: failure, failed: true) }
-                return ToolOutput(text: found.hits.enumerated().map { "\($0.offset + 1). \($0.element.title)\n\($0.element.url)\n\($0.element.line)" }.joined(separator: "\n\n"), note: "\(found.hits.count) resultados, con \(found.via)")
-            },
-            readPage: { url in
-                guard let page = await PageReader.read([SearchHit(title: "", url: url, line: "")], limit: 1, seconds: 12)[1] else { return ToolOutput(text: "No pude leer esa página: puede pedir que entres, o armarse con JavaScript.", failed: true) }
-                let body = page.paragraphs.joined(separator: "\n")
-                return ToolOutput(text: "<pagina direccion=\"\(url)\">\n\(page.title)\n\(body.prefix(Director.pageSize))\n</pagina>", note: page.title.isEmpty ? nil : page.title)
-            },
-            recall: { topic in
-                let found = await recall.recall(topic, visible: [], allowChats: chats, room: 6000)
-                return ToolOutput(text: found.note ?? "No hay nada guardado sobre eso.", note: found.items.isEmpty ? "nada" : found.items.count == 1 ? "1 recuerdo" : "\(found.items.count) recuerdos")
-            },
+            searchWeb: searchWeb, readPage: readPage, recall: look,
             readAgenda: { from, to in await AgendaRunner.list(from: from, to: to, timeZone: zone) },
             makeAgenda: { draft in
                 let said = await AgendaRunner.perform(.ready(draft), timeZone: zone)
@@ -150,7 +156,13 @@ extension AppModel {
             remember: { [weak self] group, text in await self?.rememberFromTask(group, text) ?? ToolOutput(text: "No se pudo guardar.", failed: true) },
             local: local)
     }
-    private var localFree: Bool { !busy && engineState == .ready }
+    /// Resume con el modelo del iPhone, si está libre.
+    private func summarizeHere(_ ask: String, _ text: String) async -> ToolOutput {
+        guard !busy, engineState == .ready else { return ToolOutput(text: "El modelo del iPhone está ocupado. Hacelo vos.", failed: true) }
+        let raw = try? await LlamaEngine.shared.auxiliary(base: nil, instructions: "Resumí el texto que te pasan, en español, sin agregar nada.", input: ask + "\n\n" + text, grammar: nil, maxTokens: 400, thinking: false, cancel: CancelFlag())
+        let clean = raw.map { ReplySanitizer.parse($0, streaming: false).visible } ?? ""
+        return clean.isEmpty ? ToolOutput(text: "El modelo del iPhone no pudo resumirlo.", failed: true) : ToolOutput(text: clean, note: "sin costo")
+    }
     private func rememberFromTask(_ group: String, _ text: String) -> ToolOutput {
         guard memory.enabled else { return ToolOutput(text: MemoryLibrary.off, failed: true) }
         let said = memory.admit(group: group, title: MemoryTitle.cardTitle(text), body: text)
