@@ -138,7 +138,7 @@ final class HybridServerTests: XCTestCase {
 
     func testStoppingWorksAndIsCounted() async throws {
         let box = Box(), a = attempt(provider(.anthropic), "lento"), started = Date()
-        Task { try await Task.sleep(nanoseconds: 1_800_000_000); box.stop = true }
+        _ = Task { try await Task.sleep(nanoseconds: 1_800_000_000); box.stop = true }
         let r = try reply(await run([a], box: box))
         XCTAssertEqual(r.end, .cancelled)
         XCTAssertLessThan(Date().timeIntervalSince(started), 3.5)
@@ -156,7 +156,8 @@ final class HybridServerTests: XCTestCase {
 
     func testTheLimitAndAnEmptyAnswerAreTold() async throws {
         for kind in ProviderKind.allCases {
-            XCTAssertEqual(try reply(await run([attempt(provider(kind), "largo")])).end, .length, "\(kind)")
+            let long = try reply(await run([attempt(provider(kind), "largo")]))
+            XCTAssertEqual(long.end, .length, "\(kind)")
             guard case .nobody(let why, _) = await run([attempt(provider(kind), "vacio")]) else { return XCTFail("\(kind): vacía no es una respuesta") }
             XCTAssertTrue(why.contains("no devolvió"), why)
         }
