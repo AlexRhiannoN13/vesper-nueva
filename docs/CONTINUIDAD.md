@@ -6,6 +6,9 @@ Rama `vesper-0.20.0`, salida de `vesper-0.19.0`. Las tareas miran fotos y crean 
 - `crear_imagen` es una herramienta que espera el sí. El modelo y el tamaño los elige la persona (`TaskPermits.pictures`); el director solo describe.
 - El gasto sale de `CloudMediaRunner` a nombre de la tarea: cuenta en su límite.
 - La app se prueba con `[solo simulador/imagen]`.
+- Una hoja que abre otra (Studio, Tareas, conectar la PC) lo hace en `onDismiss`, no con una espera fija: en un teléfono ocupado la espera no alcanzaba.
+- Es la versión que se entrega: trae lo de la 0.16.0 a la 0.19.0, que quedan como paradas intermedias con su propia rama.
+- Recorridos aprobados sobre esta rama: `opus`, `tareas`, `crear`, `imagen`. Las pruebas de pantalla comparten `go`, `press`, `write`, `focus` y `clear` en `UITests/CharlaReal.swift`; al fallar dicen qué se veía.
 
 # 0.19.0
 
