@@ -40,6 +40,23 @@ enum ImagePixels {
 }
 
 extension ImagePixels {
+    /// Una imagen en JPEG, derecha y achicada, con sus medidas. Sin lugar, fecha ni modelo de cámara.
+    static func picture(_ data: Data, side: Int) -> MadePicture? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return autoreleasepool { picture(source, side: side) }
+    }
+    static func picture(_ url: URL, side: Int) -> MadePicture? {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return autoreleasepool { picture(source, side: side) }
+    }
+    private static func picture(_ source: CGImageSource, side: Int) -> MadePicture? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary), let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else { return nil }
+        return MadePicture(data: data, width: image.width, height: image.height)
+    }
+
     /// Una foto guardada, achicada y lista para viajar. Se dibuja de nuevo: no lleva lugar, fecha ni modelo de cámara.
     static func packed(_ url: URL, side: Int) -> RemoteMedia? {
         autoreleasepool {

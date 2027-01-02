@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -85,6 +86,8 @@ struct NewTaskSheet: View {
     var started: (String) -> Void
     @State var request = ""
     @State private var files: [OutgoingFile] = []
+    @State private var pictures: [(name: String, picture: MadePicture)] = []
+    @State private var photos: [PhotosPickerItem] = []
     @State private var permits = TaskPermits()
     @State private var limit: Money? = .usd(0.50)
     @State private var minutes = 15
@@ -111,7 +114,15 @@ struct NewTaskSheet: View {
                     ForEach(Array(files.enumerated()), id: \.offset) { index, file in
                         HStack { Label(file.name, systemImage: "doc.text").lineLimit(1); Spacer(); Button(role: .destructive) { files.remove(at: index) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless).accessibilityLabel("Quitar \(file.name)") }
                     }
+                    ForEach(Array(pictures.enumerated()), id: \.offset) { index, one in
+                        HStack { Label(one.name, systemImage: "photo").lineLimit(1); Spacer(); Button(role: .destructive) { pictures.remove(at: index) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless).accessibilityLabel("Quitar \(one.name)") }
+                    }
                     Button { picking = true } label: { Label(reading ?? "Agregar archivos", systemImage: "paperclip") }.disabled(reading != nil)
+                    if sendsPhotos {
+                        PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) { Label("Agregar fotos o capturas", systemImage: "photo.on.rectangle") }.disabled(reading != nil)
+                    } else {
+                        Text("De una imagen viaja solo el texto que tenga. Para que la mire, permitile a Anthropic recibir fotos en Proveedores.").font(.caption).foregroundStyle(VK.muted)
+                    }
                 }
                 Section {
                     Toggle("Buscar y leer en internet", isOn: $permits.web)
@@ -121,6 +132,19 @@ struct NewTaskSheet: View {
                     Toggle("Proponer recordatorios y eventos", isOn: $permits.agendaWrite)
                     Toggle("Proponer recuerdos", isOn: $permits.remember)
                 } header: { Text("Qué puede usar") } footer: { Text("Anthropic va a leer el pedido, los archivos que agregues y lo que encuentre con esto. Crear algo en tu agenda o en tu memoria te pide el sí cada vez.") }
+                Section {
+                    if models.isEmpty {
+                        Text("Para crear imágenes hace falta xAI o Google Gemini, con su clave, en Proveedores.").font(.footnote).foregroundStyle(VK.muted)
+                    } else {
+                        Toggle("Crear imágenes", isOn: Binding(get: { permits.pictures != nil }, set: { on in permits.pictures = on ? MediaOrder(models[0]) : nil })).accessibilityIdentifier("tarea-imagenes")
+                        if let order = permits.pictures {
+                            Picker("Con", selection: Binding(get: { order.model }, set: { model in var next = order; next.model = model; permits.pictures = next.clean })) { ForEach(models) { Text($0.title).tag($0) } }
+                            Picker("Tamaño", selection: Binding(get: { order.size }, set: { size in permits.pictures?.size = size })) { ForEach(order.model.sizes, id: \.self) { Text($0).tag($0) } }
+                        }
+                    }
+                } header: { Text("Imágenes") } footer: {
+                    if let order = permits.pictures { Text("\(order.price.text) cada una. Antes de crear cada una te muestra la descripción y te pide el sí. Cuenta en el límite de la tarea.") }
+                }
                 Section {
                     MoneyField(title: "Hasta", value: $limit, live: true)
                     Stepper("Hasta \(minutes) minutos de trabajo", value: $minutes, in: 5...60, step: 5)
@@ -140,7 +164,7 @@ struct NewTaskSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Empezar") {
-                        guard let limit, let id = app.makeTask(request, files: files, permits: permits, limit: limit, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
+                        guard let limit, let id = app.makeTask(request, files: files, pictures: pictures, permits: permits, limit: limit, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
                         dismiss()
                         started(id)
                     }
@@ -150,6 +174,7 @@ struct NewTaskSheet: View {
             .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf, .plainText, .commaSeparatedText, .text, .sourceCode, .json, .html, .image], allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { attach(urls) }
             }
+            .onChange(of: photos) { _, items in if !items.isEmpty { attach(items) } }
         }
         .onAppear {
             permits.memory = app.taskProvider?.share.memory ?? false
@@ -161,12 +186,36 @@ struct NewTaskSheet: View {
         }
     }
 
+    private var sendsPhotos: Bool { app.taskProvider?.share.photos == true }
+    private var models: [MediaModel] { app.pictureModels }
+
+    private func attach(_ items: [PhotosPickerItem]) {
+        reading = "Preparando las fotos…"
+        Task {
+            var missed = 0
+            for item in items where pictures.count < 10 {
+                let data = try? await item.loadTransferable(type: Data.self)
+                let made = await Task.detached(priority: .userInitiated) { data.flatMap { ImagePixels.picture($0, side: 1568) } }.value
+                if let made { pictures.append((name: "foto \(pictures.count + 1).jpg", picture: made)) } else { missed += 1 }
+            }
+            photos = []
+            reading = nil
+            if missed > 0 { app.notice = missed == 1 ? "No pude abrir una foto." : "No pude abrir \(missed) fotos." }
+        }
+    }
+
     private func attach(_ urls: [URL]) {
         reading = "Leyendo…"
         Task {
             var problems: [String] = []
             for url in urls {
                 reading = "Leyendo \(url.lastPathComponent)…"
+                if sendsPhotos, pictures.count < 10, UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true, UTType(filenameExtension: url.pathExtension)?.conforms(to: .svg) != true {
+                    if let made = await Task.detached(priority: .userInitiated, operation: { ImagePixels.picture(url, side: 1568) }).value {
+                        pictures.append((name: url.deletingPathExtension().lastPathComponent + ".jpg", picture: made))
+                        continue
+                    }
+                }
                 do {
                     var file = try await Task.detached(priority: .userInitiated) { try await DocumentReader.read(url) { _, _ in } }.value.file
                     // Dos con el mismo nombre se pisarían.
@@ -257,7 +306,7 @@ struct TaskDetail: View {
         VKCard(title: "Necesito tu sí", symbol: "hand.raised", accent: VK.warn, caption: "No hago ninguna de estas cosas sin que la apruebes.") {
             ForEach(job.waiting, id: \.id) { call in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(Director.describe(call)).font(.subheadline).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+                    Text(Director.describe(call, job.permits)).font(.subheadline).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button("Sí, hacelo") { app.answerTask(id, call.id, yes: true) }.buttonStyle(VKButtonStyle(primary: true))
                         Button("No") { app.answerTask(id, call.id, yes: false) }.buttonStyle(VKButtonStyle())
@@ -295,10 +344,13 @@ struct TaskDetail: View {
         VKCard(title: "Archivos", symbol: "folder", accent: accent) {
             ForEach(job.files) { file in
                 HStack {
+                    if file.isPicture, let image = RowCache.thumbnail(app.taskPicture(file, of: id), side: 240) {
+                        Image(uiImage: image).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
+                    }
                     Button { preview = file } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(file.name).font(.footnote.weight(.semibold)).foregroundStyle(VK.text).lineLimit(1)
-                            Text((file.made ? "lo hizo esta tarea" : "lo agregaste vos") + " · \(file.characters) caracteres").font(.caption2).foregroundStyle(VK.muted)
+                            Text((file.made ? "lo hizo esta tarea" : "lo agregaste vos") + " · \(file.measure)").font(.caption2).foregroundStyle(VK.muted)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
@@ -373,8 +425,14 @@ struct FilePreview: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                if file.isPicture {
+                    if let image = RowCache.thumbnail(app.taskPicture(file, of: task), side: 2048) {
+                        Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).padding(VK.Space.m).accessibilityLabel("Imagen \(file.name)")
+                    } else { Text("No pude abrirla.").foregroundStyle(VK.muted).padding(VK.Space.m) }
+                } else {
                 Text(app.taskText(file, of: task).map { $0.count > 60_000 ? String($0.prefix(60_000)) + "\n…" : $0 } ?? "No pude abrirlo.")
                     .font(.footnote.monospaced()).foregroundStyle(VK.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(VK.Space.m)
+                }
             }
             .background(VK.bg.ignoresSafeArea())
             .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)

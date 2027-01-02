@@ -26,7 +26,12 @@ extension AppModel {
         }
     }
 
-    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
+    /// Con qué se pueden crear imágenes ahora mismo: los modelos con su proveedor prendido y con clave.
+    var pictureModels: [MediaModel] {
+        MediaModel.images.filter { model in hybrid.online && hybrid.providers.contains { $0.kind == model.provider && $0.enabled && ProviderKeys.has($0) } }
+    }
+
+    func makeTask(_ request: String, files: [OutgoingFile], pictures: [(name: String, picture: MadePicture)] = [], permits: TaskPermits, limit: Money, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, tasksBlocked == nil else { return nil }
         guard !SecretGuard.isSecret(text) else { notice = "Ahí hay algo que parece una clave o una tarjeta. No lo mando."; return nil }
@@ -48,7 +53,15 @@ extension AppModel {
         var job = TaskJob(title: TaskJob.title(text), request: text, project: projectID, permits: permits,
                           state: AgentState(agent: "director", model: model, effort: effort, system: "", messages: [["role": "user", "content": .string(first)]], limits: limits))
         let folder = TaskStore.folder(job.id, in: root)
-        do { for file in files { _ = try TaskStore.add(file.name, file.body, made: false, to: &job, in: folder) } } catch { notice = "No pude guardar los archivos de la tarea."; return nil }
+        do {
+            for file in files { _ = try TaskStore.add(file.name, file.body, made: false, to: &job, in: folder) }
+            var seen: [JSONValue] = []
+            for one in pictures { seen.append(TaskPicture.block(try TaskStore.add(one.picture, named: one.name, by: false, to: &job, in: folder))) }
+            if !seen.isEmpty {
+                let names = job.files.filter(\.isPicture).map(\.name).joined(separator: ", ")
+                job.state.messages = [["role": "user", "content": .array(seen + [["type": "text", "text": .string(first + "\n\nImágenes adjuntas, en orden: " + names + ".")]])]]
+            }
+        } catch { notice = "No pude guardar los archivos de la tarea."; return nil }
         guard TaskStore.save(job, in: folder) else { notice = "No pude guardar la tarea."; return nil }
         tasks.insert(job, at: 0)
         if let projectID { changeProject(projectID) { $0.tasks.insert(job.id, at: 0) } }
@@ -121,6 +134,7 @@ extension AppModel {
         try? FileManager.default.removeItem(at: to)
         return (try? FileManager.default.copyItem(at: from, to: to)) == nil ? nil : to
     }
+    func taskPicture(_ file: TaskFile, of id: String) -> URL { TaskStore.file(file, in: TaskStore.folder(id, in: root)) }
     func taskText(_ file: TaskFile, of id: String) -> String? { try? String(contentsOf: TaskStore.file(file, in: TaskStore.folder(id, in: root)), encoding: .utf8) }
 
     // MARK: Las manos de verdad
@@ -156,6 +170,14 @@ extension AppModel {
             let note: String = found.items.isEmpty ? "nada" : found.items.count == 1 ? "1 recuerdo" : "\(found.items.count) recuerdos"
             return ToolOutput(text: found.note ?? "No hay nada guardado sobre eso.", note: note)
         }
+        let runner = CloudMediaRunner(ledger: ledger, key: { ProviderKeys.value(for: $0) }), all = hybrid
+        let makePicture: @Sendable (String, MediaOrder, String) async -> Result<MadePicture, VesperError> = { prompt, order, task in
+            do {
+                let raw = try await runner.image(prompt, order, settings: all, task: task)
+                guard let made = ImagePixels.picture(raw, side: 4096) else { return .failure(VesperError("sin_imagen", "Llegó algo que no es una imagen. Quedó contada como cobrada.")) }
+                return .success(made)
+            } catch { return .failure(error as? VesperError ?? VesperError("crear_afuera", "No se pudo crear.")) }
+        }
         return TaskKit(
             ledger: ledger, provider: provider, settings: hybrid, price: { id in prices[id] ?? ModelTable.complete(ModelInfo(id: id, name: id), kind: .anthropic).price }, key: { ProviderKeys.value(for: provider) },
             available: models.map(\.id), persona: Persona.remoteSystem, today: ClockLine.today(now: Date(), timeZone: zone), zone: zone,
@@ -166,7 +188,7 @@ extension AppModel {
                 return ToolOutput(text: said, failed: !said.hasPrefix("Listo"), note: said)
             },
             remember: { [weak self] group, text in await self?.rememberFromTask(group, text) ?? ToolOutput(text: "No se pudo guardar.", failed: true) },
-            local: local)
+            local: local, makePicture: makePicture)
     }
     /// Resume con el modelo del iPhone, si está libre.
     private func summarizeHere(_ ask: String, _ text: String) async -> ToolOutput {
