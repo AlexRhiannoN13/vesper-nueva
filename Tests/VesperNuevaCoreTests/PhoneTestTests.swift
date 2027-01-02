@@ -13,7 +13,7 @@ final class PhoneTestTests: XCTestCase {
         m.thermalMaxObserved = on ? 1 : 0
         m.duringMinBytes = 2_000_000_000
         m.footprintSampledPeakBytes = 6_100_000_000
-        if on { m.draftProposed = 50; m.draftAccepted = 40 }
+        if on { m.draftProposed = 50; m.draftAccepted = 40; m.draftRounds = 64 }
         return PhoneTest.Row(step: PhoneTest.Step(accelerated: on, kind: kind), metrics: m)
     }
     private let facts = PhoneTest.Facts(version: "0.21.0", phone: "iPhone18,2 · iOS 26.4", model: "Gemma 4 12B", bytes: 5_150_000_000, context: 4096,
@@ -48,11 +48,13 @@ final class PhoneTestTests: XCTestCase {
         var known = facts
         known.gpu.read("ggml_metal_library_compile_all: loaded 9 libraries from embedded data in 4.123 sec (max single = 2.000 sec)\n")
         known.gpu.read("ggml_metal_device_init: has tensor            = true\n")
+        known.rounds = "0: 140, 1: 150"
         known.gpu.read("otra línea cualquiera in 99 sec")
         let text = PhoneTest.report(rows, facts: known)
         XCTAssertTrue(text.contains("Total: 12,0 / 10,0"), text)
         XCTAssertTrue(text.contains("Acá suma: +20 %"), text)
-        XCTAssertTrue(text.contains("Acertó 240 de 300 propuestas, en 960 tokens escritos"), text)
+        XCTAssertTrue(text.contains("Charla: 12,0 / 10,0 · acertó 80 de 100, 2,5 por vuelta"), text)
+        XCTAssertTrue(text.contains("según cuántas propone: 0: 140, 1: 150"), text)
         XCTAssertTrue(text.contains("Gemma 4 12B · 5,15 GB"), text)
         XCTAssertTrue(text.contains("Cargar el modelo: 7,3 s la primera vez, 0,7 s después"), text)
         XCTAssertTrue(text.contains("GPU: preparar sus funciones, 4,1 s; aceleradores neuronales, sí"), text)

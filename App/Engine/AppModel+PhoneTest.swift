@@ -77,7 +77,7 @@ import UIKit
                 phoneTest.report = PhoneTest.report(rows, facts: PhoneTest.Facts(
                     version: Self.version, phone: "\(DeviceInfo.model) · iOS \(UIDevice.current.systemVersion)", model: entry.name, bytes: entry.bytes,
                     context: info.contextSize, precision: info.precision == .full ? "caché completa" : "caché compacta", draft: kind,
-                    firstLoad: loads.first ?? 0, nextLoad: PhoneTest.middle(Array(loads.dropFirst())), charging: charging, gpu: EngineLog.shared.notes))
+                    firstLoad: loads.first ?? 0, nextLoad: PhoneTest.middle(Array(loads.dropFirst())), charging: charging, gpu: EngineLog.shared.notes, rounds: pace?.table ?? ""))
             }
             // El próximo mensaje carga el modelo como siempre.
             await engine.unload()
