@@ -25,6 +25,15 @@ final class HybridMoneyTests: XCTestCase {
     }
     private func reason(_ r: Result<Int64, SpendBlock>) -> SpendBlock.Reason? { if case .failure(let b) = r { return b.reason }; return nil }
 
+    func testCacheWritesKeepTheirSurchargeInLongPrompts() {
+        var haiku = Price(input: .usd(0.10), output: .usd(0.50), cached: .usd(0.01), cacheWrite: .usd(0.125))
+        haiku.longFrom = 100_000
+        haiku.longInput = .usd(0.50)
+        haiku.longCached = .usd(0.05)
+        haiku.longOutput = .usd(2.50)
+        XCTAssertEqual(haiku.cost(TokenUse(cacheWrite: 1_000_000)), .usd(0.625))
+    }
+
     func testMoneyIsExact() {
         XCTAssertEqual(Money.perMillion(perToken: "0.00000035"), .usd(0.35))
         XCTAssertEqual(Money.perMillion(perToken: "0"), .zero)

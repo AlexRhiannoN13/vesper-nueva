@@ -13,7 +13,8 @@ final class NativeToolTests: XCTestCase {
         func types(_ body: [String: Any]) -> [String] { (body["tools"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String } }
         let a = try tools(.anthropic, "claude-opus-5-6")
         XCTAssertEqual(types(a), ["web_search_20250305", "web_fetch_20250910"])
-        XCTAssertEqual((a["tools"] as? [[String: Any]])?.first?["max_uses"] as? Int, 3)
+        XCTAssertEqual((a["tools"] as? [[String: Any]])?.compactMap { $0["max_uses"] as? Int }, [2, 1], "entre todas, los usos que se apartaron")
+        XCTAssertEqual((try tools(.anthropic, "claude-opus-5-6", uses: 1)["tools"] as? [[String: Any]])?.count, 1)
         let o = try tools(.openai, "gpt-6.2-sol")
         XCTAssertEqual(types(o), ["web_search", "code_interpreter"])
         XCTAssertEqual(o["max_tool_calls"] as? Int, 3)
