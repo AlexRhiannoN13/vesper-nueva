@@ -140,16 +140,17 @@ struct CostsScreen: View {
             let used = app.hybrid.providers.compactMap { p in app.ledger.map { (p, $0.month(p.id)) } }.filter { $0.1.queries > 0 }
             if used.isEmpty { Text("Este mes no hubo consultas afuera.").font(.footnote).foregroundStyle(VK.muted) }
             ForEach(used, id: \.0.id) { provider, sum in
-                line(provider.name, sum.cost, "\(sum.queries) consultas · entraron \(count(sum.input)), de caché \(count(sum.cached)), salieron \(count(sum.output)) tokens")
+                line(provider.name, sum.cost, "\(asked(sum.queries)) · entraron \(count(sum.input)), de caché \(count(sum.cached)), salieron \(count(sum.output)) tokens")
             }
             if !top.isEmpty {
                 Divider()
-                ForEach(top, id: \.id) { one in line(app.archive.threads.first { $0.id == one.id }?.title ?? "Charla borrada", one.cost, "\(one.queries) consultas") }
+                ForEach(top, id: \.id) { one in line(app.archive.threads.first { $0.id == one.id }?.title ?? "Charla borrada", one.cost, asked(one.queries)) }
             }
             Button { openProviders() } label: { Label("Abrir Proveedores", systemImage: "chevron.right") }.buttonStyle(VKButtonStyle())
         }
     }
 
+    private func asked(_ n: Int) -> String { n == 1 ? "1 consulta" : "\(n) consultas" }
     private func count(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "es_AR"))) }
 
     private func line(_ title: String, _ cost: Money, _ detail: String) -> some View {

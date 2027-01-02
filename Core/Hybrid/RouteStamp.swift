@@ -19,6 +19,8 @@ struct RouteStamp: Codable, Equatable, Sendable {
     /// «Anthropic · remoto · US$ 0,0042». En Local no se agrega nada: es lo de siempre.
     var line: String {
         var parts = [outside ? (provider ?? "Afuera") : "En el iPhone", mode == .manual || mode == .local ? (outside ? "remoto" : "local") : mode.title.lowercased()]
+        // Se eligió uno de afuera y no contestó: que no pase desapercibido.
+        if !outside, mode == .manual { return "En el iPhone · ver por qué no contestó el de afuera" }
         if let cost, outside {
             switch costNote {
             case SpendEntry.State.ceiling.title: parts.append("hasta \(cost.text)")

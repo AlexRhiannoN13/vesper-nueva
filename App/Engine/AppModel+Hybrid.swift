@@ -302,7 +302,7 @@ extension AppModel {
                 catalogDates[id] = Date()
                 hybridRunner?.wake(id)
                 let priced = models.filter { $0.price != nil || provider.prices[$0.id] != nil }.count
-                providerNotes[id] = "Clave aceptada. \(models.count) modelos" + (provider.billing.chargesMoney ? ", \(priced) con precio conocido." : ".")
+                providerNotes[id] = "Clave aceptada. \(models.count == 1 ? "1 modelo" : "\(models.count) modelos")" + (provider.billing.chargesMoney ? ", \(priced) con precio conocido." : ".")
             } catch {
                 providerNotes[id] = (error as? ProviderFailure)?.hiding(key).message ?? (error as? VesperError)?.message ?? "No pude hablar con \(provider.name)."
             }
