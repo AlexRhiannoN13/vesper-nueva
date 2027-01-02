@@ -157,6 +157,25 @@ final class AgentEngineTests: XCTestCase {
         XCTAssertEqual(turns.calls, 4)
     }
 
+    /// Siete pedidos juntos, de a tres, y cada uno gasta todo lo que le dejan: igual no se pasa el límite de la tarea.
+    func testManyCallsAtOnceShareOneLimit() async {
+        var limits = AgentLimits()
+        limits.total = .usd(1)
+        final class Shares: @unchecked Sendable { let lock = NSLock(); var all: [Money] = []; func add(_ m: Money) { lock.withLock { all.append(m) } } }
+        let shares = Shares()
+        var greedy = engine(Log())
+        greedy.tools[0].run = { _, context in
+            shares.add(context.left)
+            try? await Task.sleep(nanoseconds: 10_000_000)
+            return ToolOutput(text: "listo", cost: context.left)
+        }
+        let end = await greedy.run(state("agente-muchas", limits: limits))
+        XCTAssertEqual(shares.all.count, 7)
+        XCTAssertGreaterThan(shares.all.first ?? .zero, .usd(0.3), "las primeras reciben su parte entera")
+        XCTAssertLessThanOrEqual(shares.all.reduce(Money.zero, +), .usd(1))
+        XCTAssertLessThanOrEqual(end.spent, .usd(1))
+    }
+
     func testTheGeneralCapsAlsoStopAnAgent() async {
         settings.budget.daily = .usd(0.02)
         let end = await engine(Log()).run(state("agente"))

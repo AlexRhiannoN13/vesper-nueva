@@ -132,6 +132,9 @@ def agent(model, body):
         else:
             say("Listo: guardé **resumen.md**. " + " ".join(got))
             stop = "end_turn"
+    elif model == "agente-muchas" and n == 0:
+        for i in range(7):
+            use(i, "mirar", '{"que": "%d"}' % i)
     elif model == "agente-eterno":
         use(0, "mirar", '{"que": "lo mismo"}')
     elif model == "agente-no":

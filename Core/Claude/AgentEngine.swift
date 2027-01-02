@@ -349,16 +349,23 @@ struct AgentEngine: Sendable {
         // Las que solo miran, de a varias. Las que cambian algo, de a una y en orden.
         let readers = ready.filter { $0.tool.risk == .read }, writers = ready.filter { $0.tool.risk != .read }
         var next = 0
-        let share = Money(nano: state.left.nano / Int64(max(1, min(readers.count, state.limits.parallel))))
-        await withTaskGroup(of: (ClaudeReader.Call, ToolOutput).self) { group in
+        let lanes = max(1, state.limits.parallel)
+        // Cada una recibe una parte de lo que queda, sin lo prometido a las que siguen corriendo: aunque todas gasten lo suyo, no se pasa el límite.
+        var running = 0, promised = Money.zero
+        await withTaskGroup(of: (ClaudeReader.Call, ToolOutput, Money).self) { group in
             func add() {
                 guard next < readers.count, halt() == nil else { return }
-                let one = readers[next]
+                let one = readers[next], free = min(readers.count - next, lanes - running)
+                let share = Money(nano: max(.zero, state.left - promised).nano / Int64(max(1, free)))
                 next += 1
-                group.addTask { (one.call, await one.tool.run(one.call.input, ToolContext(id: one.call.id, left: share))) }
+                running += 1
+                promised += share
+                group.addTask { (one.call, await one.tool.run(one.call.input, ToolContext(id: one.call.id, left: share)), share) }
             }
-            for _ in 0..<max(1, state.limits.parallel) { add() }
-            while let (call, output) = await group.next() {
+            for _ in 0..<lanes { add() }
+            while let (call, output, share) = await group.next() {
+                running -= 1
+                promised = max(.zero, promised - share)
                 settle(call, output)
                 add()
             }
