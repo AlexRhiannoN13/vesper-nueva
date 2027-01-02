@@ -3,13 +3,7 @@ import XCTest
 /// Una tarea que crea una imagen, contra un Anthropic y un xAI de mentira: el precio antes de empezar, el sí con la descripción entera,
 /// la imagen guardada en la tarea y vista por quien la dirige. No sale nada a internet.
 final class TareaImagenTests: CharlaReal {
-    private func fromMenu(_ name: String) {
-        app.buttons["Menú"].tap()
-        XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
-        sleep(1)
-        app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        sleep(3)
-    }
+    private func fromMenu(_ name: String) { go(to: name) }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     private func reach(_ element: XCUIElement, _ what: String, tap: Bool = true) {
         for _ in 0..<14 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
