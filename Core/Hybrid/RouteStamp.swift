@@ -35,7 +35,7 @@ struct RouteStamp: Codable, Equatable, Sendable {
     var detail: String {
         var out: [String] = []
         if let missed, !missed.isEmpty { out.append(missed) }
-        if let why, !why.isEmpty { out.append((outside ? "Contestó \(model ?? "un modelo de afuera") porque " : "Contestó el iPhone: ") + (why.hasSuffix(".") ? why : why + ".")) }
+        if let why, !why.isEmpty { out.append((outside ? "Contestó \(model ?? "un modelo de afuera"). Motivo: " : "Contestó el iPhone. Motivo: ") + (why.hasSuffix(".") ? why : why + ".")) }
         if let sent { out.append(sent.line) }
         if let costNote, outside { out.append("Costo \(costNote).") }
         return out.joined(separator: "\n")
