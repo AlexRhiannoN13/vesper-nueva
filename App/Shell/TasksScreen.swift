@@ -142,11 +142,7 @@ struct NewTaskSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Empezar") {
-<<<<<<< HEAD
-                        guard let limit, let id = app.makeTask(request, files: files, permits: permits, limit: limit, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
-=======
-                        guard let limit, let id = app.makeTask(request, files: files, permits: permits, limit: limit, perCall: each == cap ? nil : each, minutes: minutes, model: model, effort: effort) else { return }
->>>>>>> vesper-0.18.0
+                        guard let limit, let id = app.makeTask(request, files: files, permits: permits, limit: limit, perCall: each == cap ? nil : each, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
                         dismiss()
                         started(id)
                     }

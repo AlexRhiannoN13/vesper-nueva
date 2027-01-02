@@ -26,11 +26,7 @@ extension AppModel {
         }
     }
 
-<<<<<<< HEAD
-    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
-=======
-    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, perCall: Money? = nil, minutes: Int, model: String, effort: Effort) -> String? {
->>>>>>> vesper-0.18.0
+    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, perCall: Money? = nil, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, tasksBlocked == nil else { return nil }
         guard !SecretGuard.isSecret(text) else { notice = "Ahí hay algo que parece una clave o una tarjeta. No lo mando."; return nil }
