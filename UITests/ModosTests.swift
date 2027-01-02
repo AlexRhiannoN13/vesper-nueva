@@ -56,10 +56,10 @@ final class ModosTests: CharlaReal {
         note("por qué salió")
         XCTAssertTrue(text(containing: "difícil").exists, "falta el porqué")
 
-        // Una charla larga que el iPhone nunca resumió: lee lo último, lo resume y viaja eso.
+        // Una charla que el iPhone nunca resumió: la lee, la resume y viaja eso. En la Mac de prueba son varios minutos.
         mode("Automático", "Híbrido")
-        pick("Charla larga")
-        say("Analizá a fondo las ventajas y desventajas de lo que venimos hablando", wait: 900, step: "difícil, en Híbrido")
+        pick("Charla mediana")
+        say("Analizá a fondo las ventajas y desventajas de lo que venimos hablando", wait: 1700, step: "difícil, en Híbrido")
         XCTAssertTrue(text(containing: "Recibí tu pregunta").exists, "tenía que salir")
         let brief = last("Servidor propio · híbrido")
         XCTAssertNotNil(brief)

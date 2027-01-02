@@ -27,7 +27,10 @@ old = [{"id": f"v{i}", "role": "user" if i % 2 == 0 else "assistant", "text": f"
 cuerpos = ["Sí.", "Dale, contame un poco más de eso.", "Lo más simple es separarlo en partes:\n\n- Primero lo urgente.\n- Después lo que se puede hacer sentado.\n- Al final, **lo que da fiaca**.",
            "La idea es que cada paso sirva solo. " * 9, "Esto quedaría así:\n\n```\nfor paso in lista:\n    hacer(paso)\n```\n\nY listo.", "Un párrafo.\n\nOtro párrafo más largo, para que la altura cambie de una burbuja a la otra y la lista tenga que calcularla.\n\n1. Uno\n2. Dos\n3. Tres"]
 larga = [{"id": f"l{i}", "role": "user" if i % 2 == 0 else "assistant", "text": f"Paso {i}. " + cuerpos[(i * 7 + i // 5) % len(cuerpos)], "at": "2026-11-10T10:00:00Z"} for i in range(240)]
-json.dump({"threads": [{"id": "t2", "title": "Charla larga", "createdAt": "2026-11-10T10:00:00Z", "updatedAt": "2026-11-10T10:00:00Z", "messages": larga}, {"id": "t1", "title": "Charla de antes", "createdAt": "2026-12-20T10:00:00Z", "updatedAt": "2026-12-20T10:00:05Z", "messages": m},
+temas = ["Estoy armando una app de recetas y dudo entre guardar todo en el teléfono o en un servidor. ", "Guardarlo en el teléfono anda sin conexión y es más simple de mantener. Un servidor sirve si van a usarla varias personas. ",
+         "Por ahora la uso yo solo, tengo 320 recetas con fotos y pesa unos 2 GB. ", "Entonces conviene el teléfono, con las fotos aparte y un respaldo cada semana. "]
+mediana = [{"id": f"m{i}", "role": "user" if i % 2 == 0 else "assistant", "text": f"{temas[i % 4]}Nota {i}. " + temas[(i + 2) % 4], "at": "2026-10-15T10:00:00Z"} for i in range(12)]
+json.dump({"threads": [{"id": "t3", "title": "Charla mediana", "createdAt": "2026-10-15T10:00:00Z", "updatedAt": "2026-10-15T10:00:00Z", "messages": mediana}, {"id": "t2", "title": "Charla larga", "createdAt": "2026-11-10T10:00:00Z", "updatedAt": "2026-11-10T10:00:00Z", "messages": larga}, {"id": "t1", "title": "Charla de antes", "createdAt": "2026-12-20T10:00:00Z", "updatedAt": "2026-12-20T10:00:05Z", "messages": m},
                        {"id": "t0", "title": "Otra más vieja", "createdAt": "2026-11-20T10:00:00Z", "updatedAt": "2026-11-20T10:00:00Z", "messages": old}], "activeID": "t1"},
           open(f"{data}/chats.json", "w"))
 json.dump({"enabled": True, "groups": []}, open(f"{data}/memory.json", "w"))
