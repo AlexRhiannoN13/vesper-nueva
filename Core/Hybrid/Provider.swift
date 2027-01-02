@@ -58,8 +58,9 @@ enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .anthropic, .openai, .cerebras, .xai, .openrouter: return [.prepaid]
         case .gemini: return [.prepaid, .free]
-        case .groq: return [.free, .postpaid]
-        case .custom: return [.own, .prepaid, .free, .postpaid]
+        // Primero la que frena: si la persona no elige nada, no se gasta sin control.
+        case .groq: return [.postpaid, .free]
+        case .custom: return [.prepaid, .postpaid, .free, .own]
         }
     }
 

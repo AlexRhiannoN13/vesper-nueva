@@ -63,8 +63,11 @@ Siempre: la personalidad compartida (sin las reglas propias del iPhone), la fech
 | Indicaciones privadas | No |
 | Texto de archivos | No |
 | Fotos | Nunca: las mira el modelo del iPhone |
+| Lo que la app leyó de tu Calendario y Recordatorios | Nunca |
 
 Antes de mandar se revisa que no haya algo con forma de clave o de tarjeta. Debajo de cada respuesta se puede ver qué se mandó.
+
+Los mensajes anteriores viajan como se ven en la charla. Si una respuesta del iPhone contó algo de un archivo o de un recuerdo, eso es parte de la charla. El resumen, que no se ve, no viaja si incluye un archivo y ese proveedor no puede recibirlos.
 
 ## Gastos
 1. Se calcula lo máximo que puede costar la consulta: la entrada por su precio más caro y la respuesta entera.
@@ -73,6 +76,8 @@ Antes de mandar se revisa que no haya algo con forma de clave o de tarjeta. Deba
 4. Al terminar se anota lo real: lo que informó el proveedor; si no informó, lo que dan sus números de tokens; si tampoco, el máximo apartado.
 5. Si la app se cierra en el medio, lo apartado queda contado como gastado.
 6. Si el libro no abre, no sale nada.
+7. Si uno falla y se prueba con otro, todo junto tiene que entrar en el tope por consulta.
+8. Un proveedor propio empieza como «Saldo o crédito»: «Sin costo» se elige a mano, porque ahí no hay topes.
 
 El libro es `hibrido.sqlite`, aparte de `vesper.sqlite`: por eso se puede volver a la 0.13.0 sin perder charlas. Guarda números y nombres de modelos, nunca el texto.
 

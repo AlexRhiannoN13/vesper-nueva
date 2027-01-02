@@ -96,11 +96,13 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var recalled: [RecalledItem]? = nil
     /// 0.14: quién la escribió, qué se mandó y cuánto costó. Nil en las de siempre.
     var route: RouteStamp? = nil
+    /// Trae datos del Calendario o de Recordatorios: un modelo de afuera no lo lee nunca.
+    var stays: Bool? = nil
 }
 
 extension ChatMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources, proposal, recalled, route
+        case id, role, text, at, stats, modelName, interruption, attachment, attachmentBody, photos, files, summaryShape, summaryWords, sources, proposal, recalled, route, stays
     }
 
     init(from decoder: Decoder) throws {
@@ -122,6 +124,7 @@ extension ChatMessage {
         proposal = try c.decodeIfPresent(ActionProposal.self, forKey: .proposal)
         recalled = try c.decodeIfPresent([RecalledItem].self, forKey: .recalled)
         route = (try? c.decodeIfPresent(RouteStamp.self, forKey: .route)) ?? nil
+        stays = (try? c.decodeIfPresent(Bool.self, forKey: .stays)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -143,6 +146,7 @@ extension ChatMessage {
         try c.encodeIfPresent(proposal, forKey: .proposal)
         try c.encodeIfPresent(recalled, forKey: .recalled)
         try c.encodeIfPresent(route, forKey: .route)
+        try c.encodeIfPresent(stays, forKey: .stays)
     }
 }
 

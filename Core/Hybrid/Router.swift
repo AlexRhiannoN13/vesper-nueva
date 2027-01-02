@@ -149,7 +149,7 @@ struct SpendQuote: Equatable, Sendable {
         if let context = model.context { most = min(most, max(least, context - prompt.roughTokens - 200)) }
         guard provider.billing.chargesMoney else { return .success(SpendQuote(maxOutput: most, ceiling: .zero)) }
         guard let price = provider.prices[model.id] ?? model.price else {
-            return .failure(SpendBlock(reason: .noPrice, message: "No sé cuánto cobra \(provider.name) por \(model.name). Escribí el precio en Proveedores para usarlo."))
+            return .failure(SpendBlock(reason: .noPrice, message: "No sé cuánto cobra \(provider.name) por \(model.name). Escribí el precio en Proveedores para usarlo" + (provider.kind == .custom ? ", o elegí «Sin costo» en su ficha si es tuyo y no cobra." : ".")))
         }
         let loose = thinks && !model.capsThinking ? looseThinking : 0
         func ceiling(_ out: Int) -> Money { price.worst(input: input, output: out + loose) }

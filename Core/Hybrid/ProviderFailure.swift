@@ -58,6 +58,16 @@ struct ProviderFailure: Error, Equatable, Sendable {
         }
     }
 
+    /// Un servidor propio puede repetir la clave en su error, y su forma no se conoce: si aparece un pedazo, se saca lo que dijo.
+    func hiding(_ secret: String?) -> ProviderFailure {
+        guard let secret, !secret.isEmpty, let from = message.range(of: " Dijo: «") else { return self }
+        let said = message[from.lowerBound...], letters = Array(secret), size = min(6, letters.count)
+        guard (0...(letters.count - size)).contains(where: { said.contains(String(letters[$0..<($0 + size)])) }) else { return self }
+        var clean = self
+        clean.message = String(message[..<from.lowerBound])
+        return clean
+    }
+
     /// Un error en el medio de la respuesta, con el 200 ya dado.
     static func midway(_ raw: Any?, name: String) -> ProviderFailure {
         let said = Said(object: raw)

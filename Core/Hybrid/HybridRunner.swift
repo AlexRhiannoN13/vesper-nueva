@@ -74,11 +74,17 @@ final class HybridRunner: @unchecked Sendable {
              cancelled: @Sendable () -> Bool, onStart: @Sendable (HybridAttempt) async -> Void, onText: @Sendable (String) async -> Void) async -> Outcome {
         var missed: [String] = []
         var failures: [ProviderFailure] = []
+        /// Lo que ya pudieron cobrar los que no contestaron. Todo junto tiene que entrar en el tope por consulta.
+        var spent = Money.zero
         for attempt in attempts {
             if cancelled() || Task.isCancelled { return .nobody("Detuviste la respuesta antes de mandarla.", failures) }
             let name = attempt.provider.name
             let secret = key(attempt.provider)
             if attempt.provider.needsKey, secret == nil { missed.append("Falta la clave de \(name)."); continue }
+            if spent > .zero, let cap = [attempt.provider.budget.perRequest, settings.budget.perRequest].compactMap({ $0 }).min(), spent + attempt.quote.ceiling > cap {
+                missed.append("No seguí con \(name) para no pasar tu tope por consulta.")
+                continue
+            }
             let call: HTTPCall
             do { call = try ProviderWire.chatCall(attempt.provider, model: attempt.model, prompt: attempt.prompt, maxOutput: attempt.quote.maxOutput, effort: attempt.effort) }
             catch { missed.append((error as? VesperError)?.message ?? "No pude armar el pedido para \(name)."); continue }
@@ -90,11 +96,18 @@ final class HybridRunner: @unchecked Sendable {
             }
             await onStart(attempt)
             var reply = await one(attempt, call: call, auth: secret.map { ProviderWire.auth(attempt.provider.kind, key: $0) } ?? [:], ticket: ticket, cancelled: cancelled, onText: onText)
+            reply.failure = reply.failure?.hiding(secret)
             if let failure = reply.failure {
                 rest(attempt.provider.id, failure)
                 failures.append(failure)
                 // Sin una letra escrita se puede seguir con otro. Con algo ya escrito no: se pagaría dos veces por lo mismo.
-                if reply.text.isEmpty, reply.end != .cancelled { missed.append(failure.message); continue }
+                if reply.text.isEmpty, reply.end != .cancelled {
+                    missed.append(failure.message)
+                    spent += reply.cost
+                    // Contestó y no escribió nada, o no quiso: otro cobraría por lo mismo. Sigue el iPhone.
+                    if failure.reason == .empty { break }
+                    continue
+                }
             }
             reply.missed = missed
             return .reply(reply)

@@ -169,7 +169,10 @@ extension AppModel {
     /// Contesta la app con lo que hay. Si se buscaba algo por su nombre y no está, sigue el modelo, avisado.
     private func readAgenda(_ query: AgendaQuery, said: String) {
         Task {
-            if let reply = await AgendaRunner.answer(query, timeZone: .current) { finishTool(text: said, reply: reply); return }
+            if let reply = await AgendaRunner.answer(query, timeZone: .current) {
+                finishTool(text: said, reply: reply, stays: true)
+                return
+            }
             let entry = activeModel
             guard canAnswer else { finishTool(text: said, reply: "No encontré eso en el Calendario ni en Recordatorios."); return }
             post(text: said, entry: entry, notes: ["La app buscó en el Calendario y en Recordatorios y no encontró nada con ese nombre. Si tampoco está en la memoria, decilo: no inventes un día ni una hora."])
@@ -306,9 +309,11 @@ extension AppModel {
     }
 
     /// Un resultado que ya está. `text` es lo que escribió la persona, si escribió algo.
-    private func finishTool(text: String?, reply: String, record: ((String) -> Void)? = nil) {
+    private func finishTool(text: String?, reply: String, stays: Bool? = nil, record: ((String) -> Void)? = nil) {
         if let text { archive.append(ChatMessage(role: .user, text: text)) }
-        archive.append(ChatMessage(role: .assistant, text: reply))
+        var answer = ChatMessage(role: .assistant, text: reply)
+        answer.stays = stays
+        archive.append(answer)
         record?(reply)
         saveChats()
         // La pantalla de conversación espera ver `busy` pasar por prendido antes de apagarse.

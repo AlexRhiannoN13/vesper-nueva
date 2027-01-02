@@ -39,6 +39,8 @@ enum RemoteContext {
         var summaryCovers = 0
         /// El resumen lo hizo el iPhone para esta consulta (modo Híbrido).
         var brief = false
+        /// Hay resumen, pero trae algo que ese proveedor no puede recibir.
+        var summaryBlocked = false
         var customNote = ""
         /// Notas de la app para este turno: hora, cuentas exactas, indicaciones de una búsqueda.
         var clock: String?
@@ -61,6 +63,7 @@ enum RemoteContext {
         guard let end = thread.messages.firstIndex(where: { $0.id == userID }) else { return [] }
         return thread.messages[min(thread.summarizedCount, end)...end].compactMap { message in
             var copy = message
+            if copy.stays == true { copy.text = stayed }
             if !files, !(copy.files ?? []).isEmpty || copy.attachmentBody != nil {
                 copy.files = nil
                 copy.attachment = nil
@@ -72,6 +75,12 @@ enum RemoteContext {
         }
     }
 
+    /// El resumen de lo viejo lo escribió el iPhone leyendo todo. Si en esa parte hubo un archivo o la agenda, solo viaja si el proveedor puede recibirlo.
+    static func summaryMayTravel(_ thread: ChatThread, files: Bool) -> Bool {
+        !thread.messages.prefix(thread.summarizedCount).contains { $0.stays == true || (!files && (!($0.files ?? []).isEmpty || $0.attachmentBody != nil)) }
+    }
+
+    static let stayed = "[La app mostró la agenda. Ese texto quedó en el iPhone]"
     static let hidden = "[VESPER ocultó este mensaje: parecía tener una clave]"
 
     static func build(_ source: Source, share: SharePolicy, maxTokens: Int) throws -> (prompt: RemotePrompt, sent: SentReceipt) {
@@ -112,6 +121,7 @@ enum RemoteContext {
         if let text = source.summary, !text.isEmpty {
             if share.summary, !SecretGuard.isSecret(text) { summary = text; room -= RemotePrompt.rough(text); sent.summary = true; if source.brief { sent.brief = true } } else { sent.kept.append("el resumen de la charla") }
         }
+        if source.summaryBlocked { sent.kept.append("el resumen de la charla, que menciona archivos o tu agenda") }
         var before = Array(source.history.dropLast())
         if summary != nil, source.summaryCovers > 0 { before = Array(before.dropFirst(min(source.summaryCovers, before.count))) }
         let offered = before.count

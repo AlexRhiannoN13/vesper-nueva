@@ -97,7 +97,10 @@ enum ProviderWire {
             body[provider.kind == .custom ? "max_tokens" : "max_completion_tokens"] = maxOutput
             if provider.kind == .openrouter {
                 if let level { body["reasoning"] = ["effort": level] }
-                body["provider"] = ["data_collection": "deny"]
+                var rules: [String: Any] = ["data_collection": "deny"]
+                // Reparte entre empresas con precios distintos: ninguna puede pasar el precio con el que se apartó la plata.
+                if let price = provider.prices[model.id] ?? model.price, !price.isFree { rules["max_price"] = ["prompt": price.input.usd, "completion": price.output.usd] }
+                body["provider"] = rules
             } else if let level { body["reasoning_effort"] = level }
         }
         guard let url = URL(string: base + path) else { throw VesperError("direccion_invalida", "Esa dirección no sirve.") }

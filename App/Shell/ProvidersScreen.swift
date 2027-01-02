@@ -61,7 +61,7 @@ struct ProvidersScreen: View {
                 Toggle(isOn: $app.hybrid.fallbackLocal) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Si ninguno puede, contesta el iPhone").foregroundStyle(VK.text)
-                        Text("Se ve en la respuesta. No se reintenta solo: no se paga dos veces.").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                        Text("Se ve en la respuesta. Si ya había empezado a escribir, no se pide de nuevo.").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .tint(VK.venus)
@@ -143,10 +143,12 @@ struct ProvidersScreen: View {
     }
 }
 
-/// Un monto que se puede dejar vacío.
+/// Un monto. En un tope se guarda recién al terminar de escribir, y sacarlo es un toque aparte: borrar para corregir no puede dejarlo sin tope.
 struct MoneyField: View {
     var title: String
     @Binding var value: Money?
+    /// En una hoja con «Guardar», el botón necesita el número mientras se escribe.
+    var live = false
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -154,22 +156,28 @@ struct MoneyField: View {
         HStack {
             Text(title).font(.subheadline).foregroundStyle(VK.text)
             Spacer()
+            if !live, value != nil, !focused {
+                Button { value = nil; text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(VK.muted) }
+                    .buttonStyle(.plain).accessibilityLabel("Dejar sin tope: \(title)")
+            }
             Text("US$").font(.caption).foregroundStyle(VK.muted)
-            TextField("sin tope", text: $text)
+            TextField(live ? "0" : "sin tope", text: $text)
                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).focused($focused)
                 .frame(width: 92).padding(6)
                 .background(RoundedRectangle(cornerRadius: VK.Radius.small).fill(VK.field))
-                .foregroundStyle(wrong ? VK.danger : VK.text)
+                .foregroundStyle(!text.isEmpty && Money.parse(text) == nil ? VK.danger : VK.text)
                 .accessibilityLabel(title)
         }
-        .onAppear { text = value.map(Self.plain) ?? "" }
-        .onChange(of: text) { _, now in
-            guard focused else { return }
-            if now.trimmingCharacters(in: .whitespaces).isEmpty { value = nil } else if let money = Money.parse(now) { value = money }
-        }
-        .onChange(of: focused) { _, on in if !on { text = value.map(Self.plain) ?? "" } }
+        .onAppear { if !focused { text = value.map(Self.plain) ?? "" } }
+        .onChange(of: value) { _, now in if !focused { text = now.map(Self.plain) ?? "" } }
+        .onChange(of: text) { _, now in if live, focused { value = Money.parse(now) } }
+        .onChange(of: focused) { _, on in if !on { commit() } }
+        .onDisappear { commit() }
     }
-    private var wrong: Bool { !text.isEmpty && Money.parse(text) == nil }
+    private func commit() {
+        if !live, let money = Money.parse(text) { if money != value, Self.plain(money) != value.map(Self.plain) { value = money } }
+        text = value.map(Self.plain) ?? ""
+    }
     static func plain(_ money: Money) -> String {
         var out = String(format: "%.4f", money.usd)
         while out.hasSuffix("0") { out.removeLast() }
@@ -269,7 +277,7 @@ struct ProviderSheet: View {
     }
 
     private var shareCard: some View {
-        VKCard(title: "Qué puede recibir", symbol: "hand.raised", caption: "Siempre va tu pregunta. Lo demás, solo si lo prendés. Algo que parezca una clave o una tarjeta no sale nunca.") {
+        VKCard(title: "Qué puede recibir", symbol: "hand.raised", caption: "Siempre va tu pregunta. Los mensajes anteriores van como se ven en la charla; lo que leíste de tu agenda, nunca. Lo demás, solo si lo prendés. Algo que parezca una clave o una tarjeta no sale nunca.") {
             Picker("Mensajes anteriores", selection: provider.share.history) {
                 ForEach(SharePolicy.historyChoices, id: \.self) { Text($0 == 0 ? "Ninguno" : "\($0) mensajes anteriores").tag($0) }
             }
@@ -291,7 +299,7 @@ struct ProviderSheet: View {
             case .prepaid: Text("No manda nada si no hay saldo anotado en Gastos.").font(.caption).foregroundStyle(VK.muted)
             case .free: Text("Elegilo solo si tu cuenta está en el plan gratis: VESPER no cuenta costo.").font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
             case .postpaid: Text("Te cobra lo que uses. Necesita un tope por mes.").font(.caption).foregroundStyle(VK.warn)
-            case .own: Text("No se cuenta costo.").font(.caption).foregroundStyle(VK.muted)
+            case .own: Text("Solo para un servidor tuyo que no cobra: VESPER no cuenta costo ni aplica topes.").font(.caption).foregroundStyle(VK.muted)
             }
             if provider.wrappedValue.billing.chargesMoney {
                 MoneyField(title: "Tope por consulta", value: provider.budget.perRequest)
@@ -419,11 +427,11 @@ struct PriceSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: VK.Space.m) {
                 Text("En dólares por millón de tokens, como lo publica el proveedor. Los topes se calculan con esto.").font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
-                MoneyField(title: "Entrada", value: $input)
-                MoneyField(title: "Salida", value: $output)
+                MoneyField(title: "Entrada", value: $input, live: true)
+                MoneyField(title: "Salida", value: $output, live: true)
                 HStack {
                     Button("Guardar") {
-                        if let input, let output { set(Price(input: input, output: output, source: .person)) }
+                        if let input, let output { set((saved ?? model.price ?? Price(input: input, output: output)).corrected(input: input, output: output)) }
                         dismiss()
                     }
                     .buttonStyle(VKButtonStyle(primary: true)).disabled(input == nil || output == nil)

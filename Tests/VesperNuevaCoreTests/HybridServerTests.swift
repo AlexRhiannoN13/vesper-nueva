@@ -136,6 +136,22 @@ final class HybridServerTests: XCTestCase {
         XCTAssertTrue(why.contains("otra dirección"), why)
     }
 
+    func testSeveralTriesShareTheCapPerQuestion() async throws {
+        // «puerta» pudo haber cobrado: el segundo solo sigue si los dos juntos entran en el tope.
+        let first = attempt(provider(.anthropic), "puerta"), second = attempt(provider(.openai), "bien"), box = Box()
+        var tight = settings
+        tight.budget.perRequest = second.quote.ceiling
+        let outcome = await HybridRunner(ledger: book, patience: 5).run([first, second], settings: tight, thread: "t", message: "m", key: { _ in "clave-de-prueba" }, cancelled: { false },
+                                                                       onStart: { box.started.append($0.provider.id) }, onText: { _ in })
+        guard case .nobody(let why, _) = outcome else { return XCTFail("se pasó del tope por consulta") }
+        XCTAssertTrue(why.contains("tope por consulta"), why)
+        XCTAssertEqual(box.started, ["anthropic"])
+        // Contestó vacío: seguro cobró. No se le pregunta a otro.
+        let empty = Box()
+        guard case .nobody = await run([attempt(provider(.gemini), "vacio"), second], box: empty) else { return XCTFail("no tenía que seguir") }
+        XCTAssertEqual(empty.started, ["gemini"])
+    }
+
     func testStoppingWorksAndIsCounted() async throws {
         let box = Box(), a = attempt(provider(.anthropic), "lento"), started = Date()
         _ = Task { try await Task.sleep(nanoseconds: 1_800_000_000); box.stop = true }
