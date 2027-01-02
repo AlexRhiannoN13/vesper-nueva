@@ -30,6 +30,9 @@ struct TaskKit: Sendable {
 final class TaskSwitch: @unchecked Sendable {
     private let lock = NSLock()
     private var value: AgentStatus?
+    private var _hard = false
+    /// Cortar la vuelta en curso. Si no, se la deja terminar: ya está paga.
+    var hard: Bool { get { lock.withLock { _hard } } set { lock.withLock { _hard = newValue } } }
     var now: AgentStatus? { get { lock.withLock { value } } set { lock.withLock { value = newValue } } }
 }
 
@@ -75,6 +78,7 @@ actor TaskDesk {
     func run() async -> TaskJob {
         job.sleeping = false
         control.now = nil
+        control.hard = false
         let hands = hands(), hasLocal = kit.local != nil
         job.state.system = job.state.system.isEmpty ? Director.system(kit.persona, permits: job.permits, today: kit.today, hasLocal: hasLocal) : job.state.system
         let end = await engine(Director.tools(hands, permits: job.permits, hasLocal: hasLocal, zone: kit.zone), server: kit.server,
@@ -86,17 +90,20 @@ actor TaskDesk {
         return job
     }
 
-    nonisolated func pause(sleeping: Bool = false) {
+    /// - Parameter sleeping: iOS dejó de dar tiempo.
+    /// - Parameter now: no esperar a que termine la vuelta en curso.
+    nonisolated func pause(sleeping: Bool = false, now: Bool = false) {
+        if sleeping || now { control.hard = true }
         control.now = .paused
         if sleeping { Task { await self.sleep() } }
     }
-    nonisolated func cancel() { control.now = .cancelled }
+    nonisolated func cancel() { control.hard = true; control.now = .cancelled }
     private func sleep() { job.sleeping = true }
 
     private func engine(_ tools: [AgentTool], server: [(tool: ClaudeServerTool, uses: Int)], save: @escaping @Sendable (AgentState) async -> Bool, live: @escaping @Sendable (String) async -> Void = { _ in }) -> AgentEngine {
         let control = control
         return AgentEngine(ledger: kit.ledger, provider: kit.provider, settings: kit.settings, price: kit.price, key: kit.key, tools: tools, server: server, thread: job.thread, patience: kit.patience,
-                           halt: { control.now }, save: save, live: live)
+                           halt: { control.now }, save: save, live: live, cut: { control.now != nil && control.hard })
     }
 
     // MARK: Guardar y avisar
@@ -170,7 +177,7 @@ actor TaskDesk {
             state.limits.perCall = job.state.limits.perCall
         } else {
             let model = Director.model(weight, preference: kit.settings.preference, available: kit.available, main: job.state.model)
-            state = AgentState(agent: role.rawValue, model: model, effort: weight == .simple ? .low : weight == .media ? .medium : .high, system: Director.helperSystem(role, today: kit.today),
+            state = AgentState(agent: role.rawValue, model: model, effort: model == job.state.model && job.state.effort == nil ? nil : weight == .simple ? .low : weight == .media ? .medium : .high, system: Director.helperSystem(role, today: kit.today),
                                messages: [["role": "user", "content": .string(ask)]], limits: AgentLimits(total: left, calls: 14, minutes: 8, parallel: 3, answer: 8_000, perCall: job.state.limits.perCall))
             state.parent = job.id
             job.helpers.append(.init(id: id, role: role, ask: ask, state: state))
