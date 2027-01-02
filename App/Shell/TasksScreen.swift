@@ -97,6 +97,7 @@ struct NewTaskSheet: View {
     @State private var effort = Effort.medium
     @State private var picking = false
     @State private var reading: String?
+    @State private var picksPeer = false
 
     private var choices: [ModelInfo] {
         let all = app.taskProvider.flatMap { app.catalogs[$0.id] } ?? []
@@ -149,6 +150,18 @@ struct NewTaskSheet: View {
                     else if let order = permits.pictures { Text("\(order.price.text) cada una. Antes de crear cada una te muestra la descripción y te pide el sí. Cuenta en el límite de la tarea.") }
                 }
                 Section {
+                    if let peer = permits.peer {
+                        Button { picksPeer = true } label: { LabeledContent("Modelo", value: peer.title) }.accessibilityIdentifier("tarea-otro-modelo")
+                        Button("No usar otro modelo", role: .destructive) { permits.peer = nil }
+                    } else {
+                        Button { picksPeer = true } label: { Label("Elegir un modelo más barato", systemImage: "arrow.triangle.branch") }.accessibilityIdentifier("tarea-otro-modelo")
+                    }
+                } header: { Text("Para lo sencillo") } footer: {
+                    if let peer = permits.peer, let why = app.peerTrouble(peer, permits) { Text(why).foregroundStyle(VK.warn) }
+                    else if let peer = permits.peer { Text("Claude le puede pasar a \(peer.title) pedidos como resumir, traducir o sacar datos, con el texto de tus archivos. Sale de tu saldo de ahí y cuenta en el límite de la tarea.") }
+                    else { Text("Uno de otro proveedor, para usar también ese saldo. Claude sigue dirigiendo y revisa lo que contesta.") }
+                }
+                Section {
                     MoneyField(title: "Hasta", value: $limit, live: true)
                     if cap != nil { MoneyField(title: "Cada vuelta, hasta", value: $each, live: true) }
                     Stepper("Hasta \(minutes) minutos de trabajo", value: $minutes, in: 5...60, step: 5)
@@ -172,11 +185,18 @@ struct NewTaskSheet: View {
                         dismiss()
                         started(id)
                     }
-                    .disabled(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (limit ?? .zero) <= .zero || reading != nil)
+                    .disabled(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (limit ?? .zero) <= .zero || reading != nil || permits.peer.map { app.peerTrouble($0, permits) != nil } == true)
                 }
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf, .plainText, .commaSeparatedText, .text, .sourceCode, .json, .html, .image], allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { attach(urls) }
+            }
+            .sheet(isPresented: $picksPeer) {
+                ModelPickerSheet(chosen: permits.peer?.ref) { ref in
+                    guard let p = app.hybrid.provider(ref.provider) else { return }
+                    permits.peer = TaskPeer(ref: ref, title: "\(app.info(ref.model, of: p).name) de \(p.name)")
+                }
+                .environmentObject(app)
             }
             .onChange(of: photos) { _, items in if !items.isEmpty { attach(items) } }
         }

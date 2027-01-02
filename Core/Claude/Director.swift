@@ -83,6 +83,8 @@ struct TaskPermits: Codable, Equatable, Sendable {
     var helpers = true
     /// Crear imágenes con este modelo y este tamaño. Cada una muestra su precio y pide el sí. `nil`: no puede.
     var pictures: MediaOrder? = nil
+    /// Pasarle lo sencillo a un modelo de otro proveedor. `nil`: no.
+    var peer: TaskPeer? = nil
 }
 
 /// Una tarea por etapas, con todo lo que hace falta para verla, pausarla y retomarla.
@@ -149,6 +151,8 @@ struct TaskHands: Sendable {
     /// Muestra una imagen de la tarea.
     var lookAt: @Sendable (_ name: String) async -> ToolOutput = { _ in ToolOutput(text: "No se puede.", failed: true) }
     var makePicture: @Sendable (_ name: String, _ prompt: String, _ aspect: AspectRatio, _ left: Money) async -> ToolOutput = { _, _, _, _ in ToolOutput(text: "No se puede.", failed: true) }
+    /// Le hace un pedido sencillo al modelo de otro proveedor.
+    var peer: @Sendable (_ id: String, _ ask: String, _ text: String, _ left: Money) async -> ToolOutput = { _, _, _, _ in ToolOutput(text: "No se puede.", failed: true) }
 }
 
 /// El director: qué se le explica y qué herramientas recibe, según lo que la persona dejó.
@@ -175,6 +179,7 @@ enum Director {
         - Hay un límite de gasto para toda la tarea. No repitas consultas ni pidas lo mismo dos veces.
         """
         if hasLocal { out += "\n- «resumir_en_el_iphone» no cuesta nada: usala para textos largos que solo haya que resumir." }
+        if let peer = permits.peer { out += "\n- «consultar_otro_modelo» usa a \(peer.title), más barato que vos. Pasale lo sencillo sobre textos largos: resumir, traducir, extraer datos, clasificar. Si el texto es un archivo, dale el nombre y no lo copies. No ve esta conversación, y lo que contesta lo revisás vos." }
         return out + "\n\n" + today
     }
 
@@ -292,6 +297,23 @@ enum Director {
                                  title: { "\(AgentRole(rawValue: $0.words("ayudante"))?.title ?? "Ayudante"): \(String($0.words("encargo").prefix(90)))" }) { input, context in
                 guard let role = AgentRole(rawValue: input.words("ayudante")), !input.words("encargo").isEmpty else { return ToolOutput(text: "Falta el encargo.", failed: true) }
                 return await hands.delegate(context.id, role, input.words("encargo"), AgentWeight(rawValue: input.words("dificultad")) ?? .simple, context.left)
+            })
+        }
+        if let peer = permits.peer {
+            all.append(AgentTool(spec: ClaudeTool(name: "consultar_otro_modelo", about: "Le hace un pedido sencillo a \(peer.title) y devuelve lo que contesta. Solo recibe lo que va acá: no ve la conversación ni los otros archivos, y no usa herramientas. Varios pedidos juntos van a la vez.",
+                                                  schema: object([("pedido", text("Qué hacer con el texto, entero y claro.")), ("archivo", text("El nombre de un archivo de la tarea, para que lo lea sin que lo copies.")),
+                                                                  ("parte", ["type": "integer", "description": .string("Qué parte del archivo, de a \(pageSize) caracteres. 1 para el principio.")]), ("texto", text("El texto, si no es un archivo."))], need: ["pedido"])), risk: .read,
+                                 title: { "Pedirle a \(peer.title): \(String($0.words("pedido").prefix(80)))" }) { input, context in
+                guard !input.words("pedido").isEmpty else { return ToolOutput(text: "Falta el pedido.", failed: true) }
+                let name = input.words("archivo")
+                guard !name.isEmpty else { return await hands.peer(context.id, input.words("pedido"), String(input.words("texto").prefix(pageSize)), context.left) }
+                if await hands.files().contains(where: { $0.isPicture && $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return ToolOutput(text: "Eso es una imagen y ese modelo solo lee texto.", failed: true) }
+                guard let body = await hands.readFile(name) else { return ToolOutput(text: "No hay un archivo con ese nombre. Usá «ver_archivos».", failed: true) }
+                let parts = max(1, (body.count + pageSize - 1) / pageSize), part = input["parte"]?.int ?? 1
+                guard (1...parts).contains(part) else { return ToolOutput(text: "Ese archivo tiene \(parts == 1 ? "una sola parte" : "\(parts) partes").", failed: true) }
+                var out = await hands.peer(context.id, input.words("pedido"), String(body.dropFirst((part - 1) * pageSize).prefix(pageSize)), context.left)
+                if parts > 1, !out.failed, !out.unfinished { out.text = "Sobre la parte \(part) de \(parts) de \(name).\n" + out.text }
+                return out
             })
         }
         if hasLocal {

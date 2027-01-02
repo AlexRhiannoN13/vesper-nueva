@@ -489,6 +489,9 @@ struct ModelPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// Solo los de este proveedor, para configurarlos.
     var only: String? = nil
+    /// Para elegir uno que no es el de la charla: devuelve el elegido y no cambia nada más.
+    var chosen: ModelRef? = nil
+    var choose: ((ModelRef) -> Void)? = nil
     @State private var search = ""
     @State private var pricing: Priced?
     /// Los proveedores desplegados. Vienen plegados: con varios, la lista no termina nunca.
@@ -496,7 +499,8 @@ struct ModelPickerSheet: View {
 
     private struct Priced: Identifiable { var provider: String; var model: ModelInfo; var id: String { provider + model.id } }
 
-    private var ready: [ProviderConfig] { app.hybrid.providers.filter { only == nil ? $0.enabled : $0.id == only } }
+    private var ready: [ProviderConfig] { app.hybrid.providers.filter { (only == nil ? $0.enabled : $0.id == only) && (choose == nil || $0.kind != .anthropic) } }
+    private var current: ModelRef? { choose == nil ? app.pickedModel.map { ModelRef(provider: $0.provider.id, model: $0.model.id) } : chosen }
     private var wanted: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -539,7 +543,7 @@ struct ModelPickerSheet: View {
     private func header(_ provider: ProviderConfig, shown: Int, unfolded: Bool) -> some View {
         let total = app.catalogs[provider.id]?.count
         let count = app.checking.contains(provider.id) && total == nil ? "leyendo los modelos…" : total == nil ? "sin lista todavía" : wanted.isEmpty ? (total == 1 ? "1 modelo" : "\(total ?? 0) modelos") : "\(shown) de \(total ?? 0)"
-        let chosen = app.pickedModel.flatMap { $0.provider.id == provider.id ? $0.model.name : nil }
+        let chosen = current.flatMap { $0.provider == provider.id ? app.info($0.model, of: provider).name : nil }
         return Button {
             guard wanted.isEmpty else { return }
             withAnimation(.easeInOut(duration: 0.2)) { if open.remove(provider.id) == nil { open.insert(provider.id) } }
@@ -573,7 +577,7 @@ struct ModelPickerSheet: View {
     }
 
     private func row(_ model: ModelInfo, _ provider: ProviderConfig) -> some View {
-        let chosen = app.pickedModel.map { $0.provider.id == provider.id && $0.model.id == model.id } ?? false, star = provider.favorites.contains(model.id)
+        let chosen = current == ModelRef(provider: provider.id, model: model.id), star = provider.favorites.contains(model.id)
         return HStack(spacing: VK.Space.s) {
             Button { if only == nil { pick(model.id, provider) } else { pricing = Priced(provider: provider.id, model: model) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -607,7 +611,8 @@ struct ModelPickerSheet: View {
     }
 
     private func pick(_ model: String, _ provider: ProviderConfig) {
-        app.hybrid.picked = ModelRef(provider: provider.id, model: model)
+        let ref = ModelRef(provider: provider.id, model: model)
+        if let choose { choose(ref) } else { app.hybrid.picked = ref }
         dismiss()
     }
     private func toggleStar(_ model: String, _ provider: String) {

@@ -26,6 +26,8 @@ struct TaskKit: Sendable {
     var local: (@Sendable (String, String) async -> ToolOutput)? = nil
     /// Crea la imagen y anota el gasto a nombre de la tarea.
     var makePicture: (@Sendable (_ prompt: String, _ order: MediaOrder, _ task: String, _ perCall: Money?) async -> Result<MadePicture, VesperError>)? = nil
+    /// El modelo de otro proveedor que eligió la persona para esta tarea. `nil`: no hay, o dejó de tener permiso.
+    var peer: TaskPeerCall? = nil
 }
 
 /// Pausar o cancelar desde afuera, en cualquier momento.
@@ -161,7 +163,11 @@ actor TaskDesk {
             delegate: { [weak self] in await self?.delegate($0, $1, $2, $3, $4) ?? ToolOutput(text: "No pude llamar al ayudante.", failed: true) },
             local: { ask, text in await kit.local?(ask, text) ?? ToolOutput(text: "El modelo del iPhone no está disponible ahora.", failed: true) },
             lookAt: { [weak self] in await self?.look($0) ?? ToolOutput(text: "No pude abrirla.", failed: true) },
-            makePicture: { [weak self] in await self?.draw($0, $1, $2, $3) ?? ToolOutput(text: "No pude crearla.", failed: true) })
+            makePicture: { [weak self] in await self?.draw($0, $1, $2, $3) ?? ToolOutput(text: "No pude crearla.", failed: true) },
+            peer: { [control, id = job.id, perCall = job.state.limits.perCall] call, ask, text, left in
+                guard let peer = kit.peer else { return ToolOutput(text: "Ese modelo ya no está disponible para esta tarea. Hacelo vos.", failed: true) }
+                return await peer.ask(ask, text, task: id, call: call, perCall: perCall, left: left, cancelled: { control.now != nil && control.hard })
+            })
     }
 
     private func learn(_ text: String) { links.formUnion(Director.links(in: text)) }
@@ -241,6 +247,7 @@ actor TaskDesk {
         permits.remember = false
         permits.helpers = false
         permits.pictures = nil
+        permits.peer = nil
         let tools = Director.tools(hands(), permits: permits, role: role, hasLocal: false, sees: sees, zone: kit.zone)
         let end = await engine(tools, server: [], save: { [weak self] in await self?.keep(helper: id, $0) ?? false }).run(state)
         _ = await keep(helper: id, end)

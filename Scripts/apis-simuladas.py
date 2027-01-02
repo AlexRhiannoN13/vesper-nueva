@@ -116,6 +116,8 @@ def agent(model, body):
         elif n == 1:
             use(0, "guardar_archivo", json.dumps({"nombre": "resumen.md", "contenido": "# Resumen\n" + "\n".join(got)}, ensure_ascii=False))
             use(1, "actualizar_plan", '{"pasos": [{"titulo": "Leer las notas", "estado": "listo"}, {"titulo": "Escribir el resumen", "estado": "listo"}]}')
+        elif n == 2 and "consultar_otro_modelo" in have:
+            use(0, "consultar_otro_modelo", '{"pedido": "Traducilo al inglés", "archivo": "notas.txt"}')
         elif n == 2 and "crear_imagen" in have:
             use(0, "crear_imagen", '{"nombre": "tapa: final", "descripcion": "Una panadería al amanecer", "formato": "16:9"}')
         elif n == 3 and "crear_imagen" in have:

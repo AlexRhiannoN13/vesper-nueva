@@ -84,6 +84,6 @@ final class TareasTests: CharlaReal {
         app.buttons["Agente"].tap()
         sleep(1)
         note("Gastos por agente")
-        XCTAssertTrue(text(containing: "director").exists && text(containing: "verificacion").exists, "falta el gasto de cada agente")
+        XCTAssertTrue(text(containing: "director").exists && text(containing: "Verificación").exists, "falta el gasto de cada agente")
     }
 }

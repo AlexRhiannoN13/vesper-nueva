@@ -213,6 +213,8 @@ final class SpendLedger: @unchecked Sendable {
 
     /// Lo gastado en una tarea, con todos sus agentes.
     func task(_ id: String) -> Totals { sync { totals("task=?", [.text(id)]) } }
+    /// Lo gastado en un pedido puntual, con sus repeticiones.
+    func spent(message: String) -> Money { sync { totals("message=?", [.text(message)]).cost } }
 
     enum Cut: String, Sendable { case model, agent, task, mode }
     /// Este mes, repartido por modelo, agente, tarea o modo.

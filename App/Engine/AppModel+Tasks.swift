@@ -31,6 +31,17 @@ extension AppModel {
         MediaModel.images.filter { model in hybrid.online && hybrid.providers.contains { $0.kind == model.provider && $0.enabled && ProviderKeys.has($0) } }
     }
 
+    /// La memoria de una tarea trae también pedazos de otras charlas.
+    private var tasksRecallChats: Bool { smart.recallChats && taskProvider?.share.pastChats == true }
+    /// Por qué no se le puede pasar nada a ese modelo en una tarea con esos permisos. `nil`: se puede.
+    func peerTrouble(_ peer: TaskPeer, _ permits: TaskPermits) -> String? {
+        guard let p = hybrid.provider(peer.ref.provider) else { return "Ese proveedor ya no está." }
+        if p.needsKey, !ProviderKeys.has(p) { return "Falta la clave de \(p.name)." }
+        if p.billing == .prepaid, !p.unfunded, fundsLeft(p.id) == nil { return "Falta anotar el saldo de \(p.name)." }
+        if case .refuse = ThinkingRule.choose(info(peer.ref.model, of: p), wanted: .low, loose: false) { return "Ese modelo no deja ponerle techo a lo que piensa, así que no se puede asegurar el límite." }
+        return TaskPeer.blocked(p, permits: permits, pastTalk: tasksRecallChats)
+    }
+
     func makeTask(_ request: String, files: [OutgoingFile], pictures: [(name: String, picture: MadePicture)] = [], permits: TaskPermits, limit: Money, perCall: Money? = nil, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, tasksBlocked == nil else { return nil }
@@ -76,7 +87,7 @@ extension AppModel {
     func runTask(_ id: String) {
         guard desks[id] == nil, let job = tasks.first(where: { $0.id == id }) else { return }
         if let why = tasksBlocked { notice = why; return }
-        guard let kit = taskKit() else { return }
+        guard let kit = taskKit(job) else { return }
         let desk = TaskDesk(job, root: root, kit: kit) { [weak self] job, live in await self?.show(job, live: live) }
         desks[id] = desk
         if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].state.status = .running; tasks[i].state.outcome = nil }
@@ -154,10 +165,15 @@ extension AppModel {
 
     // MARK: Las manos de verdad
 
-    private func taskKit() -> TaskKit? {
+    private func taskKit(_ job: TaskJob) -> TaskKit? {
         guard let ledger, let provider = taskProvider else { return nil }
         let models = catalogs[provider.id] ?? [], zone = TimeZone.current, recall = recall, brave = board.braveOn
-        let chats = smart.recallChats && provider.share.pastChats
+        let chats = tasksRecallChats
+        // Los permisos se miran cada vez que arranca: si la persona los sacó, ese modelo deja de recibir.
+        var peer: TaskPeerCall?
+        if let chosen = job.permits.peer, peerTrouble(chosen, job.permits) == nil, let hybridRunner, let p = hybrid.provider(chosen.ref.provider) {
+            peer = TaskPeerCall(runner: hybridRunner, provider: p, model: info(chosen.ref.model, of: p), settings: hybrid, key: { ProviderKeys.value(for: $0) })
+        }
         let prices = Dictionary(models.compactMap { m in m.price.map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
         // Con el modelo del iPhone ya cargado y quieto, sirve para resumir gratis. No se carga a propósito: son varios GB.
         var local: (@Sendable (String, String) async -> ToolOutput)?
@@ -207,7 +223,7 @@ extension AppModel {
                 return ToolOutput(text: said, failed: !said.hasPrefix("Listo"), note: said)
             },
             remember: { [weak self] group, text in await self?.rememberFromTask(group, text) ?? ToolOutput(text: "No se pudo guardar.", failed: true) },
-            local: local, makePicture: makePicture)
+            local: local, makePicture: makePicture, peer: peer)
     }
     /// Resume con el modelo del iPhone, si está libre.
     private func summarizeHere(_ ask: String, _ text: String) async -> ToolOutput {

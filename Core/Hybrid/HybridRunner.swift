@@ -75,7 +75,7 @@ final class HybridRunner: @unchecked Sendable {
     ///   - key: la clave de un proveedor, leída recién en el momento de usarla.
     ///   - cancelled: la persona tocó Detener.
     ///   - onText: todo lo escrito hasta ahora.
-    func run(_ attempts: [HybridAttempt], settings: HybridSettings, thread: String?, message: String?, key: @Sendable (ProviderConfig) -> String?,
+    func run(_ attempts: [HybridAttempt], settings: HybridSettings, thread: String?, message: String?, task: String? = nil, agent: String? = nil, key: @Sendable (ProviderConfig) -> String?,
              cancelled: @Sendable () -> Bool, onStart: @Sendable (HybridAttempt) async -> Void, onTool: @Sendable (String) async -> Void = { _ in }, onText: @Sendable (String) async -> Void) async -> Outcome {
         var missed: [String] = []
         var failures: [ProviderFailure] = []
@@ -95,7 +95,7 @@ final class HybridRunner: @unchecked Sendable {
             catch { missed.append((error as? VesperError)?.message ?? "No pude armar el pedido para \(name)."); continue }
             // Nada sale sin su lugar apartado en el libro.
             let ticket: Int64
-            switch ledger.reserve(attempt.provider, model: attempt.model.id, ceiling: attempt.quote.ceiling, settings: settings, thread: thread, message: message) {
+            switch ledger.reserve(attempt.provider, model: attempt.model.id, ceiling: attempt.quote.ceiling, settings: settings, thread: thread, message: message, task: task, agent: agent) {
             case .success(let id): ticket = id
             case .failure(let block): missed.append(block.message); continue
             }

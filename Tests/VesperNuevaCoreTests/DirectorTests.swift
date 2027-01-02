@@ -236,4 +236,88 @@ final class DirectorTests: XCTestCase {
         TaskStore.delete(one.id, in: root)
         XCTAssertTrue(TaskStore.all(in: root).isEmpty)
     }
+
+    // MARK: Lo sencillo, a otro proveedor
+
+    private func peer(_ model: String = "bien", kind: ProviderKind = .groq, left: Money? = nil) throws -> (TaskPeer, TaskPeerCall) {
+        var p = ProviderConfig(kind: kind, id: "otro", name: "Otro", address: "\(address)/groq/openai/v1"), s = HybridSettings()
+        p.enabled = true
+        p.billing = .prepaid
+        p.share.files = true
+        s.online = true
+        s.budget = Budget()
+        if book.funds("otro").isEmpty { try book.save(Fund(provider: "otro", amount: left ?? .usd(5), starts: Date(timeIntervalSinceNow: -60))) }
+        let info = ModelInfo(id: model, name: "Chico", price: Price(input: .usd(1), output: .usd(2)))
+        return (TaskPeer(ref: ModelRef(provider: "otro", model: model), title: "Chico de Otro"),
+                TaskPeerCall(runner: HybridRunner(ledger: book, patience: 5), provider: p, model: info, settings: s, key: { _ in "clave-de-prueba" }))
+    }
+
+    func testTheDirectorHandsSimpleWorkToAnotherProvider() async throws {
+        var permits = TaskPermits(), kit = kit(Seen())
+        let (choice, call) = try peer()
+        permits.peer = choice
+        kit.peer = call
+        let end = await TaskDesk(try job(permits: permits), root: root, kit: kit) { _, _ in }.run()
+        XCTAssertEqual(end.state.status, .done, end.state.outcome ?? "")
+        XCTAssertTrue(end.state.outcome?.contains("<respuesta de=\\\"Chico\\\">") == true || end.state.outcome?.contains("<respuesta de=\"Chico\">") == true, end.state.outcome ?? "")
+        XCTAssertTrue(end.state.steps.contains { $0.title == "Pedirle a Chico de Otro: Traducilo al inglés" })
+        let spent = book.month("otro").cost
+        XCTAssertGreaterThan(spent, .zero)
+        XCTAssertEqual(book.task(end.id).cost, end.spent, "una sola cuenta, con el otro proveedor adentro")
+        XCTAssertEqual(book.breakdown(.agent).first { $0.name == "consulta" }?.totals.cost, spent)
+        XCTAssertTrue(end.helpers.allSatisfy { !($0.state.offered ?? []).contains { $0.name == "consultar_otro_modelo" } }, "solo el director")
+    }
+
+    func testAnotherProviderKeepsEveryLimit() async throws {
+        let (_, call) = try peer()
+        func ask(_ text: String = "hola", perCall: Money? = nil, left: Money = .usd(1), with one: TaskPeerCall? = nil) async -> ToolOutput {
+            await (one ?? call).ask("Resumilo", text, task: "t", call: UUID().uuidString, perCall: perCall, left: left, cancelled: { false })
+        }
+        // Lo que le queda a la tarea y lo que se deja por vuelta mandan, y una clave no sale.
+        for out in [await ask(left: .zero), await ask(left: Money(nano: 1000)), await ask(perCall: Money(nano: 1000)), await ask("mi clave es sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789")] {
+            XCTAssertTrue(out.failed, out.text)
+            XCTAssertEqual(out.cost, .zero)
+        }
+        XCTAssertEqual(book.month("otro").queries, 0, "nada salió")
+        // Con poco margen se achica la respuesta, y nunca se aparta más de lo que queda.
+        let tight = await ask(left: .usd(0.002))
+        XCTAssertFalse(tight.failed, tight.text)
+        XCTAssertLessThanOrEqual(tight.cost, .usd(0.002))
+        // Si falla, lo cuenta y la tarea sigue.
+        let (_, broken) = try peer("caido")
+        let bad = await ask(with: broken)
+        XCTAssertTrue(bad.failed)
+        XCTAssertTrue(bad.text.contains("Hacelo vos"))
+        // Uno que piensa sin techo no se usa.
+        var loose = call
+        loose.model = ModelInfo(id: "bien", name: "Suelto", price: call.model.price)
+        loose.model.capsThinking = false
+        loose.model.thinks = true
+        loose.model.efforts = [.low, .high]
+        let no = await ask(with: loose)
+        XCTAssertTrue(no.failed && no.text.contains("techo"), no.text)
+    }
+
+    func testAnotherProviderNeedsItsPermissions() throws {
+        var p = ProviderConfig(kind: .groq, name: "Otro"), permits = TaskPermits()
+        func why(_ past: Bool = false) -> String? { TaskPeer.blocked(p, permits: permits, pastTalk: past) }
+        XCTAssertNotNil(why(), "apagado")
+        p.enabled = true
+        p.share.files = false
+        XCTAssertNotNil(why(), "sin permiso para archivos")
+        p.share.files = true
+        XCTAssertNil(why())
+        permits.memory = true
+        p.share.memory = false
+        XCTAssertNotNil(why(), "sin permiso para recuerdos")
+        p.share.memory = true
+        XCTAssertNil(why())
+        p.share.pastChats = false
+        XCTAssertNotNil(why(true), "la memoria trae otras charlas")
+        permits.agendaRead = true
+        XCTAssertNotNil(why(), "la agenda no viaja a otro")
+        // Una tarea guardada por una versión anterior se abre igual.
+        let old = try JSONDecoder().decode(TaskPermits.self, from: Data(#"{"web":true,"memory":false,"agendaRead":false,"agendaWrite":false,"remember":false,"helpers":true}"#.utf8))
+        XCTAssertNil(old.peer)
+    }
 }

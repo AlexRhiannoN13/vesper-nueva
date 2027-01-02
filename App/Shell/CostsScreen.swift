@@ -149,9 +149,18 @@ struct CostsScreen: View {
             if parts.isEmpty { Text(cut == .agent || cut == .task ? "Todavía no hubo agentes." : "Este mes no hubo consultas afuera.").font(.footnote).foregroundStyle(VK.muted) }
             ForEach(parts, id: \.name) { part in
                 let t = part.totals
-                line(cut == .mode ? BrainMode(rawValue: part.name)?.title ?? part.name : part.name, t.cost,
+                line(label(part.name), t.cost,
                      "\(asked(t.queries)) · entraron \(count(t.input)), de caché \(count(t.cached)), salieron \(count(t.output)) tokens" + (t.reasoning > 0 ? ", \(count(t.reasoning)) pensando" : ""))
             }
+        }
+    }
+
+    private func label(_ raw: String) -> String {
+        switch cut {
+        case .mode: return BrainMode(rawValue: raw)?.title ?? raw
+        case .agent: return AgentRole(rawValue: raw)?.title ?? (raw == "director" ? "Director" : raw == "consulta" ? "Pedidos a otro modelo" : raw)
+        case .task: return app.tasks.first { $0.id == raw }?.title ?? "Tarea borrada"
+        case .model: return raw
         }
     }
 
