@@ -3,13 +3,7 @@ import XCTest
 /// Una tarea por etapas en pantalla, contra un Anthropic de mentira: crearla con su límite, verla repartir trabajo, aprobar lo que pide, leer el resultado
 /// y el archivo, y encontrarla al volver a abrir. No sale nada a internet.
 final class TareasTests: CharlaReal {
-    private func fromMenu(_ name: String) {
-        app.buttons["Menú"].tap()
-        XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
-        sleep(1)
-        app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        sleep(3)
-    }
+    private func fromMenu(_ name: String) { go(to: name) }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     private func reach(_ element: XCUIElement, _ what: String, tap: Bool = true) {
         for _ in 0..<14 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }

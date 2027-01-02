@@ -3,13 +3,7 @@ import XCTest
 /// Dejar Opus 5.6 contestando, de punta a punta y contra un Anthropic de mentira: clave, crédito mensual, prueba sin gasto,
 /// una herramienta prendida, el perfil que pide permiso para subir el tope, la respuesta con fuentes y el gasto repartido. No sale nada a internet.
 final class OpusTests: CharlaReal {
-    private func fromMenu(_ name: String) {
-        app.buttons["Menú"].tap()
-        XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
-        sleep(1)
-        app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        sleep(3)
-    }
+    private func fromMenu(_ name: String) { go(to: name) }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     private func reach(_ element: XCUIElement, _ what: String, tap: Bool = true) {
         for _ in 0..<14 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
