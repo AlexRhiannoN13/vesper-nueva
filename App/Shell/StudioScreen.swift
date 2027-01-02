@@ -8,6 +8,8 @@ struct StudioScreen: View {
     @State private var name = ""
     @State private var naming = false
     @State private var shown: Shown?
+    /// A dónde ir cuando la hoja termine de cerrarse.
+    @State private var next: Feature?
 
     private struct Shown: Identifiable { var id: String }
     private let accent = VK.accent(Feature.studio.accentHex)
@@ -27,11 +29,8 @@ struct StudioScreen: View {
             Button("Crear") { if let id = app.makeProject(name) { Task { try? await Task.sleep(for: .milliseconds(450)); shown = Shown(id: id) } } }
             Button("Cancelar", role: .cancel) {}
         }
-        .sheet(item: $shown) { one in
-            ProjectSheet(id: one.id) { feature in
-                shown = nil
-                Task { try? await Task.sleep(for: .milliseconds(450)); open(feature) }
-            }
+        .sheet(item: $shown, onDismiss: { if let feature = next { next = nil; open(feature) } }) { one in
+            ProjectSheet(id: one.id) { feature in next = feature; shown = nil }
             .environmentObject(app)
         }
     }
@@ -62,6 +61,7 @@ struct ProjectSheet: View {
     @State private var picking = false
     @State private var tasking = false
     @State private var task: TaskRef?
+    @State private var made: String?
     @State private var preview: TaskFile?
     @State private var erase = false
     @State private var allFiles = false
@@ -98,7 +98,7 @@ struct ProjectSheet: View {
             }
             .sheet(item: $preview) { ProjectFileSheet(project: id, file: $0).environmentObject(app) }
             .sheet(item: $task) { TaskDetail(id: $0.id).environmentObject(app) }
-            .sheet(isPresented: $tasking) { NewTaskSheet(project: project, started: { made in Task { try? await Task.sleep(for: .milliseconds(500)); task = TaskRef(id: made) } }).environmentObject(app) }
+            .sheet(isPresented: $tasking, onDismiss: { if let id = made { made = nil; task = TaskRef(id: id) } }) { NewTaskSheet(project: project, started: { made = $0 }).environmentObject(app) }
         }
         .onAppear { brief = project?.brief ?? "" }
         .onDisappear { keepBrief() }

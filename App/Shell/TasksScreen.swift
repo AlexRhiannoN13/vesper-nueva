@@ -30,6 +30,7 @@ struct TasksScreen: View {
     @EnvironmentObject private var app: AppModel
     var open: (Feature) -> Void
     @State private var creating = false
+    @State private var made: String?
     @State private var shown: Shown?
 
     private struct Shown: Identifiable { var id: String }
@@ -56,7 +57,7 @@ struct TasksScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $creating) { NewTaskSheet { id in Task { try? await Task.sleep(for: .milliseconds(500)); shown = Shown(id: id) } }.environmentObject(app) }
+        .sheet(isPresented: $creating, onDismiss: { if let id = made { made = nil; shown = Shown(id: id) } }) { NewTaskSheet { made = $0 }.environmentObject(app) }
         .sheet(item: $shown) { TaskDetail(id: $0.id).environmentObject(app) }
     }
 

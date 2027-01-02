@@ -8,6 +8,8 @@ struct ProvidersScreen: View {
     @State private var choosing = false
     @State private var voices = false
     @State private var pc = false
+    /// La PC recién conectada: su ficha se abre cuando la hoja anterior terminó de cerrarse.
+    @State private var joined: String?
     /// Un perfil que pide subir el tope por consulta: se pregunta antes.
     @State private var raising: (PowerProfile, Money)?
 
@@ -22,7 +24,7 @@ struct ProvidersScreen: View {
         }
         .sheet(item: $editing) { ProviderSheet(id: $0.id).environmentObject(app) }
         .sheet(isPresented: $choosing) { ModelPickerSheet().environmentObject(app) }
-        .sheet(isPresented: $pc) { PCSheet { id in Task { try? await Task.sleep(for: .milliseconds(450)); editing = app.hybrid.provider(id) } }.environmentObject(app) }
+        .sheet(isPresented: $pc, onDismiss: { if let id = joined { joined = nil; editing = app.hybrid.provider(id) } }) { PCSheet { joined = $0 }.environmentObject(app) }
         .sheet(isPresented: $voices) { CloudVoicesSheet().environmentObject(app).environmentObject(app.speech) }
         .onAppear {
             guard let id = app.askedProvider else { return }

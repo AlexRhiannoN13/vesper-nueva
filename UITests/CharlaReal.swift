@@ -99,8 +99,7 @@ class CharlaReal: XCTestCase {
     func say(_ message: String, wait seconds: TimeInterval = 400, step: String) {
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Escribile'")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20), "no está el campo de texto")
-        field.tap()
-        field.typeText(message)
+        focus(field).typeText(message)
         // En una computadora lenta las letras siguen llegando después: si se envía antes, sale el mensaje cortado.
         // Con texto adentro el campo ya no muestra su ayuda, así que se lo busca por lo que tiene escrito.
         let written = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", message)).firstMatch
