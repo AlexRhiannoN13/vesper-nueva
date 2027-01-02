@@ -243,7 +243,10 @@ class API(http.server.BaseHTTPRequestHandler):
             self.send_response(307); self.send_header("Location", "/robo"); self.send_header("Content-Length", "0"); self.end_headers(); return
         if who == "anthropic" and rest.endswith("count_tokens"):
             return self.reply(200, {"input_tokens": 777})
-        if who == "anthropic" and (model.startswith("agente") or any("input_schema" in t for t in body.get("tools", []))):
+        made = any("input_schema" in t for t in body.get("tools", []))
+        if who == "anthropic" and model == "claude-opus-5-6" and body.get("tools") and not made:
+            model = "busca"
+        if who == "anthropic" and (model.startswith("agente") or made):
             return self.pour(agent(model, body))
         wire = {"messages": "messages", "responses": "responses"}.get(rest.rsplit("/", 1)[-1], "gemini" if "GenerateContent" in rest else "chat")
         self.send_response(200)
