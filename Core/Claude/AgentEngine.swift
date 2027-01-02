@@ -101,6 +101,8 @@ struct AgentState: Codable, Equatable, Identifiable, Sendable {
     var searches = 0
     /// Lo que haría falta permitir por vuelta para seguir: la frenó el tope por consulta y no el límite de la tarea.
     var tight: Money? = nil
+    /// La frenó un tope general o el saldo: sumarle presupuesto a la tarea no alcanza.
+    var walled: Bool? = nil
 
     var left: Money { max(.zero, limits.total - spent) }
 }
@@ -134,6 +136,7 @@ struct AgentEngine: Sendable {
         state.status = .running
         state.outcome = nil
         state.tight = nil
+        state.walled = nil
         // El libro manda: si la app se cerró con un ayudante en marcha, lo que gastó está ahí.
         if state.parent == nil { state.spent = max(state.spent, ledger.task(state.id).cost) }
         let begun = Date(), before = state.seconds
@@ -206,7 +209,9 @@ struct AgentEngine: Sendable {
             if let own = state.limits.perCall { payer.budget.perRequest = own; rules.budget.perRequest = own }
             switch ledger.reserve(payer, model: state.model, ceiling: most, settings: rules, thread: thread, message: nil, task: state.parent ?? state.id, agent: state.agent) {
             case .success(let id): ticket = id
-            case .failure(let block): return await close(.needsMoney, block.message)
+            case .failure(let block):
+                state.walled = true
+                return await close(.needsMoney, block.message + " Cambialo en Gastos y seguí.")
             }
             state.calls += 1
             // Lo apartado cuenta como gastado desde ahora: si la app se cierra, el límite de la tarea ya lo sabe.

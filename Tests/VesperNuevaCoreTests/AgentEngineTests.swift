@@ -81,6 +81,19 @@ final class AgentEngineTests: XCTestCase {
         XCTAssertEqual(settings.budget.perRequest, .usd(0.03), "el tope general no se toca")
     }
 
+    func testAGeneralCapIsNotFixedByAddingBudgetToTheTask() async throws {
+        settings.budget.daily = .usd(0.01)
+        let log = Log(), stuck = await engine(log).run(state("agente"))
+        XCTAssertEqual(stuck.status, .needsMoney)
+        XCTAssertEqual(stuck.walled, true)
+        XCTAssertNil(stuck.tight)
+        XCTAssertTrue(stuck.outcome?.contains("Gastos") ?? false, stuck.outcome ?? "")
+        settings.budget.daily = .usd(5)
+        let end = await engine(log).run(stuck)
+        XCTAssertEqual(end.status, .done, end.outcome ?? "")
+        XCTAssertNil(end.walled)
+    }
+
     func testReadsTogetherThenWritesThenAnswers() async throws {
         let log = Log(), end = await engine(log).run(state("agente"))
         XCTAssertEqual(end.status, .done, end.outcome ?? "")

@@ -297,6 +297,9 @@ struct TaskDetail: View {
                 case .needsMoney where job.state.tight != nil:
                     Button { widening = true } label: { Label("Permitir vueltas más caras", systemImage: "arrow.up.right") }.buttonStyle(VKButtonStyle(primary: true)).accessibilityIdentifier("permitir-vueltas")
                     Button { app.cancelTask(id) } label: { Label("Terminar acá", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
+                case .needsMoney where job.state.walled == true:
+                    Button { app.runTask(id) } label: { Label("Seguir", systemImage: "play.fill") }.buttonStyle(VKButtonStyle(primary: true))
+                    Button { app.cancelTask(id) } label: { Label("Terminar acá", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
                 case .needsMoney:
                     Button { extending = true } label: { Label("Sumar presupuesto", systemImage: "plus") }.buttonStyle(VKButtonStyle(primary: true))
                     Button { app.cancelTask(id) } label: { Label("Terminar acá", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
