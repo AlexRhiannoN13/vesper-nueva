@@ -138,7 +138,7 @@ final class DirectorTests: XCTestCase {
         let waiting = await desk.run()
         XCTAssertEqual(waiting.state.status, .needsYes, waiting.state.outcome ?? "")
         let call = try XCTUnwrap(waiting.waiting.first)
-        XCTAssertEqual(Director.describe(call, permits), "Crear una imagen con Grok Imagine 2, US$ 0,06: «Una panadería al amanecer»")
+        XCTAssertEqual(Director.describe(call, permits), "Crear una imagen con Grok Imagine 2, US$ 0,060: «Una panadería al amanecer»")
         XCTAssertNil(book.breakdown(.model).first { $0.name == MediaModel.grokImage.rawValue }, "sin el sí no se gasta")
         await desk.answer(call.id, true)
         let end = await desk.run()
