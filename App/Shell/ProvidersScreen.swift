@@ -380,7 +380,7 @@ struct ProviderSheet: View {
     }
 
     private var shareCard: some View {
-        VKCard(title: "Qué puede recibir", symbol: "hand.raised", caption: "Siempre va tu pregunta. Los mensajes anteriores van como se ven en la charla; lo que leíste de tu agenda, nunca. Lo demás, solo si lo prendés. Algo que parezca una clave o una tarjeta no sale nunca.") {
+        VKCard(title: "Qué puede recibir", symbol: "hand.raised", caption: "Siempre va tu pregunta. Los mensajes anteriores van como se ven en la charla; lo que leíste de tu agenda, nunca: solo una tarea a la que se lo permitas la puede mirar. Lo demás, solo si lo prendés. Algo que parezca una clave o una tarjeta no sale nunca.") {
             Picker("Mensajes anteriores", selection: provider.share.history) {
                 ForEach(SharePolicy.historyChoices, id: \.self) { Text($0 == 0 ? "Ninguno" : "\($0) mensajes anteriores").tag($0) }
             }

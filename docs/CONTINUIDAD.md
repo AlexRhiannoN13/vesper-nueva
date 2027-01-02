@@ -1,4 +1,14 @@
-# Continuidad de VESPER Nueva 0.17.0
+# Continuidad de VESPER Nueva 0.18.0
+
+Rama `vesper-0.18.0`, salida de `vesper-0.17.0`. Suma voces de afuera, imágenes y videos.
+
+- `Core/Hybrid/CloudVoice.swift`: servicios de voz, precios, pedidos y `CloudVoiceRunner`, que aparta y anota el gasto por frase.
+- `App/Engine/CloudVoiceBox.swift`: pide la frase que sigue mientras suena la anterior. Si algo falla, `SpeechReader` y `ConversationSession` siguen con la voz del iPhone.
+- ElevenLabs es un proveedor aparte (`HybridSettings.eleven`): no aparece entre los que contestan.
+- `Core/Hybrid/CloudMedia.swift`: imágenes y videos. Un video pendiente queda guardado en el libro de gastos y se retira sin pagar de nuevo.
+- La app se prueba con `[solo simulador/crear]`.
+
+# 0.17.0
 
 Rama `vesper-0.17.0`, salida de `vesper-0.16.0`. Suma las tareas por etapas.
 

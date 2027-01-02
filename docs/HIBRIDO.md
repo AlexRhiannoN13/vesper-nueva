@@ -63,8 +63,8 @@ Siempre: la personalidad compartida (sin las reglas propias del iPhone), la fech
 | Pedazos de otras charlas | No |
 | Indicaciones privadas | No |
 | Texto de archivos | No |
-| Fotos | Nunca: las mira el modelo del iPhone |
-| Lo que la app leyó de tu Calendario y Recordatorios | Nunca |
+| Fotos | Solo si ese proveedor tiene el permiso y el modelo las puede mirar |
+| Lo que la app leyó de tu Calendario y Recordatorios | Nunca en la charla. Una tarea la puede mirar si se lo permitís al crearla |
 
 Antes de mandar se revisa que no haya algo con forma de clave o de tarjeta. Debajo de cada respuesta se puede ver qué se mandó.
 
