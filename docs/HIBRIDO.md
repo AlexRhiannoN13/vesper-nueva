@@ -106,6 +106,7 @@ Mirado en sus documentos oficiales el 2 de enero de 2027. Los precios de la tabl
 Un proveedor que hable como OpenAI se agrega desde la app. Uno con formato propio necesita una versión nueva.
 
 ## Límites
+- La marca que deja la agenda en el iPhone existe desde la 0.14.0. En una charla más vieja, ese texto es un mensaje común y puede viajar entre los anteriores.
 - El resumen del iPhone tapa correos, teléfonos y documentos por su forma, y se le pide al modelo que no ponga datos de otras personas. Un nombre o una dirección escrita en palabras puede pasar: es una ayuda y no una garantía.
 - Una respuesta que el iPhone escribió con tus recuerdos es parte de la charla. Si autorizás mensajes anteriores, puede viajar entre ellos.
 - xAI no deja ponerle techo a lo que el modelo piensa. Puede costar más que lo apartado; por eso conviene un tope por día y usarlo con «Nada».

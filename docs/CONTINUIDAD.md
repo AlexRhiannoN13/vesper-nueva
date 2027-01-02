@@ -2,6 +2,8 @@
 
 Rama `vesper-0.15.0`, salida de `vesper-0.14.0`. Suma los modos Automático e Híbrido. Cómo elige está en `HIBRIDO.md`.
 
+**La 0.14.0 está entregada:** código `fa8fd3d`, IPA en la corrida 53265085781. En el simulador (Mac Intel de GitHub, Qwen 3.5 0.8B Q4_K_M, sin iPhone) pasaron `ProveedoresTests` (53263828420) y `RecorridoTests` (53263839190).
+
 # 0.14.0
 
 Rama `vesper-0.14.0`, salida de `vesper-0.13.0`, que ya está entregada y no se toca. Suma modelos de afuera: el diseño, las reglas de gasto y los límites están en `HIBRIDO.md`.
