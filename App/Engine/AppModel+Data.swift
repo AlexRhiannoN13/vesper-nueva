@@ -9,7 +9,9 @@ extension AppModel {
     func makeBackup(passphrase: String) async throws -> Data {
         store.save(archive)
         let (chats, cards) = try await store.everything()
-        let content = BackupContent(app: Self.version, createdAt: Date(), archive: chats, memory: cards)
+        var content = BackupContent(app: Self.version, createdAt: Date(), archive: chats, memory: cards)
+        let root = root, mine = projects
+        content.projects = mine.isEmpty ? nil : await Task.detached(priority: .userInitiated) { mine.map { ProjectCopy($0, in: root) } }.value
         return try await Task.detached(priority: .userInitiated) { try BackupBox.seal(content, passphrase: passphrase) }.value
     }
 
@@ -22,8 +24,13 @@ extension AppModel {
         let (chats, cards, report) = try await store.merge(content)
         archive = chats
         memory = cards
+        // Un proyecto que ya está no se toca: el de acá puede ser más nuevo.
+        var back = 0
+        for copy in content.projects ?? [] where !projects.contains(where: { $0.id == copy.project.id }) {
+            if let project = copy.restore(in: root) { projects.append(project); back += 1 }
+        }
         startIdle()
-        return "Listo: sumé \(report.threads) charlas, \(report.messages) mensajes y \(report.cards) fichas. Las fotos no viajan en el respaldo."
+        return "Listo: sumé \(report.threads) charlas, \(report.messages) mensajes\(back == 0 ? "" : ", \(back == 1 ? "1 proyecto" : "\(back) proyectos")") y \(report.cards) fichas. Las fotos, las tareas y las claves no viajan en el respaldo."
     }
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?" }

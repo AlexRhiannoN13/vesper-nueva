@@ -8,6 +8,8 @@ struct BackupContent: Codable, Equatable {
     var createdAt: Date
     var archive: ChatArchive
     var memory: MemoryLibrary
+    /// 0.19: los proyectos de Studio. Una versión anterior abre el respaldo igual y los ignora.
+    var projects: [ProjectCopy]? = nil
 
     func encoded() throws -> Data {
         let encoder = JSONEncoder()

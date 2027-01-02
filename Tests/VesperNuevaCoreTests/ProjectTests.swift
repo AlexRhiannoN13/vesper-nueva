@@ -23,6 +23,22 @@ final class ProjectTests: XCTestCase {
         XCTAssertTrue(ProjectStore.all(in: root).isEmpty)
     }
 
+    func testAProjectTravelsInTheBackup() throws {
+        var p = StudioProject(name: "Mi juego")
+        _ = try ProjectStore.add("a.md", "hola", made: false, to: &p, in: root)
+        _ = p.note("Sale en marzo")
+        var content = BackupContent(app: "x", createdAt: Date(), archive: ChatArchive(), memory: MemoryLibrary())
+        content.projects = [ProjectCopy(p, in: root)]
+        ProjectStore.delete(p.id, in: root)
+        var copy = try XCTUnwrap(BackupContent.decode(content.encoded()).projects?.first)
+        let back = try XCTUnwrap(copy.restore(in: root))
+        XCTAssertEqual(ProjectStore.text(back.files[0], of: back.id, in: root), "hola")
+        XCTAssertEqual(back.notes.map(\.text), ["Sale en marzo"])
+        copy.project.files[0].id = "../../afuera"
+        copy.texts["../../afuera"] = "no"
+        XCTAssertEqual(copy.restore(in: root)?.files.count, 0, "un identificador raro no escribe afuera")
+    }
+
     func testAFolderBringsOnlyText() throws {
         let src = root.appendingPathComponent("codigo")
         for (path, text) in [("Core/Motor.swift", "let a = 1"), ("LEEME.md", "hola"), ("node_modules/x.js", "no"), (".git/config", "no"), ("foto.png", "no"), ("Core/.oculto.txt", "no")] {

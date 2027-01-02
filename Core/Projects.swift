@@ -195,3 +195,26 @@ enum ProjectStore {
         return whole.hasPrefix(start + "/") ? String(whole.dropFirst(start.count + 1)) : url.lastPathComponent
     }
 }
+
+/// Un proyecto entero para el respaldo, con el texto de sus archivos.
+struct ProjectCopy: Codable, Equatable, Sendable {
+    var project: StudioProject
+    var texts: [String: String]
+
+    init(_ project: StudioProject, in root: URL) {
+        self.project = project
+        texts = Dictionary(project.files.compactMap { file in ProjectStore.text(file, of: project.id, in: root).map { (file.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+    /// Lo escribe de nuevo. Un archivo que no vino en el respaldo no queda en la lista.
+    func restore(in root: URL) -> StudioProject? {
+        var back = project
+        let folder = ProjectStore.folder(project.id, in: root)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
+        back.files = project.files.filter { file in
+            // El identificador arma el nombre en el disco: uno raro no entra.
+            guard file.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }), let text = texts[file.id] else { return false }
+            return (try? text.write(to: TaskStore.file(file, in: folder), atomically: true, encoding: .utf8)) != nil
+        }
+        return ProjectStore.save(back, in: root) ? back : nil
+    }
+}
