@@ -70,6 +70,11 @@ Antes de mandar se revisa que no haya algo con forma de clave o de tarjeta. Deba
 
 Los mensajes anteriores viajan como se ven en la charla. Si una respuesta del iPhone contó algo de un archivo o de un recuerdo, eso es parte de la charla. El resumen, que no se ve, no viaja si incluye un archivo y ese proveedor no puede recibirlos.
 
+## Cargar un proveedor
+Al guardar la clave, VESPER la comprueba, lo prende y lee los modelos que esa clave puede usar, con sus precios: los que informa el proveedor o los de la tabla de la app. No gasta tokens. La lista se renueva al abrir el selector si tiene más de un día. La ficha muestra junto todo lo que falta. En Manual, si el elegido no puede contestar, el encabezado del chat lo dice antes de mandar y lleva adonde se arregla.
+
+Si el nombre se escribe a mano, «GPT-Sol 6.2» y `gpt-6.2-sol` son el mismo modelo.
+
 ## Gastos
 1. Se calcula lo máximo que puede costar la consulta: la entrada por su precio más caro y la respuesta entera.
 2. Si no entra en algún tope o en el saldo anotado, no se manda. Si alcanza achicando la respuesta, se achica.
@@ -78,7 +83,9 @@ Los mensajes anteriores viajan como se ven en la charla. Si una respuesta del iP
 5. Si la app se cierra en el medio, lo apartado queda contado como gastado.
 6. Si el libro no abre, no sale nada.
 7. Si uno falla y se prueba con otro, todo junto tiene que entrar en el tope por consulta.
-8. Un proveedor propio empieza como «Saldo o crédito»: «Sin costo» se elige a mano, porque ahí no hay topes.
+8. Un modelo del que nadie publica el precio se puede usar en Manual contándolo caro (US$ 10 y 50 por millón; los «pro», 30 y 180), hasta que escribas el suyo. En Automático e Híbrido no entra.
+9. Por omisión, sin saldo anotado no se manda. En la ficha alcanza con escribir un número; OpenRouter informa lo que le queda a la clave y eso se usa solo. «Usarlo sin anotar el saldo» lo deja frenado por los topes, y necesita uno por mes.
+10. Un proveedor propio empieza como «Saldo o crédito»: «Sin costo» se elige a mano, porque ahí no hay topes.
 
 El libro es `hibrido.sqlite`, aparte de `vesper.sqlite`: por eso se puede volver a la 0.13.0 sin perder charlas. Guarda números y nombres de modelos, nunca el texto.
 
