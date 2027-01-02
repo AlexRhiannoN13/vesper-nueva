@@ -18,6 +18,14 @@ final class HybridBriefTests: XCTestCase {
         XCTAssertEqual(BriefPlan.next(chat(8), saved: PhoneBrief(text: "x", throughID: "borrado")), .make(count: 6))
     }
 
+    func testOnlyTheLatestIsReadWhenItIsTooMuch() {
+        let roles: [PromptMessage.Role] = [.user, .assistant, .user, .assistant, .user, .assistant]
+        XCTAssertEqual(BriefPlan.window(tokens: [100, 100, 100, 100, 100, 100], roles: roles, room: 9000), 0)
+        XCTAssertEqual(BriefPlan.window(tokens: [900, 900, 900, 900, 900, 300], roles: roles, room: 9000), 4, "2400 como mucho, y empieza con la persona")
+        XCTAssertEqual(BriefPlan.window(tokens: [100, 100, 100, 100, 100, 100], roles: roles, room: 250), 4)
+        XCTAssertEqual(BriefPlan.window(tokens: [100, 100, 100, 100, 100, 5000], roles: roles, room: 9000), 6, "nada entra")
+    }
+
     func testPersonalShapesAreCovered() throws {
         let raw = "<think>nada</think>- Quiere migrar una app.\n- Escribir a juan" + "@ejemplo.test o llamar al 11 5555-0000 de noche.\n- Documento 12.345" + ".678.\n- Son 48392 tokens y $ 12.000.000, versión 3.11.\n- mi clave es hunter2!\n- Quiere migrar una app."
         let brief = try XCTUnwrap(BriefCleaner.brief(raw, throughID: "m5"))

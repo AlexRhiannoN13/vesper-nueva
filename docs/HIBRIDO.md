@@ -10,6 +10,25 @@ Una sola VESPER, una sola charla y una sola memoria. El modelo que contesta es u
 
 Con los modelos de afuera apagados (como viene) no cambia nada de la 0.13.0.
 
+## Cómo elige
+| Modo | Qué hace |
+|---|---|
+| Local | Todo en el iPhone. Ni siquiera mira a los proveedores |
+| Manual | Contesta el modelo que elegiste. Si no puede, el iPhone, y lo dice |
+| Automático | Mide el pedido por su forma, en el iPhone y sin modelo, y decide |
+| Híbrido | Como Automático. Además, el modelo del iPhone resume la charla antes de mandar: viajan ese resumen y los dos últimos mensajes |
+
+Solo elige entre los proveedores que autorizaste en su ficha («VESPER lo puede elegir sola»). En orden:
+
+1. **Se queda en el iPhone** si no hay conexión, si trae una foto, si parece tener una clave, si es personal y ese proveedor no puede recibir recuerdos, o si es simple.
+2. **Va afuera** si es difícil o no entra en el modelo del iPhone. Lo intermedio va según la preferencia: con «Equilibrio», si hay un crédito que vence en 10 días o menos, o si el iPhone está caliente o con poca batería.
+3. **A cuál:** uno que alcance para el pedido; después el crédito que vence antes, tu prioridad, el más barato y el más rápido.
+4. **Si falla antes de escribir,** sigue con otro proveedor autorizado, hasta tres, y al final el iPhone. Si falla después de escribir algo, no se reintenta: se pagaría dos veces.
+
+Qué tan capaz es un modelo se estima por su precio, que es lo único que todos publican. Por eso conviene marcar favoritos: si hay, elige solo entre ellos.
+
+En Automático y en Híbrido no se usa un modelo al que no se le pueda poner techo a lo que piensa, salvo que se pueda usar sin pensar.
+
 ## Piezas
 Todo lo de `Core/Hybrid` es Swift con Foundation y SQLite. No sabe de pantallas, de iOS ni de llama.cpp: compila y se prueba también en Linux.
 
@@ -23,6 +42,7 @@ Todo lo de `Core/Hybrid` es Swift con Foundation y SQLite. No sabe de pantallas,
 | `RemoteContext.swift` | Arma lo mínimo que viaja según los permisos, y deja constancia de qué se mandó |
 | `SpendLedger.swift`, `Funds.swift`, `Money.swift` | Libro de gastos, saldos y topes |
 | `TaskGauge.swift`, `Router.swift` | Cuán difícil es el pedido y quién conviene que conteste |
+| `PhoneBrief.swift` | El resumen que hace el iPhone para el modo Híbrido: cuándo conviene y qué se tapa |
 | `HybridRunner.swift` | Une todo: aparta la plata, manda, escucha, anota |
 | `RouteStamp.swift` | De dónde salió una respuesta |
 
@@ -81,6 +101,8 @@ Mirado en sus documentos oficiales el 2 de enero de 2027. Los precios de la tabl
 Un proveedor que hable como OpenAI se agrega desde la app. Uno con formato propio necesita una versión nueva.
 
 ## Límites
+- El resumen del iPhone tapa correos, teléfonos y documentos por su forma, y se le pide al modelo que no ponga datos de otras personas. Un nombre o una dirección escrita en palabras puede pasar: es una ayuda y no una garantía.
+- Una respuesta que el iPhone escribió con tus recuerdos es parte de la charla. Si autorizás mensajes anteriores, puede viajar entre ellos.
 - xAI no deja ponerle techo a lo que el modelo piensa. Puede costar más que lo apartado; por eso conviene un tope por día y usarlo con «Nada».
 - El saldo es una cuenta de la app: no ve lo que se gaste por otro lado.
 - «Otro modelo», la parte de la 0.12.0, sigue igual y no entra en los topes.

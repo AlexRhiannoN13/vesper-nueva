@@ -4,7 +4,13 @@ Asistente para iPhone. La charla, la memoria y la voz corren **en el dispositivo
 
 **Qué usa internet, y solo cuando lo pedís:** la búsqueda (Brave con tu clave, o Wikipedia y DuckDuckGo, y las páginas de los resultados) las imágenes de FLUX (con tu clave de Cloudflare), bajar un modelo de la lista (Hugging Face) y, si lo prendés, «Otro modelo»: una pregunta a un servidor que elegís vos, después de ver el texto y tocar Enviar. Desde la 0.14.0, también los modelos de «Proveedores», si los prendés: vienen apagados. Nada más sale del iPhone.
 
-Versión 0.14.0 (rama `vesper-0.14.0`):
+Versión 0.15.0 (rama `vesper-0.15.0`):
+
+- **Automático:** lo simple y lo personal, en el iPhone. Lo difícil, al proveedor autorizado que mejor convenga, usando primero los créditos que vencen antes.
+- **Híbrido:** lo mismo, pero el iPhone resume la charla antes de mandar: viaja menos y cuesta menos.
+- **Suplentes:** si un proveedor no contesta, sigue otro autorizado o el iPhone.
+
+Lo que ya estaba en la 0.14.0:
 
 - **Modelos de afuera, opcionales:** Anthropic, OpenAI, Cerebras, xAI, Google Gemini, Groq, OpenRouter y servidores propios compatibles con OpenAI, en la misma charla y con la misma personalidad. Modos Local y Manual.
 - **Gasto con freno:** aparta lo máximo que puede costar antes de mandar, con topes por consulta, día, mes y proveedor. Muestra el costo de cada respuesta.
@@ -37,7 +43,7 @@ Lo que ya estaba en la 0.11.0:
 - Pruebas de la 0.11.0 en el iPhone: [docs/PRUEBAS_0.11.0.md](docs/PRUEBAS_0.11.0.md)
 - Pruebas de la 0.12.0 en el iPhone: [docs/PRUEBAS_0.12.0.md](docs/PRUEBAS_0.12.0.md)
 - Pruebas de la 0.13.0 en el iPhone: [docs/PRUEBAS_0.13.0.md](docs/PRUEBAS_0.13.0.md)
-- Modelos de afuera, cómo está hecho: [docs/HIBRIDO.md](docs/HIBRIDO.md) · [pruebas de la 0.14.0](docs/PRUEBAS_0.14.0.md)
+- Modelos de afuera, cómo está hecho: [docs/HIBRIDO.md](docs/HIBRIDO.md) · [pruebas de la 0.14.0](docs/PRUEBAS_0.14.0.md) · [de la 0.15.0](docs/PRUEBAS_0.15.0.md)
 - Para retomar el trabajo: [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md)
 - Licencias de terceros: [LICENCIAS.md](LICENCIAS.md)
 

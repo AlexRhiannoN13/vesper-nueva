@@ -1,10 +1,14 @@
-# Continuidad de VESPER Nueva 0.14.0
+# Continuidad de VESPER Nueva 0.15.0
+
+Rama `vesper-0.15.0`, salida de `vesper-0.14.0`. Suma los modos Automático e Híbrido. Cómo elige está en `HIBRIDO.md`.
+
+# 0.14.0
 
 Rama `vesper-0.14.0`, salida de `vesper-0.13.0`, que ya está entregada y no se toca. Suma modelos de afuera: el diseño, las reglas de gasto y los límites están en `HIBRIDO.md`.
 
 - La lógica se prueba con `Scripts/probar-logica.sh`, que levanta las APIs simuladas. Sin ellas, `HybridServerTests` se saltea.
 - La app se prueba con `[solo simulador/proveedores]` en el commit.
-- `BrainMode.offered` dice qué modos se ven. Automático e Híbrido están escritos en el enrutador y se ofrecen en la 0.15.0.
+- `BrainMode.offered` dice qué modos se ven: en la 0.14.0, Local y Manual.
 - Nunca se llamó a un proveedor real desde las pruebas.
 
 Lo de abajo es de la 0.13.0 y sigue valiendo.

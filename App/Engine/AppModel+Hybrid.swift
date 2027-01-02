@@ -215,9 +215,12 @@ extension AppModel {
             liveNote = "El iPhone resume la charla antes de mandar…"
             defer { liveNote = nil }
             guard (try? await loadEngine(entry)) != nil, !flag.isCancelled else { return nil }
-            let base = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: before[..<count].map(\.turn))
-            guard let size = await LlamaEngine.shared.measure(base, maxOutput: 320, thinking: settings.thinking), size.fixed + size.each.reduce(0, +) < size.budget,
-                  let raw = try? await LlamaEngine.shared.auxiliary(base: base, instructions: BriefPrompt.request(maxWords: 150), input: "Escribí el resumen.",
+            var base = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: before[..<count].map(\.turn))
+            guard let size = await LlamaEngine.shared.measure(base, maxOutput: 320, thinking: settings.thinking), size.each.count == count else { return nil }
+            let first = BriefPlan.window(tokens: size.each, roles: base.history.map(\.role), room: size.budget - size.fixed - 300)
+            guard first < count else { return nil }
+            base.history = Array(base.history[first...])
+            guard let raw = try? await LlamaEngine.shared.auxiliary(base: base, instructions: BriefPrompt.request(maxWords: 150), input: "Escribí el resumen.",
                                                                     grammar: nil, maxTokens: 320, thinking: settings.thinking, cancel: flag),
                   let made = BriefCleaner.brief(raw, throughID: before[count - 1].id) else { return nil }
             briefs[thread.id] = made

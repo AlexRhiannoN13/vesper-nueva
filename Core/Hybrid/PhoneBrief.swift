@@ -16,6 +16,17 @@ enum BriefPlan {
     /// Los últimos mensajes van siempre textuales.
     static let verbatim = 2
 
+    /// Lo máximo que el iPhone lee para resumir: más haría esperar y calentaría. Si no entra todo, vale lo último.
+    static let reading = 2400
+
+    /// Desde qué mensaje leer, para que entre en `room`. Empieza siempre con la persona.
+    static func window(tokens: [Int], roles: [PromptMessage.Role], room: Int) -> Int {
+        var start = tokens.count, used = 0
+        while start > 0, used + tokens[start - 1] <= min(room, reading) { start -= 1; used += tokens[start] }
+        while start < roles.count, roles[start] != .user { start += 1 }
+        return start
+    }
+
     enum Step: Equatable, Sendable {
         case none
         case use(PhoneBrief)
