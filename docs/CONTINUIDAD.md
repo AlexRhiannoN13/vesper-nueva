@@ -1,4 +1,13 @@
-# Continuidad de VESPER Nueva 0.19.0
+# Continuidad de VESPER Nueva 0.20.0
+
+Rama `vesper-0.20.0`, salida de `vesper-0.19.0`. Las tareas miran fotos y crean imágenes.
+
+- `Core/Claude/TaskPicture.swift`: en la conversación guardada queda una marca con el archivo y sus tokens; los bytes se ponen recién al mandar.
+- `crear_imagen` es una herramienta que espera el sí. El modelo y el tamaño los elige la persona (`TaskPermits.pictures`); el director solo describe.
+- El gasto sale de `CloudMediaRunner` a nombre de la tarea: cuenta en su límite.
+- La app se prueba con `[solo simulador/imagen]`.
+
+# 0.19.0
 
 Rama `vesper-0.19.0`, salida de `vesper-0.18.0`. Suma Studio y el atajo para conectar la PC.
 
