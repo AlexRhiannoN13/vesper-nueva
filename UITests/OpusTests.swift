@@ -47,7 +47,7 @@ final class OpusTests: CharlaReal {
         reach(button("Anthropic, "), "la ficha de Anthropic")
         let secret = app.secureTextFields["Clave"]
         reach(secret, "la clave")
-        secret.typeText("clave-de-prueba")
+        focus(secret).typeText("clave-de-prueba")
         app.buttons["Guardar y leer modelos"].firstMatch.tap()
         XCTAssertTrue(text(containing: "Clave aceptada").waitForExistence(timeout: 30), "no leyó los modelos")
 
@@ -55,7 +55,7 @@ final class OpusTests: CharlaReal {
         let amount = app.textFields["Por mes"]
         XCTAssertTrue(amount.waitForExistence(timeout: 10), "falta el monto")
         amount.tap()
-        amount.typeText("100")
+        focus(amount).typeText("100")
         flip(app.switches["Ya comprobé que está acreditado"], "acreditado")
         app.buttons["Guardar"].firstMatch.tap()
         sleep(2)

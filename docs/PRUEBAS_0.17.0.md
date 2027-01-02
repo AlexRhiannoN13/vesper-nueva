@@ -13,6 +13,8 @@ Se suma a `PRUEBAS_0.16.0.md`. Se instala encima. Suma **Tareas**: encargos por 
 6. Con «Proponer recordatorios y eventos» prendido, pedir un recordatorio: tiene que esperar tu sí.
 7. Salir de la app con una tarea andando: en iOS 26 puede seguir un rato con su aviso en pantalla. Si iOS no lo deja, queda en pausa.
 
+8. Con un archivo largo puede decir que la vuelta no entra en tu tope por consulta: «Permitir vueltas más caras» lo cambia solo para esa tarea, sin pasar de su límite.
+
 ## Límites
 - Con la app cerrada no trabaja. iOS decide cuánto tiempo le da de fondo.
 - Los ayudantes solo leen. Escribir archivos, tocar la agenda o la memoria queda para el director, y lo último pide permiso cada vez.

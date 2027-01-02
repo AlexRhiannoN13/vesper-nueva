@@ -183,10 +183,11 @@ actor TaskDesk {
         if let old = job.helpers.first(where: { $0.id == id }) {
             state = old.state
             state.limits.total = state.spent + left
+            state.limits.perCall = job.state.limits.perCall
         } else {
             let model = Director.model(weight, preference: kit.settings.preference, available: kit.available, main: job.state.model)
             state = AgentState(agent: role.rawValue, model: model, effort: weight == .simple ? .low : weight == .media ? .medium : .high, system: Director.helperSystem(role, today: kit.today),
-                               messages: [["role": "user", "content": .string(ask)]], limits: AgentLimits(total: left, calls: 14, minutes: 8, parallel: 3, answer: 6_000))
+                               messages: [["role": "user", "content": .string(ask)]], limits: AgentLimits(total: left, calls: 14, minutes: 8, parallel: 3, answer: 8_000, perCall: job.state.limits.perCall))
             state.parent = job.id
             job.helpers.append(.init(id: id, role: role, ask: ask, state: state))
         }

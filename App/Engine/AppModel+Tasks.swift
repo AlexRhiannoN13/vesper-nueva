@@ -26,7 +26,11 @@ extension AppModel {
         }
     }
 
+<<<<<<< HEAD
     func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
+=======
+    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, perCall: Money? = nil, minutes: Int, model: String, effort: Effort) -> String? {
+>>>>>>> vesper-0.18.0
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, tasksBlocked == nil else { return nil }
         guard !SecretGuard.isSecret(text) else { notice = "Ahí hay algo que parece una clave o una tarjeta. No lo mando."; return nil }
@@ -40,6 +44,7 @@ extension AppModel {
         }
         var limits = AgentLimits()
         limits.total = limit
+        limits.perCall = perCall
         limits.minutes = minutes
         limits.calls = max(16, minutes * 2)
         // Con muchos archivos la lista entera se pide con «ver_archivos».
@@ -98,7 +103,12 @@ extension AppModel {
     }
     /// La persona suma presupuesto a esta tarea y la hace seguir.
     func extendTask(_ id: String, by more: Money) {
-        change(id) { $0.state.limits.total += more; $0.state.limits.calls += 16; $0.state.limits.minutes += 10 }
+        change(id) { $0.state.limits.total += more; $0.state.limits.calls += 16; $0.state.limits.minutes += 10; $0.state.limits.answer = min(32_000, $0.state.limits.answer * 2) }
+        runTask(id)
+    }
+    /// La persona deja que cada vuelta de esta tarea cueste más que su tope por consulta. El límite de la tarea no cambia.
+    func widenTask(_ id: String, to cap: Money) {
+        change(id) { $0.state.limits.perCall = cap }
         runTask(id)
     }
     private func change(_ id: String, _ body: (inout TaskJob) -> Void) {
