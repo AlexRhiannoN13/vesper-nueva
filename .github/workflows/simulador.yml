@@ -10,7 +10,7 @@ jobs:
   simulador:
     # Por trabajo: un push que no corre este trabajo no saca de la cola a uno que sí.
     concurrency:
-      group: vesper-nueva-simulador-${{ github.ref }}
+      group: vesper-nueva-simulador-${{ github.sha }} # cada recorrido, en su propia máquina
       cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'simulador]') || contains(github.event.head_commit.message, 'solo simulador/')
     runs-on: macos-26-intel # mismas herramientas; las Mac con Apple Silicon pasan horas sin lugar
