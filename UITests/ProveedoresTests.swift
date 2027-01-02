@@ -17,10 +17,9 @@ final class ProveedoresTests: CharlaReal {
         reach(app.buttons["elegir-modelo"], "elegir el modelo")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "falta el buscador")
-        search.tap()
-        search.typeText(model)
+        focus(search).typeText(model)
         sleep(2)
-        let exact = button("Usar «\(model)» tal cual"), known = app.buttons["Usar \(model)"]
+        let exact = button("Usar «\(model)» tal cual"), known = app.buttons["Usar \(model)"].firstMatch
         if known.exists { known.tap() } else { XCTAssertTrue(exact.exists, "no aparece \(model)"); if exact.exists { exact.tap() } }
         sleep(2)
         back()
@@ -45,8 +44,7 @@ final class ProveedoresTests: CharlaReal {
         reach(button("Servidor de prueba, "), "la ficha")
         let secret = app.secureTextFields["Clave"]
         XCTAssertTrue(secret.waitForExistence(timeout: 10), "falta el campo de la clave")
-        secret.tap()
-        secret.typeText("clave-de-prueba")
+        focus(secret).typeText("clave-de-prueba")
         app.buttons["Guardar y leer modelos"].firstMatch.tap()
         // Guardar la clave alcanza: la comprueba y lee los modelos sola.
         XCTAssertTrue(text(containing: "Clave aceptada").waitForExistence(timeout: 30), "no comprobó la clave sola")
@@ -92,7 +90,7 @@ final class ProveedoresTests: CharlaReal {
         let amount = app.textFields["Saldo que ves hoy"]
         XCTAssertTrue(amount.waitForExistence(timeout: 15), "el aviso tenía que abrir la ficha con lo que falta")
         reach(amount, "el saldo")
-        amount.typeText("5")
+        focus(amount).typeText("5")
         reach(app.buttons["Anotar el saldo"], "anotar")
         XCTAssertTrue(text(containing: "Quedan US$ 5,00").exists || text(containing: "quedan US$ 5,00").exists, "no anotó el saldo")
         note("ficha, con saldo")
