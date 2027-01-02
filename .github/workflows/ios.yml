@@ -2,13 +2,13 @@ name: VESPER Nueva - IPA sin firmar
 # Corre con push a main, a las ramas de versión o a mano. Nunca con pull requests de terceros.
 on:
   push:
-    branches: [main, vesper-0.11.0, vesper-0.12.0, vesper-0.13.0]
+    branches: [main, vesper-0.11.0, vesper-0.12.0, vesper-0.13.0, vesper-0.14.0]
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  APP_VERSION: "0.13.0"
-  APP_BUILD: "40"
+  APP_VERSION: "0.14.0"
+  APP_BUILD: "41"
 jobs:
   core:
     # Lógica pura en Linux: es lo más rápido para saber si algo se rompió.
@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           swift --version
-          swift test 2>&1 | grep -vE "^Test Case .*(started|passed)"
+          bash Scripts/probar-logica.sh 2>&1 | grep -vE "^Test Case .*(started|passed)"
   core-mac:
     # Las mismas pruebas con Accelerate y las bibliotecas de Apple, en paralelo con el IPA.
     needs: core
@@ -41,7 +41,7 @@ jobs:
       - name: Pruebas de lógica (sin modelos, sin red, sin APIs pagas)
         run: |
           set -euo pipefail
-          swift test 2>&1 | grep -vE "^Test Case .*(started|passed)"
+          bash Scripts/probar-logica.sh 2>&1 | grep -vE "^Test Case .*(started|passed)"
   ipa:
     # Por trabajo: un push que no corre este trabajo no saca de la cola a uno que sí.
     concurrency:

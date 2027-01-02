@@ -1,0 +1,175 @@
+"""Las APIs de los proveedores, de mentira y en esta máquina: sirven para probar sin salir a internet ni gastar créditos.
+
+Uso: apis-simuladas.py <puerto> [archivo donde anotar lo que llega]
+Cada proveedor vive en su propia carpeta: http://127.0.0.1:<puerto>/<proveedor>/…
+El nombre del modelo elige qué pasa: «bien», «sin-uso», «corta», «corta-temprano», «error-medio», «limite», «sin-saldo», «clave-mala», «caido»,
+«puerta», «lento», «redirige», «vacio», «largo», «piensa», «repite-clave». Cualquier otro nombre contesta bien.
+La clave de prueba es siempre «clave-de-prueba».
+"""
+import http.server, json, sys, time
+
+KEY = "clave-de-prueba"
+WORDS = ["Hola, ", "soy ", "VESPER. ", "Recibí ", "tu ", "pregunta ", "con ", "ñandú."]
+IN, CACHED, WRITE, OUT, THINK = 1000, 200, 50, 300, 100
+
+
+def sse(data, event=None):
+    return (f"event: {event}\n" if event else "") + "data: " + (data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)) + "\n\n"
+
+
+def script(wire, who, model):
+    """Los pedazos de una respuesta, en el formato de cada uno. `None` corta la conexión ahí mismo."""
+    usage, short = model != "sin-uso", model == "largo"
+    words = [] if model == "vacio" else WORDS
+    out = []
+    if wire == "messages":
+        out.append(sse({"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": IN, "cache_creation_input_tokens": WRITE, "cache_read_input_tokens": CACHED, "output_tokens": 1}}} if usage
+                       else {"type": "message_start", "message": {"id": "m"}}, "message_start"))
+        out.append(sse({"type": "ping"}, "ping"))
+        out.append(sse({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "SECRETO DEL PENSAMIENTO"}}, "content_block_delta"))
+        body = [sse({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": w}}, "content_block_delta") for w in words]
+        bad = sse({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}, "error")
+        end = [sse({"type": "message_delta", "delta": {"stop_reason": "max_tokens" if short else "end_turn"}, **({"usage": {"output_tokens": OUT, "output_tokens_details": {"thinking_tokens": THINK}}} if usage else {})}, "message_delta"),
+               sse({"type": "message_stop"}, "message_stop")]
+    elif wire == "responses":
+        out.append(sse({"type": "response.created", "response": {"id": "r"}}))
+        out.append(sse({"type": "response.reasoning_summary_text.delta", "delta": "SECRETO DEL PENSAMIENTO"}))
+        body = [sse({"type": "response.output_text.delta", "delta": w}) for w in words]
+        bad = sse({"type": "response.failed", "response": {"error": {"code": "server_error", "message": "boom"}}})
+        u = {"input_tokens": IN + CACHED + WRITE, "input_tokens_details": {"cached_tokens": CACHED, "cache_write_tokens": WRITE}, "output_tokens": OUT, "output_tokens_details": {"reasoning_tokens": THINK}, "total_tokens": IN + CACHED + WRITE + OUT}
+        if who == "xai":
+            u = {"input_tokens": IN + CACHED, "input_tokens_details": {"cached_tokens": CACHED}, "output_tokens": OUT, "output_tokens_details": {"reasoning_tokens": THINK}, "total_tokens": IN + CACHED + OUT, "cost_in_usd_ticks": 28896000}
+        end = [sse({"type": "response.incomplete" if short else "response.completed", "response": {"id": "r", **({"usage": u} if usage else {})}})]
+    elif wire == "gemini":
+        body = [sse({"candidates": [{"content": {"role": "model", "parts": [{"text": w}]}, "index": 0}], **({"usageMetadata": {"promptTokenCount": IN + CACHED, "cachedContentTokenCount": CACHED, "candidatesTokenCount": 5, "thoughtsTokenCount": THINK}} if usage else {})}) for w in words]
+        out.append(sse({"candidates": [{"content": {"role": "model", "parts": [{"text": "SECRETO DEL PENSAMIENTO", "thought": True}]}, "index": 0}]}))
+        bad = sse({"error": {"code": 503, "message": "The model is overloaded.", "status": "UNAVAILABLE"}})
+        end = [sse({"candidates": [{"content": {"role": "model", "parts": [{"text": ""}]}, "finishReason": "MAX_TOKENS" if short else "STOP", "index": 0}],
+                    **({"usageMetadata": {"promptTokenCount": IN + CACHED, "cachedContentTokenCount": CACHED, "candidatesTokenCount": OUT - THINK, "thoughtsTokenCount": THINK, "totalTokenCount": IN + CACHED + OUT}} if usage else {})})]
+    else:
+        if who == "openrouter":
+            out.append(": OPENROUTER PROCESSING\n\n")
+        out.append(sse({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "", "reasoning": "SECRETO DEL PENSAMIENTO"}}], "usage": None}))
+        body = [sse({"choices": [{"index": 0, "delta": {"content": w}}]}) for w in words]
+        bad = sse({"error": {"code": "server_error", "message": "Provider disconnected"}, "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error"}]})
+        u = {"prompt_tokens": IN + CACHED, "prompt_tokens_details": {"cached_tokens": CACHED}, "completion_tokens": OUT, "completion_tokens_details": {"reasoning_tokens": THINK}, "total_tokens": IN + CACHED + OUT}
+        if who == "openrouter":
+            u["cost"] = 0.0123
+        end = [sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "length" if short else "stop"}]})]
+        if usage:
+            end.append(sse({"choices": [], "x_groq": {"id": "g", "usage": u}}) if who == "groq" else sse({"choices": [] if who != "openrouter" else [{"index": 0, "delta": {"content": ""}, "finish_reason": "stop"}], "usage": u}))
+        end.append(sse("[DONE]"))
+    if model == "corta":
+        return out + body[:4] + [None]
+    if model == "corta-temprano":
+        return out[:1] + [None]
+    if model == "error-medio":
+        return out + body[:4] + [bad]
+    return out + body + end
+
+
+LISTS = {
+    "anthropic": {"data": [{"id": "claude-opus-5-6", "display_name": "Claude Opus 5.6", "max_input_tokens": 1000000, "max_tokens": 128000,
+                            "capabilities": {"effort": {"supported": True, "low": {"supported": True}, "medium": {"supported": True}, "high": {"supported": True}}}},
+                           {"id": "bien", "display_name": "De prueba"}], "has_more": False, "last_id": "bien"},
+    "openai": {"data": [{"id": "gpt-6-luna", "object": "model"}, {"id": "text-embedding-3-small", "object": "model"}, {"id": "gpt-nuevo", "object": "model"}]},
+    "xai": {"models": [{"id": "grok-4.3", "input_modalities": ["text"], "output_modalities": ["text"], "context_length": 1000000, "prompt_text_token_price": 12500, "cached_prompt_text_token_price": 2000,
+                        "completion_text_token_price": 25000, "long_context_threshold": 200000, "prompt_text_token_price_long_context": 25000, "completion_text_token_price_long_context": 50000},
+                       {"id": "grok-imagen", "output_modalities": ["image"]}]},
+    "gemini": {"models": [{"name": "models/gemini-3.8-flash", "displayName": "Gemini 3.8 Flash", "inputTokenLimit": 1048576, "outputTokenLimit": 65536, "supportedGenerationMethods": ["generateContent"], "thinking": True},
+                          {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]}]},
+    "cerebras": {"data": [{"id": "gpt-oss-120b", "object": "model"}, {"id": "modelo-nuevo", "object": "model"}]},
+    "groq": {"data": [{"id": "openai/gpt-oss-20b", "active": True, "context_window": 131072}, {"id": "whisper-large-v3", "active": True}, {"id": "viejo", "active": False}]},
+    "openrouter": {"data": [{"id": "casa/modelo", "name": "Casa: Modelo", "context_length": 200000, "architecture": {"output_modalities": ["text"]}, "top_provider": {"max_completion_tokens": 32000},
+                             "pricing": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002", "request": "0"}, "reasoning": {"supported_efforts": ["low", "high"], "mandatory": True}},
+                            {"id": "casa/gratis:free", "name": "Gratis", "pricing": {"prompt": "0", "completion": "0"}}]},
+    "propio": {"data": [{"id": "bien", "object": "model", "meta": {"n_ctx_train": 32768}}]},
+}
+PUBLIC = {"data": [{"id": "gpt-oss-120b", "pricing": {"prompt": "0.00000035", "completion": "0.00000075"}, "limits": {"max_context_length": 131072, "max_completion_tokens": 40000}},
+                   {"id": "modelo-nuevo", "pricing": {"prompt": "0.000001", "completion": "0.000002"}, "limits": {"max_context_length": 65536, "max_completion_tokens": 8000}}]}
+
+
+class API(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def key(self, who):
+        if who == "anthropic":
+            return self.headers.get("x-api-key") if self.headers.get("anthropic-version") else None
+        if who == "gemini":
+            return self.headers.get("x-goog-api-key")
+        raw = self.headers.get("Authorization") or ""
+        return raw[7:] if raw.startswith("Bearer ") else None
+
+    def reply(self, status, body, headers=None):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        who, _, rest = self.path.lstrip("/").partition("/")
+        if rest.startswith("public/"):
+            return self.reply(200, PUBLIC)
+        if who not in LISTS:
+            return self.reply(404, {"error": {"message": "no existe"}})
+        if who != "propio" and self.key(who) != KEY:
+            return self.reply(401, {"error": {"message": "Incorrect API key provided: sk-abcd********wxyz", "code": "invalid_api_key"}})
+        self.reply(200, LISTS[who])
+
+    def do_POST(self):
+        who, _, rest = self.path.lstrip("/").partition("/")
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        model = body.get("model") or rest.split("/models/")[-1].split(":")[0]
+        if len(sys.argv) > 2:
+            # Nunca la clave: solo si vino bien puesta.
+            with open(sys.argv[2], "a", encoding="utf8") as f:
+                f.write(json.dumps({"who": who, "path": rest, "model": model, "key": self.key(who) == KEY, "body": body}, ensure_ascii=False) + "\n")
+        if who != "propio" and self.key(who) != KEY or model == "clave-mala":
+            return self.reply(401, {"error": {"message": "Incorrect API key provided: sk-abcd********wxyz", "type": "authentication_error"}})
+        if model == "limite":
+            return self.reply(429, {"error": {"message": "Rate limit reached", "type": "rate_limit_error"}}, {"Retry-After": "7"})
+        if model == "sin-saldo":
+            if who == "anthropic":
+                return self.reply(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "Your credit balance is too low to access the Anthropic API."}})
+            if who == "openai":
+                return self.reply(429, {"error": {"code": "credit_balance_exhausted", "type": "insufficient_quota", "message": "No credits"}})
+            return self.reply(402, {"error": {"code": 402, "message": "Insufficient credits"}})
+        if model == "caido":
+            return self.reply(503, {"error": {"message": "Service unavailable"}})
+        if model == "puerta":
+            return self.reply(502, {"error": {"message": "Bad gateway"}})
+        if model == "redirige":
+            self.send_response(307); self.send_header("Location", "/robo"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        wire = {"messages": "messages", "responses": "responses"}.get(rest.rsplit("/", 1)[-1], "gemini" if "GenerateContent" in rest else "chat")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        # Con largo anunciado, cerrar antes es un corte de verdad y no un final.
+        pieces = script(wire, who, model)
+        if None in pieces:
+            self.send_header("Content-Length", "1000000")
+        self.end_headers()
+        try:
+            if model == "lento":
+                time.sleep(0.2)
+            for piece in pieces:
+                if piece is None:
+                    self.wfile.flush(); self.connection.close(); return
+                raw = piece.encode()
+                # Partido en el medio de una letra, como puede pasar en la red.
+                cut = raw.find("ñ".encode()) + 1 if "ñ".encode() in raw else len(raw) // 2
+                self.wfile.write(raw[:cut]); self.wfile.flush()
+                self.wfile.write(raw[cut:]); self.wfile.flush()
+                time.sleep(0.4 if model == "lento" else 0.005)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+    def log_message(self, *a):
+        pass
+
+
+if __name__ == "__main__":
+    http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), API).serve_forever()
