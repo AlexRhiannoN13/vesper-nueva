@@ -21,7 +21,9 @@ final class ModosTests: CharlaReal {
     private func mode(_ from: String, _ to: String) {
         app.buttons["Quién contesta: \(from)"].tap()
         sleep(1)
-        button(to).tap()
+        let choice = app.buttons.matching(NSPredicate(format: "label == %@", to)).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 20), "no se abrió el menú")
+        choice.tap()
         sleep(2)
         XCTAssertTrue(app.buttons["Quién contesta: \(to)"].exists, "no cambió a \(to)")
     }
@@ -55,8 +57,8 @@ final class ModosTests: CharlaReal {
         XCTAssertTrue(text(containing: "difícil").exists, "falta el porqué")
 
         // Una charla larga que el iPhone nunca resumió: lee lo último, lo resume y viaja eso.
-        pick("Charla larga")
         mode("Automático", "Híbrido")
+        pick("Charla larga")
         say("Analizá a fondo las ventajas y desventajas de lo que venimos hablando", wait: 900, step: "difícil, en Híbrido")
         XCTAssertTrue(text(containing: "Recibí tu pregunta").exists, "tenía que salir")
         let brief = last("Servidor propio · híbrido")
@@ -65,7 +67,7 @@ final class ModosTests: CharlaReal {
         sleep(1)
         note("qué viajó en Híbrido")
         XCTAssertTrue(text(containing: "el resumen que hizo el iPhone").exists, "no mandó el resumen del iPhone")
-        mode("Híbrido", "Local")
         pick("Charla de antes")
+        mode("Híbrido", "Local")
     }
 }
