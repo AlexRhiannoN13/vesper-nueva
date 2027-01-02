@@ -248,7 +248,7 @@ struct ProviderSheet: View {
                 ForEach(SharePolicy.historyChoices, id: \.self) { Text($0 == 0 ? "Ninguno" : "\($0) mensajes anteriores").tag($0) }
             }
             .tint(VK.venusText)
-            toggle("Resumen de la charla", "Para que siga el hilo de lo más viejo.", provider.share.summary)
+            toggle("Resumen de la charla", "Para que siga el hilo de lo más viejo. Puede traer datos tuyos que hayan salido en la charla.", provider.share.summary)
             toggle("Recuerdos", "Solo las fichas que vengan al caso.", provider.share.memory)
             if provider.wrappedValue.share.memory { toggle("Pedazos de otras charlas", "Solo los que vengan al caso.", provider.share.pastChats) }
             toggle("Indicaciones privadas", "Las que escribiste en Configuración.", provider.share.notes)

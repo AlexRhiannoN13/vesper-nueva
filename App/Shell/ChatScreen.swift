@@ -253,6 +253,7 @@ struct ChatScreen: View {
                 Spacer(minLength: 0)
                 VKBadge(state: badge)
             }
+            .transition(.opacity.combined(with: .move(edge: .top)))
             if app.hybrid.online, app.hybrid.mode != .local {
                 Button { open(.costs) } label: {
                     Text(spendLine).font(.caption2.monospacedDigit()).foregroundStyle(app.spendAlerts.isEmpty ? VK.muted : VK.warn).lineLimit(1).minimumScaleFactor(0.8)
@@ -260,7 +261,6 @@ struct ChatScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Abre Gastos")
             }
-            .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(VK.Space.s)
