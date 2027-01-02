@@ -9,7 +9,7 @@ Se suma a `PRUEBAS_0.16.0.md`. Se instala encima. Suma **Tareas**: encargos por 
 ## Con consultas reales (gasta del saldo que ya tengas, hasta el límite que pongas)
 3. Crear una tarea corta con un límite de US$ 0,50 y un archivo de texto adjunto: «Resumí este archivo y guardalo como resumen.md».
 4. Mirar el plan, los pasos, los ayudantes con su modelo y su costo.
-5. Pausarla y seguirla. Cerrar la app en el medio y volver: queda en pausa y sigue desde el último paso.
+5. Pausarla y seguirla: termina la vuelta en curso, que ya está paga, y se detiene. «Cortar ya» no espera, pero esa vuelta se cuenta por lo máximo que podía costar. Cerrar la app en el medio y volver: queda en pausa y sigue desde el último paso.
 6. Con «Proponer recordatorios y eventos» prendido, pedir un recordatorio: tiene que esperar tu sí.
 7. Salir de la app con una tarea andando: en iOS 26 puede seguir un rato con su aviso en pantalla. Si iOS no lo deja, queda en pausa.
 
