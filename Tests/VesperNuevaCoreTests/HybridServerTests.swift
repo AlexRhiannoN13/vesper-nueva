@@ -45,6 +45,33 @@ final class HybridServerTests: XCTestCase {
         throw XCTSkip("sin respuesta")
     }
 
+    /// Lo que se cobra aparte de los tokens se suma, las fuentes llegan, y una dirección rara no pasa.
+    func testProviderToolsAreCountedAndCited() async throws {
+        for kind in [ProviderKind.anthropic, .openai] {
+            let p = provider(kind), box = Box()
+            var a = attempt(p, "busca")
+            a.tools = NativeTool.offers(kind, kind == .anthropic ? "claude-opus-5-6" : "gpt-6.2-sol").filter { $0.tool == .search }
+            XCTAssertEqual(a.tools.count, 1)
+            a.quote = try SpendQuote.make(p, a.model, prompt: a.prompt, answer: 1000, effort: nil, settings: settings, tools: a.tools).get()
+            XCTAssertEqual(a.quote.uses, SpendQuote.mostUses)
+            let plain = attempt(p, "bien")
+            let bare = try reply(await run([plain])), r = try reply(await HybridRunner(ledger: book, patience: 5).run([a], settings: settings, thread: "t", message: "m", key: { _ in "clave-de-prueba" }, cancelled: { false }, onStart: { _ in }, onTool: { box.started.append($0) }, onText: { _ in }))
+            XCTAssertEqual(r.text, Self.text)
+            XCTAssertEqual(r.sources, [WebSource(title: "Una página", url: "https://ejemplo.com/a")], "\(kind)")
+            XCTAssertEqual(r.cost, bare.cost + .usd(0.02), "\(kind)")
+            XCTAssertLessThanOrEqual(r.cost, a.quote.ceiling)
+            XCTAssertEqual(box.started.count, 2)
+        }
+    }
+
+    func testTheFreeCheckCounts() async throws {
+        let p = provider(.anthropic), call = try ProviderWire.countCall(p, model: ModelInfo(id: "claude-opus-5-6", name: "Opus"), prompt: RemotePrompt(system: "s", turns: [PromptMessage(role: .user, content: "Hola")]))
+        XCTAssertTrue(call.url.absoluteString.hasSuffix("/messages/count_tokens"))
+        let data = try await ProviderClient().fetch(call, auth: ProviderWire.auth(.anthropic, key: "clave-de-prueba"), name: p.name, kind: p.kind)
+        XCTAssertGreaterThan(try XCTUnwrap(ProviderWire.counted(data)), 0)
+        XCTAssertEqual(book.recent().count, 0)
+    }
+
     func testEveryProviderAnswersAndIsCounted() async throws {
         for kind in ProviderKind.allCases {
             let box = Box(), p = provider(kind), a = attempt(p, "bien")

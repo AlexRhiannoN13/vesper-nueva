@@ -153,6 +153,8 @@ struct TokenUse: Codable, Equatable, Sendable {
     var reasoning = 0
     /// El proveedor dijo cuánto cobró.
     var reported: Money? = nil
+    /// Veces que usó cada herramienta del proveedor que se cobra aparte.
+    var used: [NativeTool: Int] = [:]
     /// Llegó el total final. Si es falso, `output` es lo último que se supo.
     var complete = false
 

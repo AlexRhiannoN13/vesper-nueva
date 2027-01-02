@@ -9,6 +9,8 @@ struct CostsScreen: View {
     @State private var entries: [SpendEntry] = []
     @State private var days: [(day: Date, cost: Money)] = []
     @State private var top: [(id: String, cost: Money, queries: Int)] = []
+    @State private var cut = SpendLedger.Cut.model
+    @State private var parts: [(name: String, totals: SpendLedger.Totals)] = []
     @State private var exporting = false
     @State private var csv = CSVFile(text: "")
 
@@ -23,9 +25,11 @@ struct CostsScreen: View {
             balanceCard
             capsCard
             providersCard
+            cutCard
             historyCard
         }
         .onAppear { reload() }
+        .onChange(of: cut) { _, now in parts = app.ledger?.breakdown(now) ?? [] }
         .sheet(item: $editing, onDismiss: { reload() }) { FundSheet(fund: $0).environmentObject(app) }
         .fileExporter(isPresented: $exporting, document: csv, contentType: .commaSeparatedText, defaultFilename: "gastos-vesper") { result in
             if case .failure = result { app.notice = "No se pudo guardar el archivo." }
@@ -37,6 +41,7 @@ struct CostsScreen: View {
         entries = app.ledger?.recent(limit: 30) ?? []
         days = app.ledger?.daily(days: 14) ?? []
         top = app.ledger?.topThreads() ?? []
+        parts = app.ledger?.breakdown(cut) ?? []
     }
 
     private func name(_ id: String) -> String { app.hybrid.provider(id)?.name ?? (id == RemoteSettings.account ? "Otro modelo" : id) }
@@ -101,6 +106,10 @@ struct CostsScreen: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        if let slot = slots.first(where: { $0.id == fund.id }), let ahead = Forecast.make(slot, now: Date()) {
+                            Text(ahead.line(of: fund.amount) { $0.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "es_AR"))) })
+                                .font(.caption2).foregroundStyle(ahead.runsOut == nil ? VK.muted : VK.warn).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .padding(VK.Space.s)
@@ -125,6 +134,25 @@ struct CostsScreen: View {
         if fund.starts > Date() { return "Desde el \(day(fund.starts))" }
         if let until = slot?.until ?? fund.ends { return (fund.kind == .monthly ? "Se renueva el " : "Vence el ") + day(until) }
         return "Anotado el \(day(fund.starts))"
+    }
+
+    /// Lo mismo, mirado de otra forma.
+    private var cutCard: some View {
+        VKCard(title: "En qué se fue este mes", symbol: "chart.pie", accent: accent) {
+            Picker("Repartir por", selection: $cut) {
+                Text("Modelo").tag(SpendLedger.Cut.model)
+                Text("Modo").tag(SpendLedger.Cut.mode)
+                Text("Agente").tag(SpendLedger.Cut.agent)
+                Text("Tarea").tag(SpendLedger.Cut.task)
+            }
+            .pickerStyle(.segmented)
+            if parts.isEmpty { Text(cut == .agent || cut == .task ? "Todavía no hubo agentes." : "Este mes no hubo consultas afuera.").font(.footnote).foregroundStyle(VK.muted) }
+            ForEach(parts, id: \.name) { part in
+                let t = part.totals
+                line(cut == .mode ? BrainMode(rawValue: part.name)?.title ?? part.name : part.name, t.cost,
+                     "\(asked(t.queries)) · entraron \(count(t.input)), de caché \(count(t.cached)), salieron \(count(t.output)) tokens" + (t.reasoning > 0 ? ", \(count(t.reasoning)) pensando" : ""))
+            }
+        }
     }
 
     private var capsCard: some View {

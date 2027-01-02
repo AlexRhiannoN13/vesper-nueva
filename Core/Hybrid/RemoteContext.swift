@@ -12,6 +12,9 @@ struct SentReceipt: Codable, Equatable, Sendable {
     var tokens = 0
     /// El resumen lo preparó el iPhone para esta consulta.
     var brief: Bool? = nil
+    var photos: Int? = nil
+    /// PDF que viajaron enteros, no solo su texto.
+    var originals: Int? = nil
 
     var line: String {
         var parts = ["la pregunta"]
@@ -19,7 +22,8 @@ struct SentReceipt: Codable, Equatable, Sendable {
         if summary { parts.append(brief == true ? "el resumen que hizo el iPhone" : "el resumen de la charla") }
         if memories > 0 { parts.append(memories == 1 ? "1 recuerdo" : "\(memories) recuerdos") }
         if notes { parts.append("tus indicaciones privadas") }
-        if files > 0 { parts.append(files == 1 ? "1 archivo" : "\(files) archivos") }
+        if files > 0 { parts.append((files == 1 ? "1 archivo" : "\(files) archivos") + (originals ?? 0 > 0 ? (originals == files ? (files == 1 ? " entero" : " enteros") : ", \(originals ?? 0) enteros") : "")) }
+        if let photos, photos > 0 { parts.append(photos == 1 ? "1 foto" : "\(photos) fotos") }
         return "Mandé " + Self.join(parts) + "." + (kept.isEmpty ? "" : " Se quedó en el iPhone: " + Self.join(kept) + ".")
     }
     private static func join(_ parts: [String]) -> String {
@@ -52,14 +56,19 @@ enum RemoteContext {
         var evidence: String?
         /// Archivos del mensaje actual.
         var files = 0
+        /// Fotos y PDF enteros del mensaje actual.
+        var media: [RemoteMedia] = []
+        /// Lo anterior se corta de a tandas y no de a un mensaje: así el comienzo queda igual varias vueltas y el proveedor lo cobra como repetido.
+        var steady = false
         var today: String
     }
 
     /// La charla hasta un mensaje, lista para `Source.history`. Sin permiso, el texto de los archivos se saca antes de armar nada.
-    static func history(_ thread: ChatThread, through userID: String, files: Bool) -> [PromptMessage] { turns(thread, through: userID, files: files).map(\.turn) }
+    static func history(_ thread: ChatThread, through userID: String, files: Bool, whole: Set<String> = []) -> [PromptMessage] { turns(thread, through: userID, files: files, whole: whole).map(\.turn) }
 
     /// Lo mismo, con el identificador de cada mensaje.
-    static func turns(_ thread: ChatThread, through userID: String, files: Bool) -> [(id: String, turn: PromptMessage)] {
+    /// - Parameter whole: los PDF de la pregunta que viajan enteros. Su texto no se repite.
+    static func turns(_ thread: ChatThread, through userID: String, files: Bool, whole: Set<String> = []) -> [(id: String, turn: PromptMessage)] {
         guard let end = thread.messages.firstIndex(where: { $0.id == userID }) else { return [] }
         return thread.messages[min(thread.summarizedCount, end)...end].compactMap { message in
             var copy = message
@@ -70,6 +79,13 @@ enum RemoteContext {
                 copy.attachmentBody = nil
                 copy.summaryShape = nil
                 copy.text = (copy.text.isEmpty ? "" : copy.text + "\n") + "[Un archivo que quedó en el iPhone]"
+            }
+            if message.id == userID, !whole.isEmpty {
+                copy.files = copy.files?.map { file in
+                    var file = file
+                    if let name = file.original, whole.contains(name) { file.text = "[Va el PDF adjunto]" }
+                    return file
+                }
             }
             return ChatThread.prompt(copy).map { (id: message.id, turn: $0) }
         }
@@ -87,8 +103,13 @@ enum RemoteContext {
         guard let question = source.history.last, question.role == .user else { throw VesperError("sin_pregunta", "No hay una pregunta para mandar.") }
         guard !SecretGuard.isSecret(question.content) else { throw VesperError("clave_a_la_vista", "Ahí hay algo que parece una clave o una tarjeta. No lo mando.") }
         if source.files > 0, !share.files { throw VesperError("archivos_sin_permiso", "Ese proveedor no tiene permiso para recibir archivos.") }
+        let photos = source.media.filter { $0.kind == .jpeg }.count, originals = source.media.count - photos
+        if photos > 0, !share.photos { throw VesperError("fotos_sin_permiso", "Ese proveedor no tiene permiso para recibir fotos.") }
+        if originals > 0, !share.originals { throw VesperError("archivos_sin_permiso", "Ese proveedor no tiene permiso para recibir archivos enteros.") }
         var sent = SentReceipt()
         sent.files = source.files
+        if photos > 0 { sent.photos = photos }
+        if originals > 0 { sent.originals = originals }
 
         var system = Persona.remoteSystem
         let note = String(source.customNote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Persona.maxCustomNote))
@@ -126,6 +147,7 @@ enum RemoteContext {
         if summary != nil, source.summaryCovers > 0 { before = Array(before.dropFirst(min(source.summaryCovers, before.count))) }
         let offered = before.count
         var past: [PromptMessage] = []
+        if source.steady { before = Array(before.dropFirst(steadyStart(before.map { RemotePrompt.rough(SecretGuard.isSecret($0.content) ? hidden : $0.content) + 4 }, most: share.history, room: room))) }
         for message in before.suffix(share.history).reversed() {
             var copy = message
             if SecretGuard.isSecret(copy.content) { copy.content = hidden }
@@ -139,8 +161,19 @@ enum RemoteContext {
         if offered > past.count, summary == nil { sent.kept.append("\(offered - past.count) mensajes más viejos") }
 
         if let summary { system += "\n\n" + summary }
-        let prompt = RemotePrompt(system: system, turns: RemotePrompt.tidy(past + last))
+        var prompt = RemotePrompt(system: system, turns: RemotePrompt.tidy(past + last), media: source.media)
+        // Abajo de 512 tokens Anthropic no guarda nada, y guardar cuesta un 25 % más esa vez: conviene recién con una charla en marcha.
+        prompt.cache = source.steady && RemotePrompt.rough(system) + past.reduce(0) { $0 + RemotePrompt.rough($1.content) } > 700
         sent.tokens = prompt.roughTokens
         return (prompt, sent)
+    }
+
+    /// Desde qué mensaje mandar, avanzando de a media ventana.
+    static func steadyStart(_ costs: [Int], most: Int, room: Int) -> Int {
+        guard most > 0 else { return costs.count }
+        let step = max(2, most / 2 / 2 * 2)
+        var start = 0
+        while start < costs.count, costs.count - start > most || costs[start...].reduce(0, +) > room { start += step }
+        return min(start, costs.count)
     }
 }

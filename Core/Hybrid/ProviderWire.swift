@@ -13,9 +13,13 @@ struct RemotePrompt: Equatable, Sendable {
     var system: String
     /// Persona y VESPER, alternados, terminando en la persona.
     var turns: [PromptMessage]
+    /// Fotos y PDF de la pregunta.
+    var media: [RemoteMedia] = []
+    /// Conviene que el proveedor guarde el comienzo: la charla sigue y se va a repetir.
+    var cache = false
 
     /// Cota segura de tokens: ninguno de estos modelos parte un byte en dos.
-    var ceilingTokens: Int { 64 + system.utf8.count + turns.reduce(0) { $0 + $1.content.utf8.count + 16 } }
+    var ceilingTokens: Int { 64 + media.reduce(0) { $0 + $1.ceiling } + system.utf8.count + turns.reduce(0) { $0 + $1.content.utf8.count + 16 } }
     /// Cálculo a ojo, para mostrar y para recortar.
     var roughTokens: Int { RemotePrompt.rough(system) + turns.reduce(0) { $0 + RemotePrompt.rough($1.content) + 4 } }
     static func rough(_ text: String) -> Int { (text.utf8.count + 2) / 3 }
@@ -67,26 +71,77 @@ enum ProviderWire {
         return URL(string: base.absoluteString + "/key").map { HTTPCall(url: $0, method: "GET", headers: headers(provider.kind)) }
     }
 
+    /// Anthropic cuenta cuánto mide un pedido sin contestarlo y sin cobrar. Sirve para probar la clave y el modelo.
+    static func countCall(_ provider: ProviderConfig, model: ModelInfo, prompt: RemotePrompt) throws -> HTTPCall {
+        guard provider.kind == .anthropic else { throw VesperError("sin_prueba", "\(provider.name) no tiene una prueba sin costo.") }
+        var call = try chatCall(provider, model: model, prompt: prompt, maxOutput: 1, effort: nil)
+        guard let raw = call.body, var body = try JSONSerialization.jsonObject(with: raw) as? [String: Any], let url = URL(string: call.url.absoluteString + "/count_tokens") else { throw VesperError("pedido_invalido", "No pude armar la prueba.") }
+        body["max_tokens"] = nil
+        body["stream"] = nil
+        call.body = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
+        call.url = url
+        return call
+    }
+    static func counted(_ data: Data) -> Int? { ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).flatMap { ModelList.whole($0["input_tokens"]) } }
+
     /// - Parameter maxOutput: todo lo que puede escribir, con el pensamiento adentro.
-    static func chatCall(_ provider: ProviderConfig, model: ModelInfo, prompt: RemotePrompt, maxOutput: Int, effort: Effort?) throws -> HTTPCall {
+    static func chatCall(_ provider: ProviderConfig, model: ModelInfo, prompt: RemotePrompt, maxOutput: Int, effort: Effort?, tools: [NativeTool.Offer] = [], uses: Int = 0, ceiling: Money = .zero) throws -> HTTPCall {
         let base = try provider.base().absoluteString
         var path: String
         var body: [String: Any]
         let level = effort?.rawValue
         func pair(_ role: String, _ text: String) -> [String: Any] { ["role": role, "content": text] }
         func plain(_ system: String) -> [[String: Any]] {
-            (prompt.system.isEmpty ? [] : [pair(system, prompt.system)]) + prompt.turns.map { pair($0.role == .user ? "user" : "assistant", $0.content) }
+            (prompt.system.isEmpty ? [] : [pair(system, prompt.system)]) + turns()
         }
+        // Las fotos y los PDF van en la última pregunta, antes del texto, en la forma de cada uno.
+        func turns() -> [[String: Any]] {
+            prompt.turns.enumerated().map { i, turn in
+                let role = turn.role == .user ? "user" : "assistant"
+                guard i == prompt.turns.count - 1, !prompt.media.isEmpty else { return pair(role, turn.content) }
+                return ["role": role, "content": prompt.media.map { piece($0) } + [["type": provider.kind.wire == .responses ? "input_text" : "text", "text": turn.content]]]
+            }
+        }
+        func piece(_ media: RemoteMedia) -> [String: Any] {
+            let type = media.kind == .pdf ? "application/pdf" : "image/jpeg", inline = "data:\(type);base64,\(media.base64)"
+            switch provider.kind.wire {
+            case .messages: return ["type": media.kind == .pdf ? "document" : "image", "source": ["type": "base64", "media_type": type, "data": media.base64]]
+            case .responses: return media.kind == .pdf ? ["type": "input_file", "filename": media.name.isEmpty ? "archivo.pdf" : media.name, "file_data": inline] : ["type": "input_image", "image_url": inline]
+            case .chat: return ["type": "image_url", "image_url": ["url": inline]]
+            case .gemini: return ["inlineData": ["mimeType": type, "data": media.base64]]
+            }
+        }
+        let names = Set(tools.map(\.tool))
         switch provider.kind.wire {
         case .messages:
             path = "/messages"
-            body = ["model": model.id, "max_tokens": maxOutput, "stream": true, "system": prompt.system,
-                    "messages": prompt.turns.map { pair($0.role == .user ? "user" : "assistant", $0.content) }]
+            body = ["model": model.id, "max_tokens": maxOutput, "stream": true, "system": prompt.system, "messages": turns()]
+            if prompt.cache {
+                // Las marcas van donde termina lo que se va a repetir igual: las instrucciones y lo ya charlado. La pregunta de ahora cambia, y guardarla sería pagar de más.
+                let mark = ["type": "ephemeral"]
+                if !prompt.system.isEmpty { body["system"] = [["type": "text", "text": prompt.system, "cache_control": mark] as [String: Any]] }
+                if prompt.turns.count >= 3 {
+                    var all = turns()
+                    let at = all.count - 2
+                    all[at]["content"] = [["type": "text", "text": prompt.turns[at].content, "cache_control": mark] as [String: Any]]
+                    body["messages"] = all
+                }
+            }
+            let server = [(NativeTool.search, ClaudeServerTool.search), (.pages, .fetch)].filter { names.contains($0.0) }
+            if uses > 0, !server.isEmpty { body["tools"] = server.map { $0.1.json(maxUses: uses).foundation } }
             if let level { body["output_config"] = ["effort": level] }
         case .responses:
             path = "/responses"
             body = ["model": model.id, "max_output_tokens": maxOutput, "stream": true, "store": false, "input": plain(provider.kind == .openai ? "developer" : "system")]
             if let level { body["reasoning"] = ["effort": level] }
+            if uses > 0, !tools.isEmpty {
+                var list: [[String: Any]] = []
+                if names.contains(.search) { list.append(provider.kind == .openai ? ["type": "web_search", "search_context_size": "low"] : ["type": "web_search"]) }
+                if names.contains(.social) { list.append(["type": "x_search"]) }
+                if names.contains(.code) { list.append(provider.kind == .openai ? ["type": "code_interpreter", "container": ["type": "auto", "memory_limit": "1g"]] : ["type": "code_interpreter"]) }
+                body["tools"] = list
+                if provider.kind == .openai { body["max_tool_calls"] = uses } else { body["include"] = ["no_inline_citations"] }
+            }
         case .gemini:
             guard let safe = model.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._"))) else {
                 throw VesperError("modelo_invalido", "Ese nombre de modelo no sirve.")
@@ -94,8 +149,11 @@ enum ProviderWire {
             path = "/models/\(safe):streamGenerateContent?alt=sse"
             var config: [String: Any] = ["maxOutputTokens": maxOutput]
             if let level, effort != Effort.none { config["thinkingConfig"] = ["thinkingLevel": level] }
-            body = ["contents": prompt.turns.map { ["role": $0.role == .user ? "user" : "model", "parts": [["text": $0.content]]] as [String: Any] },
+            body = ["contents": prompt.turns.enumerated().map { i, turn -> [String: Any] in
+                        ["role": turn.role == .user ? "user" : "model", "parts": (i == prompt.turns.count - 1 ? prompt.media.map { piece($0) } : []) + [["text": turn.content]]]
+                    },
                     "systemInstruction": ["parts": [["text": prompt.system]]], "generationConfig": config, "store": false]
+            if uses > 0, !tools.isEmpty { body["tools"] = (names.contains(.pages) ? [["url_context": [String: Any]()]] : []) + (names.contains(.code) ? [["code_execution": [String: Any]()]] : []) }
         case .chat:
             path = "/chat/completions"
             body = ["model": model.id, "messages": plain("system"), "stream": true, "stream_options": ["include_usage": true]]
@@ -107,6 +165,13 @@ enum ProviderWire {
                 // Reparte entre empresas con precios distintos: ninguna puede pasar el precio con el que se apartó la plata.
                 if let price = provider.prices[model.id] ?? model.price, !price.isFree { rules["max_price"] = ["prompt": price.input.usd, "completion": price.output.usd] }
                 body["provider"] = rules
+                if uses > 0, !tools.isEmpty {
+                    var list: [[String: Any]] = []
+                    if names.contains(.search) { list.append(["type": "openrouter:web_search", "parameters": ["engine": "exa", "max_results": 5]]) }
+                    if names.contains(.pages) { list.append(["type": "openrouter:web_fetch", "parameters": ["engine": "openrouter", "max_uses": uses, "max_content_tokens": 12_000]]) }
+                    body["tools"] = list
+                    body["stop_server_tools_when"] = [["type": "step_count_is", "step_count": uses], ["type": "max_cost", "max_cost_in_dollars": ceiling.usd]]
+                }
             } else if let level { body["reasoning_effort"] = level }
         }
         guard let url = URL(string: base + path) else { throw VesperError("direccion_invalida", "Esa dirección no sirve.") }
@@ -121,6 +186,10 @@ enum StreamEvent: Equatable, Sendable {
     case text(String)
     /// Está pensando. El pensamiento no se muestra ni se guarda.
     case thinking
+    /// Está usando una herramienta del proveedor.
+    case tool(String)
+    /// Una página que citó.
+    case source(title: String, url: String)
     case usage(TokenUse)
     /// Terminó bien: `stop` o `length`.
     case finished(String)
@@ -137,6 +206,7 @@ struct StreamReader {
     private var sawText = false
     /// El tipo del evento, si el servidor lo manda en su propio renglón.
     private var event = ""
+    private var calls: [NativeTool: Int] = [:]
 
     init(kind: ProviderKind, name: String) {
         self.kind = kind
@@ -181,6 +251,9 @@ struct StreamReader {
 
     private mutating func messages(_ json: [String: Any]) -> [StreamEvent] {
         switch json["type"] as? String {
+        case "content_block_start":
+            guard let block = json["content_block"] as? [String: Any], block["type"] as? String == "server_tool_use" else { return [] }
+            return [.tool(block["name"] as? String == "web_fetch" ? "Leyendo una página…" : "Buscando en la web…")]
         case "message_start":
             guard let usage = (json["message"] as? [String: Any])?["usage"] as? [String: Any] else { return [] }
             return [heard(anthropic(usage, onto: TokenUse()))]
@@ -189,6 +262,7 @@ struct StreamReader {
             switch delta?["type"] as? String {
             case "text_delta": return say(delta?["text"] as? String ?? "")
             case "thinking_delta": return [.thinking]
+            case "citations_delta": return Self.link(delta?["citation"])
             default: return []
             }
         case "message_delta":
@@ -198,7 +272,7 @@ struct StreamReader {
                 total.complete = true
                 out.append(heard(total))
             }
-            if let why = (json["delta"] as? [String: Any])?["stop_reason"] as? String { out += end(why == "max_tokens" || why == "model_context_window_exceeded" ? "length" : why == "refusal" ? "refusal" : "stop") }
+            if let why = (json["delta"] as? [String: Any])?["stop_reason"] as? String { out += end(["max_tokens", "model_context_window_exceeded", "pause_turn"].contains(why) ? "length" : why == "refusal" ? "refusal" : "stop") }
             return out
         case "message_stop": return end("stop")
         case "error": return [.failed(.midway(json["error"], name: name))]
@@ -214,7 +288,17 @@ struct StreamReader {
         if let n = ModelList.whole(raw["cache_creation_input_tokens"]) { out.cacheWrite = n }
         if let n = ModelList.whole(raw["output_tokens"]) { out.output = n }
         if let n = ModelList.whole((raw["output_tokens_details"] as? [String: Any])?["thinking_tokens"]) { out.reasoning = n }
+        if let n = ModelList.whole((raw["server_tool_use"] as? [String: Any])?["web_search_requests"]), n > 0 { out.used[.search] = n }
         return out
+    }
+
+    /// Solo direcciones web de verdad.
+    private static func link(_ raw: Any?) -> [StreamEvent] {
+        guard let cite = raw as? [String: Any] else { return [] }
+        let inner = cite["url_citation"] as? [String: Any] ?? cite["web"] as? [String: Any] ?? cite
+        guard let url = inner["url"] as? String ?? inner["uri"] as? String, url.count < 2_000, url.hasPrefix("https://") || url.hasPrefix("http://") else { return [] }
+        let title = (inner["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return [.source(title: title.isEmpty ? URL(string: url)?.host ?? url : String(title.prefix(200)), url: url)]
     }
 
     // MARK: OpenAI y xAI
@@ -223,10 +307,24 @@ struct StreamReader {
         let type = json["type"] as? String ?? ""
         switch type {
         case "response.output_text.delta", "response.refusal.delta": return say(json["delta"] as? String ?? "")
+        case "response.output_item.added", "response.output_item.done":
+            let item = json["item"] as? [String: Any], kind = item?["type"] as? String ?? ""
+            if type.hasSuffix("added") {
+                return kind == "web_search_call" ? [.tool("Buscando en la web…")] : kind == "code_interpreter_call" ? [.tool("Haciendo cuentas…")] : kind == "custom_tool_call" ? [.tool("Buscando en X…")] : []
+            }
+            // Se cobra cada búsqueda. Abrir una página encontrada no está aclarado: se cuenta también.
+            if kind == "web_search_call" { calls[.search, default: 0] += 1 }
+            // Una sesión de código por respuesta.
+            if kind == "code_interpreter_call" { calls[.code] = 1 }
+            return []
         case "response.completed", "response.incomplete", "response.failed":
             let response = json["response"] as? [String: Any] ?? [:]
             var out: [StreamEvent] = []
-            if let usage = response["usage"] as? [String: Any] { out.append(heard(openAI(usage, input: "input_tokens", output: "output_tokens"))) }
+            for item in response["output"] as? [[String: Any]] ?? [] {
+                for part in item["content"] as? [[String: Any]] ?? [] { for note in part["annotations"] as? [Any] ?? [] { out += Self.link(note) } }
+            }
+            for url in response["citations"] as? [String] ?? [] { out += Self.link(["url": url]) }
+            if let usage = response["usage"] as? [String: Any] { var total = openAI(usage, input: "input_tokens", output: "output_tokens"); total.used = calls; out.append(heard(total)) }
             if type == "response.failed" { return out + [.failed(.midway(response["error"], name: name))] }
             return out + end(type == "response.incomplete" ? "length" : "stop")
         case "error": return [.failed(.midway(json["error"] ?? json, name: name))]
@@ -261,6 +359,7 @@ struct StreamReader {
         if let error = groq?["error"] as? String { return out + [.failed(.midway(error, name: name))] }
         guard let choice = (json["choices"] as? [[String: Any]])?.first else { return out }
         let delta = choice["delta"] as? [String: Any] ?? choice["message"] as? [String: Any]
+        for note in delta?["annotations"] as? [Any] ?? [] { out += Self.link(note) }
         if let text = delta?["content"] as? String, !text.isEmpty { out += say(text) }
         else if ["reasoning", "reasoning_content"].contains(where: { !((delta?[$0] as? String) ?? "").isEmpty }) || delta?["reasoning_details"] is [Any] { out.append(.thinking) }
         // No se da por terminado acá: los números llegan después, en un pedazo aparte.
@@ -288,6 +387,7 @@ struct StreamReader {
         for part in (candidate["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? [] {
             if part["thought"] as? Bool == true { out.append(.thinking) } else { out += say(part["text"] as? String ?? "") }
         }
+        for page in (candidate["urlContextMetadata"] as? [String: Any])?["urlMetadata"] as? [[String: Any]] ?? [] { out += Self.link(["url": page["retrievedUrl"] as? String ?? ""]) }
         if let why = candidate["finishReason"] as? String, !why.isEmpty {
             use.complete = true
             if heardUse { out.append(.usage(use)) }

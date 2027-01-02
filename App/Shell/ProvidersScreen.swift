@@ -6,12 +6,15 @@ struct ProvidersScreen: View {
     var openCosts: () -> Void
     @State private var editing: ProviderConfig?
     @State private var choosing = false
+    /// Un perfil que pide subir el tope por consulta: se pregunta antes.
+    @State private var raising: (PowerProfile, Money)?
 
     private let accent = VK.accent(Feature.providers.accentHex)
 
     var body: some View {
         VKScreen(title: "Proveedores", purpose: Feature.providers.subtitle, symbol: Feature.providers.symbol, accent: accent) {
             brainCard
+            if app.hybrid.online { powerCard }
             listCard
             if app.hybrid.online { travelCard }
         }
@@ -73,6 +76,39 @@ struct ProvidersScreen: View {
                 .tint(VK.venus)
             }
         }
+    }
+
+    private var powerCard: some View {
+        let now = PowerProfile.current(app.hybrid)
+        return VKCard(title: "Cuánta potencia", symbol: "gauge.with.dots.needle.67percent", accent: accent,
+                      caption: "Un toque ajusta cuánto piensa, cuánta charla viaja, cuánto escribe y a quién elige VESPER. Después podés cambiar cada cosa.") {
+            ForEach(PowerProfile.allCases) { one in
+                Button { if let cap = one.raisesCap(app.hybrid) { raising = (one, cap) } else { one.apply(&app.hybrid, raisingCap: false) } } label: {
+                    HStack(spacing: VK.Space.m) {
+                        Image(systemName: one.symbol).foregroundStyle(now == one ? VK.venusText : VK.muted).frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(one.title).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
+                            Text(one.detail).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        if now == one { Image(systemName: "checkmark.circle.fill").foregroundStyle(VK.venusText) }
+                    }
+                    .padding(VK.Space.s)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(now == one ? VK.mine : VK.card))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(now == one ? VK.venus : VK.line, lineWidth: now == one ? 1.5 : 1))
+                }
+                .buttonStyle(.plain).disabled(app.busy)
+                .accessibilityLabel("Perfil \(one.title)\(now == one ? ", elegido" : "")")
+            }
+            if now == nil { Text("Ahora: un ajuste tuyo.").font(.caption).foregroundStyle(VK.muted) }
+        }
+        .confirmationDialog(raising.map { "\($0.0.title) necesita hasta \($0.1.text) por consulta" } ?? "", isPresented: Binding(get: { raising != nil }, set: { if !$0 { raising = nil } }), titleVisibility: .visible) {
+            if let (one, cap) = raising {
+                Button("Subir el tope por consulta a \(cap.text)") { one.apply(&app.hybrid, raisingCap: true); raising = nil }
+                Button("Dejar mi tope de \(app.hybrid.budget.perRequest?.text ?? "hoy")") { one.apply(&app.hybrid, raisingCap: false); raising = nil }
+                Button("Cancelar", role: .cancel) { raising = nil }
+            }
+        } message: { Text("Los topes por día y por mes no cambian. Con tu tope actual anda igual, pero las respuestas pueden salir más cortas.") }
     }
 
     private var preferenceText: String {
@@ -204,6 +240,8 @@ struct ProviderSheet: View {
     @State private var balance: Money?
     /// Lo anotado, leído al abrir y después de cada cambio.
     @State private var left: Money?
+    @State private var funding: Fund?
+    @State private var browsing = false
 
     private var provider: Binding<ProviderConfig> {
         Binding(get: { app.hybrid.provider(id) ?? ProviderConfig(kind: .custom, id: id) },
@@ -217,6 +255,8 @@ struct ProviderSheet: View {
                 VStack(alignment: .leading, spacing: VK.Space.l) {
                     accessCard
                     if missing { needsCard }
+                    if kind == .anthropic { opusCard }
+                    modelsCard
                     shareCard
                     moneyCard
                     Button(role: .destructive) { confirm = true } label: {
@@ -290,7 +330,7 @@ struct ProviderSheet: View {
             step(provider.wrappedValue.enabled, "Permiso", provider.wrappedValue.enabled ? "prendido" : "prendé «Permitir que VESPER lo use», arriba")
             if provider.wrappedValue.needsKey { step(hasKey, "Clave", hasKey ? "guardada en el Llavero" : "pegala arriba") }
             let count = app.catalogs[id]?.count
-            step(count != nil, "Modelos y precios", count.map { "\($0) leídos" } ?? (app.checking.contains(id) ? "leyendo…" : "se leen solos al guardar la clave; si no, tocá «Verificar»"))
+            step(count != nil, "Modelos y precios", count.map { $0 == 1 ? "1 leído" : "\($0) leídos" } ?? (app.checking.contains(id) ? "leyendo…" : "se leen solos al guardar la clave; si no, tocá «Verificar»"))
             if provider.wrappedValue.billing == .prepaid {
                 step(!needsFunds, "Saldo", left.map { "quedan \($0.text)" } ?? (provider.wrappedValue.unfunded ? "sin anotar: lo frenan tus topes" : "\(provider.wrappedValue.name) no deja leerlo con la clave"))
                 if needsFunds { balanceField; trustToggle }
@@ -345,8 +385,43 @@ struct ProviderSheet: View {
             toggle("Recuerdos", "Solo las fichas que vengan al caso.", provider.share.memory)
             if provider.wrappedValue.share.memory { toggle("Pedazos de otras charlas", "Solo los que vengan al caso.", provider.share.pastChats) }
             toggle("Indicaciones privadas", "Las que escribiste en Configuración.", provider.share.notes)
-            toggle("Archivos", "El texto de los PDF y documentos que adjuntes. Las fotos no salen.", provider.share.files)
+            toggle("Archivos", "El texto de los PDF y documentos que adjuntes.", provider.share.files)
+            if provider.wrappedValue.share.files, [.anthropic, .openai, .gemini].contains(kind) {
+                toggle("PDF enteros", "Con sus gráficos y tablas, hasta 100 páginas y 12 MB. Cuesta más que mandar solo el texto; si no entra en tu tope, va el texto.", provider.share.originals)
+            }
+            if kind != .groq, kind != .custom { toggle("Fotos", "Las que adjuntes, achicadas y sin el lugar donde se sacaron. Solo con un modelo que las mire.", provider.share.photos) }
         }
+    }
+
+    /// Lo que hace falta para que Opus 5.6 conteste, y el botón para dejarlo contestando.
+    private var opusCard: some View {
+        let config = provider.wrappedValue, opus = app.info(ProviderSheet.opus, of: config), listed = app.catalogs[id]?.contains { $0.id == ProviderSheet.opus } ?? false
+        let using = app.hybrid.mode == .manual && app.hybrid.picked == ModelRef(provider: id, model: ProviderSheet.opus)
+        return VKCard(title: "Claude Opus 5.6", symbol: "brain", accent: VK.accent(Feature.providers.accentHex), caption: "Para lo difícil: código, documentos largos y planes. Anthropic guarda 30 días lo que le mandás a este modelo.") {
+            step(hasKey, "Clave", hasKey ? "guardada" : "falta pegarla, arriba")
+            step(listed, "Tu clave lo puede usar", listed ? "aparece en tu lista" : app.catalogs[id] == nil ? "se sabe al leer los modelos" : "no aparece en tu lista")
+            step(left != nil || config.unfunded, "Crédito", left.map { "quedan \($0.text), según lo anotado" } ?? (config.unfunded ? "sin anotar: lo frenan tus topes" : "anotalo cuando lo veas acreditado"))
+            Button { funding = Fund(provider: id, kind: .monthly, label: "Crédito mensual", amount: .zero, confirmed: false) } label: { Label("Anotar un crédito que se renueva cada mes", systemImage: "calendar.badge.plus") }
+                .buttonStyle(VKButtonStyle())
+            Button { app.testFree(id, model: opus) } label: { Label(app.checking.contains(id) ? "Probando…" : "Probar sin gastar", systemImage: "checkmark.seal") }
+                .buttonStyle(VKButtonStyle()).disabled(!hasKey || app.checking.contains(id))
+            Button { app.use(ProviderSheet.opus, of: id) } label: { Label(using ? "Opus 5.6 contesta en Manual" : "Que conteste Opus 5.6", systemImage: using ? "checkmark.circle.fill" : "arrow.right.circle") }
+                .buttonStyle(VKButtonStyle(primary: !using)).disabled(using || !hasKey || !config.enabled || app.busy)
+                .accessibilityIdentifier("usar-opus")
+        }
+        .sheet(item: $funding, onDismiss: { left = app.fundsLeft(id) }) { FundSheet(fund: $0).environmentObject(app) }
+    }
+    static let opus = "claude-opus-5-6"
+
+    private var modelsCard: some View {
+        let config = provider.wrappedValue, on = config.tools.values.reduce(0) { $0 + $1.count }
+        return VKCard(title: "Modelos y herramientas", symbol: "wrench.and.screwdriver", caption: "Entrá a cada modelo para prender sus herramientas, elegir cuánto piensa y ver qué sabe hacer.") {
+            Button { browsing = true } label: { Label(app.catalogs[id].map { $0.count == 1 ? "Ver 1 modelo" : "Ver \($0.count) modelos" } ?? "Todavía no hay lista", systemImage: "list.bullet") }
+                .buttonStyle(VKButtonStyle()).disabled(app.catalogs[id] == nil)
+                .accessibilityIdentifier("ver-modelos")
+            if on > 0 { Text(on == 1 ? "1 herramienta prendida." : "\(on) herramientas prendidas.").font(.caption).foregroundStyle(VK.muted) }
+        }
+        .sheet(isPresented: $browsing) { ModelPickerSheet(only: id).environmentObject(app) }
     }
 
     private var moneyCard: some View {
@@ -366,6 +441,9 @@ struct ProviderSheet: View {
             case .own: Text("Solo para un servidor tuyo que no cobra: VESPER no cuenta costo ni aplica topes.").font(.caption).foregroundStyle(VK.muted)
             }
             if let limit = app.keyLimits[id] { Text(limit.line).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true) }
+            if kind == .gemini {
+                toggle("Permitir consultas sin techo", "Google no deja limitar cuántas veces usa sus herramientas. Con esto prendido, en Manual una consulta con herramientas puede costar más que tu tope. Apagado, no se usan.", provider.loose)
+            }
             if kind == .xai {
                 toggle("Permitir consultas sin techo", "xAI no frena lo que el modelo piensa. Con esto prendido, en Manual una consulta puede costar más que tu tope. Apagado, VESPER le pide que no piense, y si ese modelo no puede, no la manda.", provider.loose)
             }
@@ -400,6 +478,8 @@ struct ProviderSheet: View {
 struct ModelPickerSheet: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    /// Solo los de este proveedor, para configurarlos.
+    var only: String? = nil
     @State private var search = ""
     @State private var pricing: Priced?
     /// Los proveedores desplegados. Vienen plegados: con varios, la lista no termina nunca.
@@ -407,7 +487,7 @@ struct ModelPickerSheet: View {
 
     private struct Priced: Identifiable { var provider: String; var model: ModelInfo; var id: String { provider + model.id } }
 
-    private var ready: [ProviderConfig] { app.hybrid.providers.filter(\.enabled) }
+    private var ready: [ProviderConfig] { app.hybrid.providers.filter { only == nil ? $0.enabled : $0.id == only } }
     private var wanted: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -436,10 +516,10 @@ struct ModelPickerSheet: View {
             .background(VK.bg.ignoresSafeArea())
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar en todos")
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .navigationTitle("Modelo de afuera")
+            .navigationTitle(only == nil ? "Modelo de afuera" : "Modelos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
-            .sheet(item: $pricing) { PriceSheet(provider: $0.provider, model: $0.model).environmentObject(app).presentationDetents([.medium]) }
+            .sheet(item: $pricing) { ModelSheet(provider: $0.provider, model: $0.model).environmentObject(app) }
         }
         .onAppear {
             if ready.count == 1 { open = [ready[0].id] }
@@ -486,18 +566,17 @@ struct ModelPickerSheet: View {
     private func row(_ model: ModelInfo, _ provider: ProviderConfig) -> some View {
         let chosen = app.pickedModel.map { $0.provider.id == provider.id && $0.model.id == model.id } ?? false, star = provider.favorites.contains(model.id)
         return HStack(spacing: VK.Space.s) {
-            Button { pick(model.id, provider) } label: {
+            Button { if only == nil { pick(model.id, provider) } else { pricing = Priced(provider: provider.id, model: model) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.name).foregroundStyle(VK.text)
                     Text(detail(model, provider)).font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .accessibilityLabel("Usar \(model.name)")
+            .accessibilityLabel(only == nil ? "Usar \(model.name)" : "Configurar \(model.name)")
             if chosen { Image(systemName: "checkmark").foregroundStyle(VK.venusText) }
-            if provider.billing.chargesMoney {
-                Button { pricing = Priced(provider: provider.id, model: model) } label: { Image(systemName: "dollarsign.circle").foregroundStyle(VK.muted) }.accessibilityLabel("Precio de \(model.name)")
-            }
+            Button { pricing = Priced(provider: provider.id, model: model) } label: { Image(systemName: "slider.horizontal.3").foregroundStyle((provider.tools[model.id] ?? []).isEmpty ? VK.muted : VK.venusText) }
+                .accessibilityLabel("Herramientas y ajustes de \(model.name)")
             Button { toggleStar(model.id, provider.id) } label: { Image(systemName: star ? "star.fill" : "star").foregroundStyle(star ? VK.warn : VK.muted) }
                 .accessibilityLabel(star ? "Quitar de favoritos" : "Marcar como favorito")
         }
@@ -526,6 +605,102 @@ struct ModelPickerSheet: View {
         guard let i = app.hybrid.providers.firstIndex(where: { $0.id == provider }) else { return }
         if let j = app.hybrid.providers[i].favorites.firstIndex(of: model) { app.hybrid.providers[i].favorites.remove(at: j) } else { app.hybrid.providers[i].favorites.append(model) }
     }
+}
+
+/// Un modelo por dentro: qué sabe hacer, sus herramientas, cuánto piensa y cuánto cuesta.
+struct ModelSheet: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let provider: String
+    let model: ModelInfo
+    @State private var pricing = false
+
+    private var config: ProviderConfig { app.hybrid.provider(provider) ?? ProviderConfig(kind: .custom, id: provider) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: VK.Space.l) {
+                    toolsCard
+                    effortCard
+                    factsCard
+                }
+                .padding(VK.Space.m)
+            }
+            .background(VK.bg.ignoresSafeArea())
+            .navigationTitle(model.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } } }
+            .sheet(isPresented: $pricing) { PriceSheet(provider: provider, model: model).environmentObject(app).presentationDetents([.medium]) }
+        }
+    }
+
+    private var toolsCard: some View {
+        let offers = NativeTool.offers(config.kind, model.id)
+        return VKCard(title: "Habilidades y herramientas", symbol: "wrench.and.screwdriver", caption: "Las ejecuta \(config.name) en sus servidores. Vienen apagadas. El modelo decide cuándo usarlas, y VESPER aparta el costo máximo antes de mandar.") {
+            if offers.isEmpty { Text("Este modelo no tiene herramientas propias que VESPER pueda usar con un costo conocido.").font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true) }
+            ForEach(offers, id: \.tool) { offer in
+                Toggle(isOn: Binding(get: { config.tools[model.id]?.contains(offer.tool) ?? false }, set: { set(offer.tool, $0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(offer.tool.title, systemImage: offer.tool.symbol).foregroundStyle(VK.text)
+                        Text(offer.detail).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                        if !offer.capped, !config.loose { Text("Para usarla, prendé «Permitir consultas sin techo» en la ficha de \(config.name).").font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }
+                    }
+                }
+                .tint(VK.venus)
+                .accessibilityIdentifier("herramienta-\(offer.tool.rawValue)")
+            }
+            if !offers.isEmpty { Text("Como mucho \(SpendQuote.mostUses) usos por respuesta, o menos si no entran en tu tope por consulta.").font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true) }
+            if let missing = NativeTool.missing(config.kind) { Text(missing).font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    @ViewBuilder private var effortCard: some View {
+        if let efforts = model.efforts, !efforts.isEmpty {
+            VKCard(title: "Cuánto piensa", symbol: "brain", caption: "Lo que piensa se cobra como respuesta. Vale para Manual.") {
+                Picker("Cuánto piensa", selection: Binding(get: { config.efforts[model.id] }, set: { set($0) })) {
+                    Text("Como el general (\((model.closest(to: app.hybrid.effort) ?? app.hybrid.effort).title.lowercased()))").tag(Effort?.none)
+                    ForEach(efforts, id: \.self) { Text($0.title).tag(Effort?.some($0)) }
+                }
+                .tint(VK.venusText)
+            }
+        }
+    }
+
+    private var factsCard: some View {
+        VKCard(title: "Qué sabe hacer", symbol: "info.circle") {
+            fact("Mirar fotos", model.seesPhotos(config.kind) ? "sí" : model.sees == false ? "no" : "no se sabe: no se las mando")
+            fact("Leer PDF enteros", model.readsPDF(config.kind) ? "sí" : "no, recibe solo el texto")
+            if let context = model.context { fact("Contexto", context >= 1_000_000 ? "1 millón de tokens" : "\(context / 1000) mil tokens") }
+            if let most = model.maxOutput { fact("Respuesta más larga", "\(most / 1000) mil tokens") }
+            if let retires = model.retires { fact("Deja de funcionar", retires) }
+            if config.kind == .anthropic, model.id.hasPrefix("claude-opus-5-6") { Text("Anthropic guarda 30 días lo que recibe este modelo.").font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }
+            if config.billing.chargesMoney {
+                let price = config.prices[model.id] ?? model.price
+                fact("Precio por millón", price.map { "entra \(MoneyField.plain($0.input)), sale \(MoneyField.plain($0.output)) US$" } ?? "no se publica")
+                Button("Corregir el precio") { pricing = true }.buttonStyle(VKButtonStyle())
+            }
+        }
+    }
+
+    private func fact(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.footnote).foregroundStyle(VK.muted)
+            Spacer()
+            Text(value).font(.footnote).foregroundStyle(VK.text).multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func change(_ body: (inout ProviderConfig) -> Void) { if let i = app.hybrid.providers.firstIndex(where: { $0.id == provider }) { body(&app.hybrid.providers[i]) } }
+    private func set(_ tool: NativeTool, _ on: Bool) {
+        change { p in
+            var now = p.tools[model.id] ?? []
+            now.removeAll { $0 == tool }
+            if on { now.append(tool) }
+            p.tools[model.id] = now.isEmpty ? nil : now
+        }
+    }
+    private func set(_ effort: Effort?) { change { $0.efforts[model.id] = effort } }
 }
 
 /// El precio de un modelo, si no se conoce o cambió.

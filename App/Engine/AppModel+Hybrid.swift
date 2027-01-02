@@ -35,6 +35,30 @@ extension AppModel {
         return ModelTable.complete(ModelInfo(id: real, name: real), kind: provider.kind)
     }
 
+    /// Las fotos salen solo si quien contesta es de afuera, las puede mirar y tiene permiso. Con un modelo del iPhone que las mira, en Automático se quedan.
+    var photosGoOut: Bool {
+        guard hybrid.online, hybridRunner != nil else { return false }
+        switch hybrid.mode {
+        case .local: return false
+        case .manual: return pickedModel.map { $0.provider.enabled && $0.provider.share.photos && $0.model.seesPhotos($0.provider.kind) } ?? false
+        case .automatic, .hybrid:
+            if let entry = activeModel, projectorPath(of: entry) != nil { return false }
+            return options(hybrid).contains { provider, models in provider.share.photos && models.contains { $0.seesPhotos(provider.kind) } }
+        }
+    }
+
+    /// Hace falta guardar el PDF tal cual: alguien tiene permiso para recibirlo.
+    var keepsOriginals: Bool { hybrid.online && hybrid.providers.contains { $0.enabled && $0.share.files && $0.share.originals } }
+
+    /// Las fotos y los PDF de un mensaje, listos para viajar.
+    private func media(photos: [String], originals: [(file: String, name: String, pages: Int)], large: Bool) async -> [RemoteMedia] {
+        let pictures = photos.prefix(10).compactMap { attachmentURL($0) }, papers = originals.compactMap { one in attachmentURL(one.file).map { ($0, one.name, one.pages) } }
+        return await Task.detached(priority: .userInitiated) {
+            pictures.compactMap { ImagePixels.packed($0, side: large ? 2400 : 1568) }
+                + papers.compactMap { url, name, pages in (try? Data(contentsOf: url)).map { RemoteMedia(kind: .pdf, base64: $0.base64EncodedString(), name: name, ceiling: max(1, pages) * RemoteMedia.pageCeiling) } }
+        }.value
+    }
+
     /// Manual: por qué el elegido no va a contestar, dicho antes de mandar. `nil`: nada a la vista que lo frene.
     func refreshManual() {
         let now = manualTrouble()
@@ -49,7 +73,7 @@ extension AppModel {
         guard provider.enabled else { return ManualProblem(text: "\(provider.name) está apagado.", provider: provider.id) }
         if provider.needsKey, !ProviderKeys.has(provider) { return ManualProblem(text: "Falta la clave de \(provider.name).", provider: provider.id) }
         let effort: Effort?
-        switch ThinkingRule.choose(model, wanted: model.closest(to: s.effort), loose: provider.loose) {
+        switch ThinkingRule.choose(model, wanted: model.closest(to: provider.efforts[model.id] ?? s.effort), loose: provider.loose) {
         case .send(let level, _): effort = level
         case .refuse: return ManualProblem(text: "\(provider.name) no deja ponerle techo a lo que piensa \(model.name). Si lo querés igual, permitilo en su ficha.", provider: provider.id)
         }
@@ -108,11 +132,13 @@ extension AppModel {
         let s = hybrid
         outsideTimedOut = false
         guard s.online, s.mode != .local, job.prefill == nil else { return false }
+        var pictures: [String] = []
         func home(_ why: String, missed: String? = nil) -> Bool {
-            if activeModel != nil {
+            if activeModel != nil, pictures.isEmpty || !job.images.isEmpty {
                 archive.update(job.replyID) { $0.route = RouteStamp(mode: s.mode, outside: false, why: why, missed: missed) }
                 return false
             }
+            if !pictures.isEmpty { return closed(job, (missed ?? "No mandé las fotos: " + why + (why.hasSuffix(".") ? "" : ".")) + " Para que las mire el modelo del iPhone, pasá a Local y mandalas de nuevo.") }
             return closed(job, missed ?? "No hay quién conteste: \(why).")
         }
         guard let runner = hybridRunner else { return home("el registro de gastos no abrió, y sin él no mando nada") }
@@ -120,7 +146,10 @@ extension AppModel {
         guard let thread = archive.active, let reply = thread.messages.firstIndex(where: { $0.id == job.replyID }),
               let user = thread.messages[..<reply].last(where: { $0.role == .user }) else { return false }
         // «Retomar» una pregunta con fotos rearma el pedido sin ellas: también se queda.
-        guard (user.photos ?? []).isEmpty else { return home("las fotos las mira solo el modelo del iPhone") }
+        if let photos = user.photos, !photos.isEmpty {
+            guard photosGoOut else { return home("las fotos las mira solo el modelo del iPhone") }
+            pictures = photos
+        }
         liveNote = "Viendo quién contesta…"
 
         // Un pedido claro a una herramienta se resuelve igual que siempre: la app pregunta y no sale nada.
@@ -147,12 +176,25 @@ extension AppModel {
         if conversationOpen { notes.append(Farewell.instruction) }
         if let text = job.classify, ToolRouter.worthAsking(text) { notes.append(ActionClaim.instruction) }
         let today = ClockLine.today(now: Date(), timeZone: .current)
+        // Fotos y PDF se preparan una sola vez, y solo si alguno los puede recibir.
+        let papers = (user.files ?? []).compactMap { file in file.original.map { (file: $0, name: file.name, pages: file.pages ?? 1) } }
+        let choices = options(s)
+        let wholeTravels = !papers.isEmpty && choices.contains { $0.0.share.files && $0.0.share.originals && $0.1.contains { [kind = $0.0.kind] in $0.readsPDF(kind) } }
+        if !pictures.isEmpty || wholeTravels { liveNote = pictures.isEmpty ? "Preparando el PDF…" : "Preparando las fotos…" }
+        let carried = pictures.isEmpty && !wholeTravels ? [] : await media(photos: pictures, originals: wholeTravels ? papers : [], large: s.preference == .quality)
+        let shots = carried.filter { $0.kind == .jpeg }, sheets = carried.filter { $0.kind == .pdf }
+        if shots.count != min(10, pictures.count) { return home("no pude leer las fotos guardadas") }
+        liveNote = "Viendo quién contesta…"
         var packed: [String: Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError>] = [:]
         var brief: PhoneBrief?
-        func pack(_ provider: ProviderConfig) -> Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError> {
-            if let done = packed[provider.id] { return done }
+        /// - Parameter whole: con los PDF enteros en lugar de su texto.
+        func pack(_ provider: ProviderConfig, whole: Bool = false) -> Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError> {
+            let slot = provider.id + (whole ? "|entero" : "")
+            if let done = packed[slot] { return done }
             let found = provider.share.pastChats ? wide : cards
-            var source = RemoteContext.Source(history: RemoteContext.history(thread, through: user.id, files: provider.share.files), today: today)
+            var source = RemoteContext.Source(history: RemoteContext.history(thread, through: user.id, files: provider.share.files, whole: whole ? Set(papers.map(\.file)) : []), today: today)
+            source.media = shots + (whole ? sheets : [])
+            source.steady = provider.kind == .anthropic
             if let brief, provider.share.summary {
                 source.summary = brief.block
                 source.brief = true
@@ -172,7 +214,7 @@ extension AppModel {
                 let (prompt, sent) = try RemoteContext.build(source, share: provider.share, maxTokens: s.maxContext + (files > 0 ? attached / 3 : 0))
                 made = .success((prompt, sent, provider.share.memory ? found : .none))
             } catch { made = .failure(error as? VesperError ?? VesperError("error", "No pude armar el pedido.")) }
-            packed[provider.id] = made
+            packed[slot] = made
             return made
         }
 
@@ -187,29 +229,38 @@ extension AppModel {
             ready = [:]
             list = []
             if s.mode == .manual, let picked = pickedModel, !picked.provider.enabled { refused = "\(picked.provider.name) está apagado en Proveedores." }
-            for (provider, models) in options(s) {
+            for (provider, models) in choices {
                 if provider.needsKey, !ProviderKeys.has(provider) { refused = refused ?? "Falta la clave de \(provider.name)."; continue }
                 if s.mode != .manual, runner.isResting(provider.id) { refused = refused ?? "\(provider.name) está fallando; lo pruebo más tarde."; continue }
-                let prompt: RemotePrompt, sent: SentReceipt
-                switch pack(provider) {
-                case .success(let made): prompt = made.0; sent = made.1
-                case .failure(let why): refused = refused ?? why.message; continue
-                }
+                if case .failure(let why) = pack(provider) { refused = refused ?? why.message; continue }
                 let slot = runner.ledger.slots(of: provider.id).first { $0.left > .zero }
                 for model in models {
+                    if !shots.isEmpty, !model.seesPhotos(provider.kind) { refused = refused ?? "\(model.name) no mira fotos."; continue }
                     let effort: Effort?
                     // Si el proveedor no frena lo que piensa, el tope no se puede asegurar: se le pide que no piense, o no se manda.
-                    switch ThinkingRule.choose(model, wanted: self.effort(model, gauge: gauge, settings: s), loose: s.mode == .manual && provider.loose) {
+                    switch ThinkingRule.choose(model, wanted: self.effort(model, of: provider.id, gauge: gauge, settings: s), loose: s.mode == .manual && provider.loose) {
                     case .send(let level, let lowered): effort = level; if lowered { calm.insert(provider.id + "|" + model.id) }
                     case .refuse:
                         refused = refused ?? "\(provider.name) no deja ponerle techo a lo que piensa \(model.name): podría costar más que tu tope. Si lo querés igual, permitilo en la ficha de \(provider.name)."
                         continue
                     }
-                    switch SpendQuote.make(provider, model, prompt: prompt, answer: job.answerCap ?? s.maxAnswer, effort: effort, settings: s) {
+                    // Con las páginas ya buscadas por la app no hace falta que vuelva a buscar. Las que no se pueden limitar, solo cuando la persona eligió el modelo.
+                    let tools = NativeTool.active(provider, model.id).filter { (job.evidence == nil || $0.tool != .search) && ($0.capped || s.mode == .manual) }
+                    // Primero con el PDF entero. Si así no entra en el tope, con su texto.
+                    let whole = !sheets.isEmpty && provider.share.originals && model.readsPDF(provider.kind)
+                    var made: (RemotePrompt, SentReceipt, MemoryEngine.Recall)?, offer: Result<SpendQuote, SpendBlock>?
+                    for entire in whole ? [true, false] : [false] {
+                        guard let one = try? pack(provider, whole: entire).get() else { continue }
+                        made = one
+                        offer = SpendQuote.make(provider, model, prompt: one.0, answer: job.answerCap ?? s.maxAnswer, effort: effort, settings: s, tools: tools)
+                        if case .success(let quote)? = offer, runner.ledger.check(provider, ceiling: quote.ceiling, settings: s) == nil { break }
+                    }
+                    guard let made, let offer else { continue }
+                    switch offer {
                     case .failure(let block): refused = refused ?? block.message
                     case .success(let quote):
                         if let block = runner.ledger.check(provider, ceiling: quote.ceiling, settings: s) { refused = refused ?? block.message; continue }
-                        ready[provider.id + "|" + model.id] = HybridAttempt(provider: provider, model: model, prompt: prompt, sent: sent, effort: effort, quote: quote)
+                        ready[provider.id + "|" + model.id] = HybridAttempt(provider: provider, model: model, prompt: made.0, sent: made.1, effort: effort, quote: quote, tools: quote.uses > 0 ? tools : [])
                         let speed = runner.ledger.speed(provider.id, model.id)
                         list.append(RouteCandidate(provider: provider, model: model, ceiling: quote.ceiling, expiresIn: slot?.days(from: Date()),
                                                    seconds: speed.map { Double($0.firstMs) / 1000 + 400 / max(1, $0.perSecond) }))
@@ -218,7 +269,7 @@ extension AppModel {
             }
         }
         gather()
-        var state = RouteState(hasLocal: activeModel != nil, connected: reach.connected || list.contains { $0.provider.isLocal }, needsMemory: !cards.items.isEmpty, hasFiles: files > 0)
+        var state = RouteState(hasLocal: activeModel != nil && pictures.isEmpty, connected: reach.connected || list.contains { $0.provider.isLocal }, needsMemory: !cards.items.isEmpty, hasFiles: files > 0)
         state.strained = Self.strained()
         state.tooLongForLocal = (typed.utf8.count + attached) / 3 > max(1000, settings.contextSize - settings.maxOutputTokens - 400)
 
@@ -243,6 +294,8 @@ extension AppModel {
         if let first = attempts.first, calm.contains(first.provider.id + "|" + first.model.id), s.mode == .manual { why += ", y sin pensar para no pasar tu tope" }
         if attempts.first?.model.price?.source == .assumed { why += ", con un precio supuesto alto porque no conozco el suyo" }
 
+        if let first = attempts.first, first.quote.toolless { why += ", sin sus herramientas porque no entraban en tu tope por consulta" }
+
         outside = true
         defer { outside = false }
         // Si se sale de la app, iOS da unos segundos para terminar de escuchar. Después se corta y queda lo escrito.
@@ -259,6 +312,7 @@ extension AppModel {
         let work = Task { () -> HybridRunner.Outcome in
             await runner.run(attempts, settings: s, thread: thread.id, message: job.replyID, key: { ProviderKeys.value(for: $0) }, cancelled: { flag.isCancelled },
                              onStart: { attempt in await MainActor.run { self.waiting(for: attempt, replyID: job.replyID) } },
+                             onTool: { what in await MainActor.run { if self.streamingID == job.replyID { self.liveNote = what } } },
                              onText: { text in await MainActor.run { self.showOutside(text, id: job.replyID) } })
         }
         remoteTask = Task { await withTaskCancellationHandler { _ = await work.value } onCancel: { work.cancel() } }
@@ -269,7 +323,7 @@ extension AppModel {
         case .nobody(let text, let failures):
             for failure in failures { diag.record(DiagEvent(kind: .replyFailed, code: failure.code)) }
             if flag.isCancelled { return stopped(job) }
-            if s.fallbackLocal, activeModel != nil {
+            if s.fallbackLocal, activeModel != nil, pictures.isEmpty {
                 liveNote = nil
                 streamingText = ""
                 return home("el de afuera no contestó", missed: text)
@@ -327,9 +381,11 @@ extension AppModel {
         }
     }
 
-    private func effort(_ model: ModelInfo, gauge: TaskGauge, settings s: HybridSettings) -> Effort? {
-        if s.mode == .manual { return model.closest(to: s.effort) }
-        return gauge.level == .hard ? model.closest(to: s.preference == .quality ? .medium : .low) : model.least
+    private func effort(_ model: ModelInfo, of provider: String, gauge: TaskGauge, settings s: HybridSettings) -> Effort? {
+        if s.mode == .manual { return model.closest(to: s.provider(provider)?.efforts[model.id] ?? s.effort) }
+        guard gauge.level == .hard else { return model.least }
+        let deep: [Effort] = [.medium, .high, .xhigh, .max]
+        return model.closest(to: s.preference == .saving ? .low : deep.contains(s.effort) ? s.effort : s.preference == .quality ? .medium : .low)
     }
 
     static func strained() -> Bool {
@@ -379,6 +435,7 @@ extension AppModel {
         archive.update(job.replyID) {
             $0.modelName = reply.modelName
             $0.recalled = recalled.items.isEmpty ? nil : recalled.items
+            if !reply.sources.isEmpty { $0.sources = ($0.sources ?? []) + reply.sources.map { SearchSource(title: $0.title, url: $0.url) } }
             $0.route = RouteStamp(mode: mode, outside: true, provider: reply.providerName, model: reply.modelName, why: why, cost: reply.cost, costNote: reply.state.title, sent: reply.sent,
                                   missed: reply.missed.isEmpty ? nil : reply.missed.joined(separator: " "))
         }
@@ -450,6 +507,30 @@ extension AppModel {
                 providerNotes[id] = (error as? ProviderFailure)?.hiding(key).message ?? (error as? VesperError)?.message ?? "No pude hablar con \(provider.name)."
             }
         }
+    }
+
+    /// Le pregunta a Anthropic cuánto mide un «Hola». Prueba la clave y el modelo sin gastar: contar no se cobra.
+    func testFree(_ id: String, model: ModelInfo) {
+        guard let provider = hybrid.provider(id), provider.kind == .anthropic, !checking.contains(id) else { return }
+        guard hybrid.online else { providerNotes[id] = "Primero prendé «Usar modelos de afuera»."; return }
+        guard let key = ProviderKeys.value(for: provider) else { providerNotes[id] = "Falta la clave."; return }
+        checking.insert(id)
+        providerNotes[id] = nil
+        Task {
+            defer { checking.remove(id) }
+            do {
+                let call = try ProviderWire.countCall(provider, model: model, prompt: RemotePrompt(system: Persona.remoteSystem, turns: [PromptMessage(role: .user, content: "Hola")]))
+                let data = try await ProviderClient().fetch(call, auth: ProviderWire.auth(provider.kind, key: key), name: provider.name, kind: provider.kind)
+                providerNotes[id] = ProviderWire.counted(data).map { "\(model.name) contesta con tu clave. No gasté nada: solo contó \($0) tokens. Esto no comprueba que haya crédito." } ?? "\(provider.name) contestó algo que no entiendo."
+            } catch { providerNotes[id] = (error as? ProviderFailure)?.hiding(key).message ?? (error as? VesperError)?.message ?? "No pude hablar con \(provider.name)." }
+        }
+    }
+
+    /// Lo deja contestando: en Manual, con ese modelo.
+    func use(_ model: String, of provider: String) {
+        hybrid.picked = ModelRef(provider: provider, model: model)
+        setMode(.manual)
+        refreshManual()
     }
 
     func saveKey(_ value: String, for id: String) -> Bool {

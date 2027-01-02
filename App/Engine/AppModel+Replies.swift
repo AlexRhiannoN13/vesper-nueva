@@ -159,7 +159,7 @@ extension AppModel {
         guard let report = fit.report else { return }
         archive.update(userID) { message in
             message.files = fit.files.enumerated().map { index, file in
-                ChatFile(name: file.name, pages: file.pages, text: file.body, keptChars: file.body.count, totalChars: stored[index].totalChars)
+                ChatFile(name: file.name, pages: file.pages, text: file.body, keptChars: file.body.count, totalChars: stored[index].totalChars, original: stored[index].original)
             }
         }
         saveChats()

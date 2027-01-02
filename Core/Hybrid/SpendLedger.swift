@@ -194,12 +194,14 @@ final class SpendLedger: @unchecked Sendable {
         var input = 0
         var cached = 0
         var output = 0
+        /// Parte de `output` que fue pensar.
+        var reasoning = 0
     }
 
     private func totals(_ condition: String, _ values: [Database.Value]) -> Totals {
-        guard let row = (try? db.rows("SELECT COALESCE(SUM(cost),0),COUNT(*),COALESCE(SUM(input+cache_write),0),COALESCE(SUM(cached),0),COALESCE(SUM(output),0) FROM entries WHERE state<>'void' AND \(condition)", values))?.first else { return Totals() }
+        guard let row = (try? db.rows("SELECT COALESCE(SUM(cost),0),COUNT(*),COALESCE(SUM(input+cache_write),0),COALESCE(SUM(cached),0),COALESCE(SUM(output),0),COALESCE(SUM(reasoning),0) FROM entries WHERE state<>'void' AND \(condition)", values))?.first else { return Totals() }
         func n(_ i: Int) -> Int { Int(row[i].int ?? 0) }
-        return Totals(cost: Money(nano: row[0].int ?? 0), queries: n(1), input: n(2), cached: n(3), output: n(4))
+        return Totals(cost: Money(nano: row[0].int ?? 0), queries: n(1), input: n(2), cached: n(3), output: n(4), reasoning: n(5))
     }
 
     func today(_ provider: String? = nil, now: Date = Date()) -> Totals { since(calendar.startOfDay(for: now), provider) }

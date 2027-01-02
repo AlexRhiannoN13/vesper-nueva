@@ -975,12 +975,13 @@ struct ChatScreen: View {
         readingFile = "Leyendo…"
         Task {
             var notes: [String] = []
+            let keep = app.keepsOriginals ? app.attachmentsDir : nil
             for url in urls {
                 let name = url.lastPathComponent
                 readingFile = "Leyendo \(name)…"
                 do {
                     let reading = try await Task.detached(priority: .userInitiated) {
-                        try await DocumentReader.read(url) { page, total in
+                        try await DocumentReader.read(url, keep: keep) { page, total in
                             Task { @MainActor in readingFile = "Reconociendo el texto de \(name): página \(page) de \(total)" }
                         }
                     }.value

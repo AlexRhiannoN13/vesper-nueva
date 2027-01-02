@@ -134,27 +134,48 @@ struct SpendQuote: Equatable, Sendable {
     var ceiling: Money
     /// Se pidió menos de lo configurado para no pasar el tope.
     var trimmed = false
+    /// Cuántas veces puede usar las herramientas del proveedor.
+    var uses = 0
+    /// Había herramientas prendidas y no entraban en el tope.
+    var toolless = false
 
-    /// Lugar para pensar, aparte de la respuesta.
-    static let thinkingRoom = 4096
+    /// Lugar para pensar, aparte de la respuesta. Cuanto más se le pide, más necesita: si no alcanza, no llega a contestar.
+    static func thinkingRoom(_ effort: Effort?) -> Int {
+        switch effort {
+        case Effort.none?: return 0
+        case nil, .minimal, .low: return 4096
+        case .medium: return 8192
+        case .high: return 16_384
+        case .xhigh: return 32_768
+        case .max: return 48_000
+        }
+    }
     /// Cuando el proveedor no frena lo que el modelo piensa, se aparta esto. Es una estimación: no es una garantía.
     static let looseThinking = 24_000
     static let least = 400
+    /// Cuántas veces se dejan usar en una consulta, si entra en el tope.
+    static let mostUses = 4
 
-    static func make(_ provider: ProviderConfig, _ model: ModelInfo, prompt: RemotePrompt, answer: Int, effort: Effort?, settings: HybridSettings) -> Result<SpendQuote, SpendBlock> {
+    static func make(_ provider: ProviderConfig, _ model: ModelInfo, prompt: RemotePrompt, answer: Int, effort: Effort?, settings: HybridSettings, tools: [NativeTool.Offer] = []) -> Result<SpendQuote, SpendBlock> {
         let thinks = (model.thinks ?? false) && effort != Effort.none
-        var most = answer + (thinks ? thinkingRoom : 0)
+        var most = answer + (thinks ? thinkingRoom(effort) : 0)
         if let limit = model.maxOutput { most = min(most, limit) }
         let input = prompt.ceilingTokens
         if let context = model.context { most = min(most, max(least, context - prompt.roughTokens - 200)) }
-        guard provider.billing.chargesMoney else { return .success(SpendQuote(maxOutput: most, ceiling: .zero)) }
+        guard provider.billing.chargesMoney else { return .success(SpendQuote(maxOutput: most, ceiling: .zero, uses: tools.isEmpty ? 0 : mostUses)) }
         guard let price = provider.prices[model.id] ?? model.price else {
             return .failure(SpendBlock(reason: .noPrice, message: "No sé cuánto cobra \(provider.name) por \(model.name). Escribí el precio en Proveedores para usarlo" + (provider.kind == .custom ? ", o elegí «Sin costo» en su ficha si es tuyo y no cobra." : ".")))
         }
         let loose = thinks && !model.capsThinking ? looseThinking : 0
-        func ceiling(_ out: Int) -> Money { price.worst(input: input, output: out + loose) }
-        var quote = SpendQuote(maxOutput: most, ceiling: ceiling(most))
+        var uses = tools.isEmpty ? 0 : mostUses
+        let page = tools.map(\.tokens).max() ?? 0, each = tools.map(\.each).max() ?? .zero
+        // Con herramientas el proveedor vuelve a leer todo en cada paso, con lo que trajo la anterior: se cuenta la suma.
+        func ceiling(_ out: Int) -> Money {
+            price.worst(input: (0...uses).reduce(0) { $0 + input + $1 * page }, output: out + loose) + Money(nano: each.nano * Int64(uses))
+        }
         let caps = [provider.budget.perRequest, settings.budget.perRequest].compactMap { $0 }
+        if let cap = caps.min() { while uses > 0, ceiling(min(most, thinks ? 1500 : least)) > cap { uses -= 1 } }
+        var quote = SpendQuote(maxOutput: most, ceiling: ceiling(most), uses: uses, toolless: !tools.isEmpty && uses == 0)
         guard let cap = caps.min(), quote.ceiling > cap else { return .success(quote) }
         // Se acorta la respuesta hasta que entre. Con pensamiento, abajo de cierto largo no llega a contestar.
         let floor = thinks ? 1500 : least
@@ -166,7 +187,7 @@ struct SpendQuote: Equatable, Sendable {
             let middle = (low + high + 1) / 2
             if ceiling(middle) <= cap { low = middle } else { high = middle - 1 }
         }
-        quote = SpendQuote(maxOutput: low, ceiling: ceiling(low), trimmed: true)
+        quote = SpendQuote(maxOutput: low, ceiling: ceiling(low), trimmed: true, uses: uses, toolless: quote.toolless)
         return .success(quote)
     }
 }

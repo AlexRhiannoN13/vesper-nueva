@@ -38,6 +38,18 @@ extension AppModel {
             post(text: text, entry: entry, files: usableFiles, summaryShape: summaryShape, summaryWords: summaryWords)
             return
         }
+        // El elegido de afuera las puede mirar y tiene permiso: van con la pregunta. Si no, las mira el iPhone.
+        if photosGoOut {
+            let photos = images.compactMap { storeJPEG($0) }
+            guard photos.count == images.count else {
+                notice = "No pude leer las fotos."
+                return
+            }
+            begin()
+            accepted()
+            post(text: text, entry: entry, photos: photos, files: usableFiles, summaryShape: summaryShape, summaryWords: summaryWords)
+            return
+        }
         guard let entry else {
             notice = "Las fotos las mira el modelo del iPhone. Importá uno en Modelos."
             return
@@ -373,7 +385,7 @@ extension AppModel {
 
     private func post(text: String, entry: ModelEntry?, photos: [String] = [], bitmaps: [VisionBitmap] = [], files: [OutgoingFile] = [],
                       summaryShape: String? = nil, summaryWords: Int? = nil, reserveTokens: Int = 0, clock: String? = nil, notes: [String] = []) {
-        let stored = files.map { ChatFile(name: $0.name, pages: $0.pages, text: $0.body, keptChars: $0.body.count, totalChars: $0.body.count) }
+        let stored = files.map { ChatFile(name: $0.name, pages: $0.pages, text: $0.body, keptChars: $0.body.count, totalChars: $0.body.count, original: $0.original) }
         let userID = archive.append(ChatMessage(role: .user, text: text, photos: photos.isEmpty ? nil : photos, files: stored.isEmpty ? nil : stored,
                                                 summaryShape: files.isEmpty ? nil : summaryShape, summaryWords: files.isEmpty ? nil : summaryWords))
         let replyID = archive.append(ChatMessage(role: .assistant, text: "", modelName: entry?.name,

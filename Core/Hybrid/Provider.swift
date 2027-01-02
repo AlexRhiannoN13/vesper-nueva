@@ -126,6 +126,10 @@ struct SharePolicy: Codable, Equatable, Sendable {
     var notes = false
     /// Texto de los archivos adjuntos.
     var files = false
+    /// Las fotos que adjuntes. Hace falta un modelo que las mire.
+    var photos = false
+    /// El PDF entero, con gráficos y tablas, en vez de solo su texto.
+    var originals = false
 
     static let historyChoices = [0, 2, 4, 6, 10, 16, 24]
 
@@ -138,6 +142,8 @@ struct SharePolicy: Codable, Equatable, Sendable {
         pastChats = (try? c.decodeIfPresent(Bool.self, forKey: .pastChats)) ?? nil ?? false
         notes = (try? c.decodeIfPresent(Bool.self, forKey: .notes)) ?? nil ?? false
         files = (try? c.decodeIfPresent(Bool.self, forKey: .files)) ?? nil ?? false
+        photos = (try? c.decodeIfPresent(Bool.self, forKey: .photos)) ?? nil ?? false
+        originals = (try? c.decodeIfPresent(Bool.self, forKey: .originals)) ?? nil ?? false
     }
 }
 
@@ -171,6 +177,10 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
     var loose = false
     /// La persona aceptó usarlo sin anotar el saldo: lo frenan solo los topes.
     var unfunded = false
+    /// Herramientas del proveedor prendidas en cada modelo.
+    var tools: [String: [NativeTool]] = [:]
+    /// Cuánto piensa cada modelo, si se eligió uno distinto del general.
+    var efforts: [String: Effort] = [:]
 
     init(kind: ProviderKind, id: String? = nil, name: String? = nil, address: String? = nil) {
         self.id = id ?? (kind == .custom ? "propio-" + UUID().uuidString.prefix(8).lowercased() : kind.rawValue)
@@ -197,6 +207,8 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
         favorites = (try? c.decodeIfPresent([String].self, forKey: .favorites)) ?? nil ?? []
         loose = (try? c.decodeIfPresent(Bool.self, forKey: .loose)) ?? nil ?? false
         unfunded = (try? c.decodeIfPresent(Bool.self, forKey: .unfunded)) ?? nil ?? false
+        tools = (try? c.decodeIfPresent([String: [NativeTool]].self, forKey: .tools)) ?? nil ?? [:]
+        efforts = (try? c.decodeIfPresent([String: Effort].self, forKey: .efforts)) ?? nil ?? [:]
         prices = (try? c.decodeIfPresent([String: Price].self, forKey: .prices)) ?? nil ?? [:]
     }
 

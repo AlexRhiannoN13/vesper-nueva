@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 enum ImagePixels {
@@ -35,5 +36,17 @@ enum ImagePixels {
             }
         }
         return VisionBitmap(width: width, height: height, rgb: rgb)
+    }
+}
+
+extension ImagePixels {
+    /// Una foto guardada, achicada y lista para viajar. Se dibuja de nuevo: no lleva lugar, fecha ni modelo de cámara.
+    static func packed(_ url: URL, side: Int) -> RemoteMedia? {
+        autoreleasepool {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side]
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else { return nil }
+            return RemoteMedia(kind: .jpeg, base64: data.base64EncodedString(), name: url.lastPathComponent, ceiling: RemoteMedia.photoCeiling(width: image.width, height: image.height))
+        }
     }
 }

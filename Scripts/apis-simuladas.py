@@ -3,7 +3,7 @@
 Uso: apis-simuladas.py <puerto> [archivo donde anotar lo que llega]
 Cada proveedor vive en su propia carpeta: http://127.0.0.1:<puerto>/<proveedor>/…
 El nombre del modelo elige qué pasa: «bien», «sin-uso», «corta», «corta-temprano», «error-medio», «limite», «sin-saldo», «clave-mala», «caido»,
-«puerta», «lento», «redirige», «vacio», «largo», «piensa», «repite-clave». Cualquier otro nombre contesta bien.
+«puerta», «lento», «redirige», «vacio», «largo», «piensa», «repite-clave», «busca» (usa dos veces la búsqueda del proveedor). Cualquier otro nombre contesta bien.
 La clave de prueba es siempre «clave-de-prueba».
 """
 import http.server, json, sys, time
@@ -59,6 +59,18 @@ def script(wire, who, model):
         if usage:
             end.append(sse({"choices": [], "x_groq": {"id": "g", "usage": u}}) if who == "groq" else sse({"choices": [] if who != "openrouter" else [{"index": 0, "delta": {"content": ""}, "finish_reason": "stop"}], "usage": u}))
         end.append(sse("[DONE]"))
+    if model == "busca" and wire == "messages":
+        for i in range(2):
+            out.append(sse({"type": "content_block_start", "index": i, "content_block": {"type": "server_tool_use", "id": f"srv_{i}", "name": "web_search", "input": {}}}, "content_block_start"))
+        link = {"type": "web_search_result_location", "url": "https://ejemplo.com/a", "title": "Una página", "cited_text": "x"}
+        body += [sse({"type": "content_block_delta", "index": 1, "delta": {"type": "citations_delta", "citation": link}}, "content_block_delta")] * 2
+        body.append(sse({"type": "content_block_delta", "index": 1, "delta": {"type": "citations_delta", "citation": {"url": "javascript:alert(1)", "title": "mala"}}}, "content_block_delta"))
+        end = [sse({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": OUT, "server_tool_use": {"web_search_requests": 2}}}, "message_delta"), sse({"type": "message_stop"}, "message_stop")]
+    if model == "busca" and wire == "responses":
+        for i in range(2):
+            out += [sse({"type": f"response.output_item.{step}", "item": {"type": "web_search_call", "id": f"ws_{i}", "status": "completed"}}) for step in ("added", "done")]
+        said = [{"type": "message", "content": [{"type": "output_text", "text": "x", "annotations": [{"type": "url_citation", "url": "https://ejemplo.com/a", "title": "Una página"}]}]}]
+        end = [sse({"type": "response.completed", "response": {"id": "r", "output": said, "usage": u}})]
     if model == "corta":
         return out + body[:4] + [None]
     if model == "corta-temprano":

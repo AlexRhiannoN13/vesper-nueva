@@ -8,7 +8,10 @@ struct HybridAttempt: Sendable {
     var sent: SentReceipt
     var effort: Effort?
     var quote: SpendQuote
+    var tools: [NativeTool.Offer] = []
 }
+
+struct WebSource: Codable, Equatable, Sendable { var title: String; var url: String }
 
 /// Cómo salió una consulta afuera.
 struct HybridReply: Equatable, Sendable {
@@ -29,6 +32,8 @@ struct HybridReply: Equatable, Sendable {
     var failure: ProviderFailure? = nil
     /// Los que se probaron antes y no contestaron.
     var missed: [String] = []
+    /// Las páginas que citó.
+    var sources: [WebSource] = []
 
     var tokensPerSecond: Double {
         guard let firstMs, totalMs > firstMs, use.output > 0 else { return 0 }
@@ -71,7 +76,7 @@ final class HybridRunner: @unchecked Sendable {
     ///   - cancelled: la persona tocó Detener.
     ///   - onText: todo lo escrito hasta ahora.
     func run(_ attempts: [HybridAttempt], settings: HybridSettings, thread: String?, message: String?, key: @Sendable (ProviderConfig) -> String?,
-             cancelled: @Sendable () -> Bool, onStart: @Sendable (HybridAttempt) async -> Void, onText: @Sendable (String) async -> Void) async -> Outcome {
+             cancelled: @Sendable () -> Bool, onStart: @Sendable (HybridAttempt) async -> Void, onTool: @Sendable (String) async -> Void = { _ in }, onText: @Sendable (String) async -> Void) async -> Outcome {
         var missed: [String] = []
         var failures: [ProviderFailure] = []
         /// Lo que ya pudieron cobrar los que no contestaron. Todo junto tiene que entrar en el tope por consulta.
@@ -86,7 +91,7 @@ final class HybridRunner: @unchecked Sendable {
                 continue
             }
             let call: HTTPCall
-            do { call = try ProviderWire.chatCall(attempt.provider, model: attempt.model, prompt: attempt.prompt, maxOutput: attempt.quote.maxOutput, effort: attempt.effort) }
+            do { call = try ProviderWire.chatCall(attempt.provider, model: attempt.model, prompt: attempt.prompt, maxOutput: attempt.quote.maxOutput, effort: attempt.effort, tools: attempt.tools, uses: attempt.quote.uses, ceiling: attempt.quote.ceiling) }
             catch { missed.append((error as? VesperError)?.message ?? "No pude armar el pedido para \(name)."); continue }
             // Nada sale sin su lugar apartado en el libro.
             let ticket: Int64
@@ -95,7 +100,7 @@ final class HybridRunner: @unchecked Sendable {
             case .failure(let block): missed.append(block.message); continue
             }
             await onStart(attempt)
-            var reply = await one(attempt, call: call, auth: secret.map { ProviderWire.auth(attempt.provider.kind, key: $0) } ?? [:], ticket: ticket, cancelled: cancelled, onText: onText)
+            var reply = await one(attempt, call: call, auth: secret.map { ProviderWire.auth(attempt.provider.kind, key: $0) } ?? [:], ticket: ticket, cancelled: cancelled, onTool: onTool, onText: onText)
             reply.failure = reply.failure?.hiding(secret)
             if let failure = reply.failure {
                 rest(attempt.provider.id, failure)
@@ -115,13 +120,13 @@ final class HybridRunner: @unchecked Sendable {
         return .nobody(missed.isEmpty ? "No hay un modelo de afuera disponible." : missed.joined(separator: " "), failures)
     }
 
-    private func one(_ attempt: HybridAttempt, call: HTTPCall, auth: [String: String], ticket: Int64, cancelled: @Sendable () -> Bool, onText: @Sendable (String) async -> Void) async -> HybridReply {
+    private func one(_ attempt: HybridAttempt, call: HTTPCall, auth: [String: String], ticket: Int64, cancelled: @Sendable () -> Bool, onTool: @Sendable (String) async -> Void, onText: @Sendable (String) async -> Void) async -> HybridReply {
         let started = Date()
         func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
         let kind = attempt.provider.kind, name = attempt.provider.name
         var reader = StreamReader(kind: kind, name: name)
         var raw = "", first: Int?, end: HybridReply.End?, failure: ProviderFailure?
-        var status = 0, wait: String?
+        var status = 0, wait: String?, sources: [WebSource] = []
         // Hay servicios que escriben miles de palabras por segundo: la pantalla no necesita más de unas 25 por segundo.
         var shown = Date.distantPast
 
@@ -136,6 +141,8 @@ final class HybridRunner: @unchecked Sendable {
                 }
             case .finished(let why): if end == nil { end = HybridReply.End(rawValue: why) ?? .stop }
             case .failed(let why): failure = why
+            case .tool(let what): await onTool(what)
+            case .source(let title, let url): if sources.count < 40, !sources.contains(where: { $0.url == url }) { sources.append(WebSource(title: title, url: url)) }
             case .thinking, .usage: break
             }
         }
@@ -167,7 +174,12 @@ final class HybridRunner: @unchecked Sendable {
         let (cost, state) = Self.bill(attempt, use: reader.use, heard: reader.heardUse, failure: failure, silent: raw.isEmpty && !reader.heardUse)
         ledger.settle(ticket, state: state, cost: cost, use: reader.use, firstMs: first, totalMs: total)
         return HybridReply(text: visible, end: end ?? .stop, provider: attempt.provider.id, providerName: name, model: attempt.model.id, modelName: attempt.model.name, use: reader.use, cost: cost, state: state,
-                           sent: attempt.sent, firstMs: first, totalMs: total, failure: failure)
+                           sent: attempt.sent, firstMs: first, totalMs: total, failure: failure, sources: sources)
+    }
+
+    /// Lo que se cobra por usar herramientas, aparte de los tokens.
+    private static func aside(_ attempt: HybridAttempt, _ use: TokenUse) -> Money {
+        attempt.tools.reduce(.zero) { $0 + Money(nano: $1.each.nano * Int64(use.used[$1.tool] ?? 0)) }
     }
 
     /// Cuánto se anota. La regla: lo que informó el proveedor; si no, lo que dan sus números; si tampoco, el máximo apartado.
@@ -180,7 +192,7 @@ final class HybridRunner: @unchecked Sendable {
             var counted = use
             // Gemini 4 cobra por guardar en su caché y no dice cuánto guardó.
             if attempt.provider.kind == .gemini, price.cacheWrite != nil { counted.cacheWrite += counted.input; counted.input = 0 }
-            return (price.cost(counted), .counted)
+            return (price.cost(counted) + aside(attempt, use), .counted)
         }
         // Se cortó: la entrada se sabe, la salida no. Se cuenta la respuesta entera.
         var most = use

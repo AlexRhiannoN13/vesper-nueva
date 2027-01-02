@@ -14,14 +14,21 @@ enum DocumentReader {
 
     static let maxPages = 400
     static let maxOCRPages = 60
+    /// Más que esto viaja como texto: entero costaría demasiado.
+    static let maxWholePages = 100
+    static let maxWholeBytes = 12_000_000
 
     /// - Parameter progress: página actual y total, cuando hay que reconocer texto en imágenes.
-    static func read(_ url: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Reading {
+    /// - Parameter keep: la carpeta donde guardar el PDF tal cual, si algún proveedor tiene permiso para recibirlo entero.
+    static func read(_ url: URL, keep: URL? = nil, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Reading {
         let secured = url.startAccessingSecurityScopedResource()
         defer { if secured { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
         switch url.pathExtension.lowercased() {
-        case "pdf": return try await pdf(url, name: name, progress: progress)
+        case "pdf": 
+            var reading = try await pdf(url, name: name, progress: progress)
+            if let keep, let pages = reading.file.pages, pages <= maxWholePages { reading.file.original = copy(url, to: keep) }
+            return reading
         case "txt", "md", "csv", "text": return try plain(url, name: name)
         case "png", "jpg", "jpeg", "heic", "heif", "tiff", "tif":
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = thumbnail(source) else {
@@ -32,6 +39,17 @@ enum DocumentReader {
             return Reading(file: OutgoingFile(name: name, pages: nil, body: body), note: "Leí el texto de \(name) con el lector del iPhone. Puede tener errores.")
         default: throw VesperError("formato", "Se leen PDF, TXT, MD, CSV e imágenes con texto.")
         }
+    }
+
+    private static func copy(_ url: URL, to folder: URL) -> String? {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
+        guard size <= maxWholeBytes else { return nil }
+        let name = UUID().uuidString + ".pdf"
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(name))
+            return name
+        } catch { return nil }
     }
 
     private static func plain(_ url: URL, name: String) throws -> Reading {

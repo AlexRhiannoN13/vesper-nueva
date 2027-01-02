@@ -3,6 +3,18 @@ import Foundation
 /// Cuánto se le pide que piense.
 enum Effort: String, Codable, CaseIterable, Sendable {
     case none, minimal, low, medium, high, xhigh, max
+
+    var title: String {
+        switch self {
+        case .none: return "Nada"
+        case .minimal: return "Mínimo"
+        case .low: return "Poco"
+        case .medium: return "Medio"
+        case .high: return "Mucho"
+        case .xhigh: return "Muchísimo"
+        case .max: return "Máximo"
+        }
+    }
 }
 
 /// Un modelo de afuera, con lo que se sabe de él. Lo que no se sabe queda en `nil`: no se inventa.
@@ -19,6 +31,8 @@ struct ModelInfo: Codable, Equatable, Sendable, Identifiable {
     /// El largo máximo que se le pide también frena lo que piensa. Si es falso, el costo no se puede acotar antes.
     var capsThinking = true
     var retires: String? = nil
+    /// Acepta fotos, si el proveedor lo dijo.
+    var sees: Bool? = nil
 
     /// El esfuerzo más bajo que acepta.
     var least: Effort? { efforts?.first }
@@ -264,6 +278,7 @@ enum ModelList {
             info.context = whole(row["max_input_tokens"])
             info.maxOutput = whole(row["max_tokens"])
             info.retires = row["retires_at"] as? String
+            if let can = row["capabilities"] as? [String: Any], can["image_input"] != nil { info.sees = supported(can["image_input"]) }
             if let can = row["capabilities"] as? [String: Any], let effort = can["effort"] as? [String: Any] {
                 let levels = Effort.allCases.filter { supported(effort[$0.rawValue]) }
                 if !levels.isEmpty { info.efforts = levels }
@@ -282,6 +297,7 @@ enum ModelList {
             if let out = row["output_modalities"] as? [String], !out.contains("text") { return nil }
             var info = ModelInfo(id: raw, name: raw)
             info.context = whole(row["context_length"])
+            if let takes = row["input_modalities"] as? [String] { info.sees = takes.contains("image") }
             // Centavos de dólar por cada cien millones de tokens.
             func rate(_ key: String) -> Money? { whole(row[key]).map { Money(nano: Int64($0) * 100_000) } }
             if let input = rate("prompt_text_token_price"), let output = rate("completion_text_token_price"), output > .zero {
@@ -301,6 +317,7 @@ enum ModelList {
             var info = ModelInfo(id: raw, name: row["name"] as? String ?? raw)
             info.context = whole(row["context_length"])
             info.maxOutput = whole((row["top_provider"] as? [String: Any])?["max_completion_tokens"])
+            if let takes = shape?["input_modalities"] as? [String] { info.sees = takes.contains("image") }
             info.price = price(perToken: row["pricing"] as? [String: Any])
             if let thought = row["reasoning"] as? [String: Any] {
                 info.thinks = thought["default_enabled"] as? Bool ?? true

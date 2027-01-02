@@ -144,9 +144,11 @@ struct AgentEngine: Sendable {
             // El máximo de esta vuelta: la entrada entera, lo que puedan traer las búsquedas y la respuesta más larga que entre.
             let server = server.filter { $0.uses > 0 }
             var call = ClaudeCall(model: state.model, system: state.system, tools: tools.map(\.spec), server: server, messages: state.messages, maxTokens: state.limits.answer, effort: state.effort)
-            let input = inputCeiling(call, state), read = server.reduce(0) { $0 + $1.uses * ClaudeServerTool.pageTokens }
+            let input = inputCeiling(call, state), looks = server.reduce(0) { $0 + $1.uses }
+            // En cada búsqueda Claude vuelve a leer todo, con lo que trajo la anterior: se cuenta la suma.
+            let read = (0...looks).reduce(0) { $0 + input + $1 * ClaudeServerTool.pageTokens }
             let aside = server.reduce(Money.zero) { sum, one in sum + Money(nano: one.tool.priceEach.nano * Int64(one.uses)) }
-            func ceiling(_ out: Int) -> Money { price.worst(input: input + read, output: out) + aside }
+            func ceiling(_ out: Int) -> Money { price.worst(input: read, output: out) + aside }
             let room = [state.left, provider.budget.perRequest, settings.budget.perRequest].compactMap { $0 }.min() ?? state.left
             guard ceiling(Self.least) <= room else {
                 return await close(.needsMoney, "La próxima vuelta puede costar \(ceiling(Self.least).text) y quedan \(room.text). Llevás \(state.spent.text) de \(state.limits.total.text).")

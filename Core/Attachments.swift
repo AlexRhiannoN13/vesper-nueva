@@ -5,6 +5,8 @@ struct OutgoingFile: Equatable, Sendable {
     var name: String
     var pages: Int?
     var body: String
+    /// El PDF tal cual, guardado en Adjuntos, para un modelo de afuera que pueda leerlo entero.
+    var original: String? = nil
 }
 
 /// Lo que quedó guardado de un archivo. `text` es lo que el modelo llegó a ver.
@@ -14,6 +16,7 @@ struct ChatFile: Codable, Equatable, Sendable {
     var text: String
     var keptChars: Int
     var totalChars: Int
+    var original: String? = nil
 }
 
 enum SummaryShape: String, CaseIterable, Equatable, Sendable {
