@@ -177,6 +177,8 @@ final class DirectorTests: XCTestCase {
         XCTAssertEqual(sent.text.components(separatedBy: "QUJD").count, 3)
         XCTAssertFalse(sent.text.contains("vesper"))
         XCTAssertTrue(TaskPicture.filled(message) { _ in nil }.text.contains("ya no está"))
+        let big = TaskPicture.block(TaskFile(name: "b.jpg", characters: 0, width: 4096, height: 2048))
+        XCTAssertEqual(big["source"]?["tokens"]?.int, RemoteMedia.photoCeiling(width: 1568, height: 784), "se cuenta la que se manda")
         let plain: JSONValue = ["role": "user", "content": "hola"]
         XCTAssertEqual(TaskPicture.filled(plain) { _ in nil }, plain)
         XCTAssertEqual(Director.pictureName("../tapa/final.exe"), "tapa final exe.jpg")

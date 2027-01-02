@@ -103,6 +103,8 @@ struct AgentState: Codable, Equatable, Identifiable, Sendable {
     var tight: Money? = nil
     /// La frenó un tope general o el saldo: sumarle presupuesto a la tarea no alcanza.
     var walled: Bool? = nil
+    /// Las herramientas tal como se le presentaron en la primera vuelta. No cambian nunca: con otra lista, Anthropic rechaza la conversación entera.
+    var offered: [ClaudeTool]? = nil
 
     var left: Money { max(.zero, limits.total - spent) }
 }
@@ -127,6 +129,10 @@ struct AgentEngine: Sendable {
     var live: @Sendable (String) async -> Void = { _ in }
     /// Los bytes de una imagen de la tarea, en base64.
     var picture: @Sendable (String) -> String? = { _ in nil }
+    /// Cortar ya, aunque la vuelta en curso se pague igual. `nil`: se corta apenas `halt` lo dice.
+    var cut: (@Sendable () -> Bool)? = nil
+    /// Cuánto espera antes de cada reintento si Anthropic está ocupado.
+    var rests: [TimeInterval] = [3, 10, 25]
 
     static let interrupted = "No se sabe si esto llegó a hacerse: la app se cerró en el medio. Comprobalo antes de repetirlo."
     private static let least = 1_500
@@ -150,7 +156,9 @@ struct AgentEngine: Sendable {
             return state
         }
 
-        var resumes = 0
+        if state.offered == nil { state.offered = tools.map(\.spec) }
+        let offered = state.offered ?? []
+        var resumes = 0, tries = 0, nudged = false
         while true {
             tick()
             if let stop = halt() ?? (Task.isCancelled ? .paused : nil) { return await close(stop, stop == .cancelled ? "La cancelaste." : "En pausa.") }
@@ -177,7 +185,7 @@ struct AgentEngine: Sendable {
 
             // El máximo de esta vuelta: la entrada entera, lo que puedan traer las búsquedas y la respuesta más larga que entre.
             let server = server.filter { $0.uses > 0 }
-            var call = ClaudeCall(model: state.model, system: state.system, tools: tools.map(\.spec), server: server, messages: state.messages, maxTokens: state.limits.answer, effort: state.effort)
+            var call = ClaudeCall(model: state.model, system: state.system, tools: offered, server: server, messages: state.messages, maxTokens: state.limits.answer, effort: state.effort)
             var input = inputCeiling(call, state)
             let looks = server.reduce(0) { $0 + $1.uses }
             let aside = server.reduce(Money.zero) { sum, one in sum + Money(nano: one.tool.priceEach.nano * Int64(one.uses)) }
@@ -227,7 +235,9 @@ struct AgentEngine: Sendable {
             let (reader, failure, first, total) = await ask(call, secret: secret, state: &state)
             let aside2 = Money(nano: ClaudeServerTool.search.priceEach.nano * Int64(reader.searches))
             let sure = reader.heardUse && reader.use.complete
-            let cost = failure?.charge == ProviderFailure.Charge.none && !reader.heardUse ? Money.zero : sure ? price.cost(reader.use) + aside2 : most
+            // Cortada a la mitad: la entrada se sabe, la salida no. Se cuenta la respuesta más larga que podía escribir.
+            let known = reader.heardUse && server.isEmpty ? min(most, price.cost(TokenUse(input: reader.use.input, cached: reader.use.cached, cacheWrite: reader.use.cacheWrite)) + price.worst(input: 0, output: low)) : most
+            let cost = failure?.charge == ProviderFailure.Charge.none && !reader.heardUse ? Money.zero : sure ? price.cost(reader.use) + aside2 : known
             ledger.settle(ticket, state: cost == .zero && !sure ? .void : sure ? .counted : .ceiling, cost: cost, use: reader.use, firstMs: first, totalMs: total)
             state.spent = spentBefore + cost
             state.searches += reader.searches
@@ -237,6 +247,18 @@ struct AgentEngine: Sendable {
                 state.steps[last].detail = "\(reader.use.totalInput)+\(reader.use.output) tokens" + (reader.use.cached > 0 ? ", \(reader.use.cached) de caché" : "")
                 state.steps[last].title = reader.stop == .tools ? "Decidió el próximo paso" : "Escribió"
             }
+            if let failure, failure.charge == ProviderFailure.Charge.none, [.rateLimit, .overloaded].contains(failure.reason), reader.blocks.isEmpty, tries < rests.count, (failure.retryAfter ?? 0) <= 60 {
+                // No empezó y no se cobró: está ocupado. Se espera lo que pide y se prueba de nuevo.
+                let wait = max(TimeInterval(failure.retryAfter ?? 0), rests[tries])
+                tries += 1
+                state.calls -= 1
+                if let last = state.steps.lastIndex(where: { $0.kind == .model }) { state.steps[last].title = "\(provider.name) está ocupado: reintento" }
+                guard await save(state) else { return await close(.failed, "No pude guardar el avance, así que no seguí.") }
+                let until = Date().addingTimeInterval(wait)
+                while Date() < until, halt() == nil, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+                continue
+            }
+            tries = 0
             if let failure {
                 // Lo que llegó a medias no se agrega: la conversación queda como estaba y se puede reintentar.
                 let clean = failure.hiding(secret)
@@ -263,8 +285,16 @@ struct AgentEngine: Sendable {
                 if resumes > 4 { return await close(.failed, "La búsqueda no terminó.") }
             case .full: return await close(.failed, "La tarea ya no entra en el contexto del modelo.")
             default:
+                let said = reader.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if said.isEmpty {
+                    guard !nudged else { return await close(.failed, "Terminó sin escribir la respuesta.") }
+                    // Pensó y no escribió nada: se le pide una vez.
+                    nudged = true
+                    state.messages.append(["role": "user", "content": "Falta que escribas la respuesta final."])
+                    continue
+                }
                 state.steps.append(.init(kind: .answer, title: "Terminó"))
-                return await close(.done, reader.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                return await close(.done, said)
             }
         }
     }
@@ -366,6 +396,8 @@ struct AgentEngine: Sendable {
 
     /// Cuántos tokens mide el pedido, según Anthropic. Sin costo. `nil`: no contestó, y queda la cota de siempre.
     private func count(_ call: ClaudeCall, secret: String) async -> Int? {
+        var call = call
+        call.messages = call.messages.map { TaskPicture.filled($0, picture) }
         guard let base = try? provider.base().absoluteString, let url = URL(string: base + "/messages/count_tokens") else { return nil }
         let http = HTTPCall(url: url, headers: ProviderWire.headers(.anthropic).merging(["Content-Type": "application/json"]) { a, _ in a }, body: call.countBody.data)
         guard let data = try? await client.fetch(http, auth: ProviderWire.auth(.anthropic, key: secret), name: provider.name, kind: .anthropic) else { return nil }
@@ -385,7 +417,7 @@ struct AgentEngine: Sendable {
         var status = 0, wait: String?, text = "", shown = Date.distantPast
         do {
             listening: for try await part in client.stream(http, auth: ProviderWire.auth(.anthropic, key: secret), patience: patience) {
-                if halt() != nil || Task.isCancelled { failure = Self.stopped; break }
+                if stopNow() { failure = Self.stopped; break }
                 switch part {
                 case .head(let code, let after): status = code; wait = after
                 case .body(let data): failure = .from(status: status, retryAfter: wait, body: data, name: provider.name, kind: .anthropic)
@@ -405,10 +437,11 @@ struct AgentEngine: Sendable {
             }
             if failure == nil, !reader.ended, case .failed(let why) = reader.closed() { failure = why }
         } catch {
-            if halt() != nil || Task.isCancelled { failure = Self.stopped }
+            if stopNow() { failure = Self.stopped }
             else if !reader.ended { failure = .network((error as? URLError)?.code ?? .networkConnectionLost, name: provider.name) }
         }
         return (reader, failure, first, elapsed())
     }
+    private func stopNow() -> Bool { Task.isCancelled || (cut?() ?? (halt() != nil)) }
     private static let stopped = ProviderFailure(reason: .cancelled, charge: .unknown, message: "Detuviste la tarea.", code: "detenida")
 }

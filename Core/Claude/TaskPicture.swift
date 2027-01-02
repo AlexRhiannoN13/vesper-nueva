@@ -5,10 +5,13 @@ import Foundation
 enum TaskPicture {
     /// Cuántas puede ver un agente en toda su conversación. Cada vuelta las vuelve a leer.
     static let most = 20
+    /// El lado más largo de lo que se le muestra al modelo.
+    static let side = 1568
     private static let mark = "vesper"
 
     static func block(_ file: TaskFile) -> JSONValue {
-        ["type": "image", "source": ["type": .string(mark), "file": .string(file.id), "tokens": .int(Int64(RemoteMedia.photoCeiling(width: file.width ?? 0, height: file.height ?? 0)))]]
+        let wide = Double(file.width ?? 0), high = Double(file.height ?? 0), scale = min(1, Double(side) / max(1, max(wide, high)))
+        return ["type": "image", "source": ["type": .string(mark), "file": .string(file.id), "tokens": .int(Int64(RemoteMedia.photoCeiling(width: Int(wide * scale), height: Int(high * scale))))]]
     }
 
     private static func source(_ block: JSONValue) -> JSONValue? {
@@ -46,4 +49,6 @@ struct MadePicture: Equatable, Sendable {
     var data: Data
     var width: Int
     var height: Int
+    /// La misma, achicada para mostrársela al modelo. `nil`: ya es chica.
+    var small: Data? = nil
 }

@@ -32,6 +32,9 @@ struct TaskKit: Sendable {
 final class TaskSwitch: @unchecked Sendable {
     private let lock = NSLock()
     private var value: AgentStatus?
+    private var _hard = false
+    /// Cortar la vuelta en curso. Si no, se la deja terminar: ya está paga.
+    var hard: Bool { get { lock.withLock { _hard } } set { lock.withLock { _hard = newValue } } }
     var now: AgentStatus? { get { lock.withLock { value } } set { lock.withLock { value = newValue } } }
 }
 
@@ -77,6 +80,7 @@ actor TaskDesk {
     func run() async -> TaskJob {
         job.sleeping = false
         control.now = nil
+        control.hard = false
         let hands = hands(), hasLocal = kit.local != nil
         job.state.system = job.state.system.isEmpty ? Director.system(kit.persona, permits: job.permits, today: kit.today, hasLocal: hasLocal) : job.state.system
         let end = await engine(Director.tools(hands, permits: job.permits, hasLocal: hasLocal, sees: sees, zone: kit.zone), server: kit.server,
@@ -91,11 +95,14 @@ actor TaskDesk {
     /// No cambia durante la tarea: si cambiara la lista de herramientas, lo ya leído se pagaría entero de nuevo.
     private var sees: Bool { job.permits.pictures != nil || job.files.contains { $0.isPicture && !$0.made } }
 
-    nonisolated func pause(sleeping: Bool = false) {
+    /// - Parameter sleeping: iOS dejó de dar tiempo.
+    /// - Parameter now: no esperar a que termine la vuelta en curso.
+    nonisolated func pause(sleeping: Bool = false, now: Bool = false) {
+        if sleeping || now { control.hard = true }
         control.now = .paused
         if sleeping { Task { await self.sleep() } }
     }
-    nonisolated func cancel() { control.now = .cancelled }
+    nonisolated func cancel() { control.hard = true; control.now = .cancelled }
     private func sleep() { job.sleeping = true }
 
     private func engine(_ tools: [AgentTool], server: [(tool: ClaudeServerTool, uses: Int)], save: @escaping @Sendable (AgentState) async -> Bool, live: @escaping @Sendable (String) async -> Void = { _ in }) -> AgentEngine {
@@ -104,8 +111,9 @@ actor TaskDesk {
                            halt: { control.now }, save: save, live: live,
                            picture: { id in
                                guard id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
-                               return (try? Data(contentsOf: folder.appendingPathComponent("archivo-" + id)))?.base64EncodedString()
-                           })
+                               let whole = folder.appendingPathComponent("archivo-" + id)
+                               return ((try? Data(contentsOf: whole.appendingPathExtension("vista"))) ?? (try? Data(contentsOf: whole)))?.base64EncodedString()
+                           }, cut: { control.now != nil && control.hard })
     }
 
     // MARK: Guardar y avisar
@@ -222,7 +230,7 @@ actor TaskDesk {
             state.limits.perCall = job.state.limits.perCall
         } else {
             let model = Director.model(weight, preference: kit.settings.preference, available: kit.available, main: job.state.model)
-            state = AgentState(agent: role.rawValue, model: model, effort: weight == .simple ? .low : weight == .media ? .medium : .high, system: Director.helperSystem(role, today: kit.today),
+            state = AgentState(agent: role.rawValue, model: model, effort: model == job.state.model && job.state.effort == nil ? nil : weight == .simple ? .low : weight == .media ? .medium : .high, system: Director.helperSystem(role, today: kit.today),
                                messages: [["role": "user", "content": .string(ask)]], limits: AgentLimits(total: left, calls: 14, minutes: 8, parallel: 3, answer: 8_000, perCall: job.state.limits.perCall))
             state.parent = job.id
             job.helpers.append(.init(id: id, role: role, ask: ask, state: state))
@@ -282,6 +290,8 @@ enum TaskStore {
         while job.files.contains(where: { $0.name.caseInsensitiveCompare(free) == .orderedSame }) { free = "\(name[..<dot]) \(n)\(name[dot...])"; n += 1 }
         let file = TaskFile(name: free, made: made, characters: 0, width: picture.width, height: picture.height)
         try picture.data.write(to: self.file(file, in: folder), options: .atomic)
+        // Al modelo va la chica: una de 4K no entra en un pedido y no le agrega nada.
+        if let small = picture.small { try small.write(to: self.file(file, in: folder).appendingPathExtension("vista"), options: .atomic) }
         job.files.append(file)
         return file
     }
