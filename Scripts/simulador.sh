@@ -50,7 +50,8 @@ precio = {"input": {"nano": 2_000_000_000}, "output": {"nano": 8_000_000_000}, "
 print(json.dumps({"online": False, "mode": "local", "providers": [{"id": "propio-prueba", "kind": "custom", "name": "Servidor de prueba", "address": "http://127.0.0.1:8098/propio",
                   "enabled": True, "billing": "prepaid", "prices": {"bien": precio, "caido": precio}},
                  {"id": "propio-libre", "kind": "custom", "name": "Servidor propio", "address": "http://127.0.0.1:8098/propio", "enabled": True, "automatic": True, "billing": "own", "favorites": ["bien"]},
-                 {"id": "anthropic", "kind": "anthropic", "name": "Anthropic", "address": "http://127.0.0.1:8098/anthropic/v1"}],
+                 {"id": "anthropic", "kind": "anthropic", "name": "Anthropic", "address": "http://127.0.0.1:8098/anthropic/v1"},
+                 {"id": "xai", "kind": "xai", "name": "xAI", "address": "http://127.0.0.1:8098/xai/v1"}],
                   "eleven": {"id": "elevenlabs", "kind": "custom", "name": "ElevenLabs", "address": "http://127.0.0.1:8098/elevenlabs/v1", "unfunded": True, "budget": {"monthly": {"nano": 5_000_000_000}}}}))' | xxd -p | tr -d '\n')"
 xcrun simctl spawn "$udid" defaults write "$id" vesper.nueva.hybrid.v1 -data "$hibrido"
 python3 Scripts/apis-simuladas.py 8098 "$work/apis.txt" & apis=$!
