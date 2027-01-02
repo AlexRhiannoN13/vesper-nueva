@@ -69,7 +69,7 @@ final class TareasTests: CharlaReal {
         XCTAssertTrue(text(containing: "dijo que no").exists, "el no tiene que llegar")
         reach(button("resumen.md"), "el archivo")
         note("archivo")
-        app.buttons["Listo"].allElementsBoundByIndex.last(where: \.isHittable)?.tap()
+        app.buttons.matching(identifier: "Listo").allElementsBoundByIndex.last(where: \.isHittable)?.tap()
         sleep(2)
         app.buttons["Listo"].firstMatch.tap()
         sleep(2)
