@@ -25,11 +25,17 @@ enum PhoneTest {
     /// El que no cuenta. También estrena la carga del modelo.
     static let warmUp = Step(accelerated: true, kind: .chat)
     /// Por parejas, cambiando quién va primero. En promedio, los dos lados corren en el mismo momento.
-    static let pairs: [Step] = (0..<2).flatMap { round in
-        Kind.allCases.enumerated().flatMap { i, kind in
-            [(round + i) % 2 == 0, (round + i) % 2 != 0].map { Step(accelerated: $0, kind: kind) }
+    static let pairs: [Step] = {
+        var out: [Step] = []
+        for round in 0..<2 {
+            for (i, kind) in Kind.allCases.enumerated() {
+                let first = (round + i) % 2 == 0
+                out.append(Step(accelerated: first, kind: kind))
+                out.append(Step(accelerated: !first, kind: kind))
+            }
         }
-    }
+        return out
+    }()
     /// Sin un acelerador puesto no hay con qué comparar: se mide la velocidad y nada más.
     static func steps(compares: Bool) -> [Step] { compares ? pairs : Kind.allCases.map { Step(accelerated: true, kind: $0) } }
     static let maxTokens = 160
@@ -57,6 +63,18 @@ enum PhoneTest {
         var nextLoad: Double?
         var charging: Bool
         var gpu = GPUNotes()
+        /// Cuánto tarda una vuelta con cada cantidad de propuestos («0: 140, 1: 150»), en ms. Con esto se ajusta cuánto arriesgar.
+        var rounds = ""
+    }
+
+    /// Lo que rindió el acelerador en estos textos: aciertos y palabras parciales por vuelta. nil = no propuso nada.
+    static func luck(_ rows: [Row]) -> String? {
+        let proposed = rows.compactMap(\.metrics.draftProposed).reduce(0, +), accepted = rows.compactMap(\.metrics.draftAccepted).reduce(0, +)
+        guard proposed > 0 else { return nil }
+        let rounds = rows.compactMap(\.metrics.draftRounds).reduce(0, +), written = rows.compactMap(\.metrics.generatedTokens).reduce(0, +)
+        var out = "acertó \(accepted) de \(proposed)"
+        if rounds > 0 { out += ", \(String(format: "%.1f", Double(written) / Double(rounds)).replacingOccurrences(of: ".", with: ",")) por vuelta" }
+        return out
     }
 
     /// Tokens por segundo de verdad: todos los tokens sobre todo el tiempo, no el promedio de los promedios.
@@ -113,13 +131,12 @@ enum PhoneTest {
                    "Escribiendo, en tokens por segundo\(compares ? " (con / sin acelerador)" : ""):"]
         func line(_ a: [Row], _ b: [Row]) -> String { compares ? "\(number(speed(a))) / \(number(speed(b)))" : number(speed(a)) }
         for kind in Kind.allCases {
-            out.append("\(kind.title): \(line(on.filter { $0.step.kind == kind }, off.filter { $0.step.kind == kind }))")
+            let (with, without) = (on.filter { $0.step.kind == kind }, off.filter { $0.step.kind == kind })
+            out.append("\(kind.title): \(line(with, without))" + (compares ? luck(with).map { " · \($0)" } ?? "" : ""))
         }
         out.append("Total: \(line(on, off))")
         if compares { out.append(verdict(gains(rows))) }
-        let proposed = on.compactMap(\.metrics.draftProposed).reduce(0, +), accepted = on.compactMap(\.metrics.draftAccepted).reduce(0, +)
-        let written = on.compactMap(\.metrics.generatedTokens).reduce(0, +)
-        if proposed > 0 { out.append("Acertó \(accepted) de \(proposed) propuestas, en \(written) tokens escritos") }
+        if compares, !facts.rounds.isEmpty { out.append("Milisegundos por vuelta, según cuántas propone: \(facts.rounds)") }
         // En orden: ahí se ve si baja con el calor.
         out.append("En orden: " + rows.map { number($0.metrics.generationTPS) + (compares && $0.step.accelerated ? "a" : "") }.joined(separator: " · "))
         out.append("")
