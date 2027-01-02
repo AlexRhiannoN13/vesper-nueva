@@ -65,7 +65,7 @@ final class OpusTests: CharlaReal {
         reach(app.buttons["Configurar Claude Opus 5.6"], "Opus 5.6")
         flip(app.switches["herramienta-search"], "la búsqueda")
         note("Opus 5.6 por dentro")
-        app.buttons["Listo"].allElementsBoundByIndex.last(where: \.isHittable)?.tap()
+        app.buttons.matching(identifier: "Listo").allElementsBoundByIndex.last(where: \.isHittable)?.tap()
         sleep(2)
         app.buttons["Cerrar"].firstMatch.tap()
         sleep(2)

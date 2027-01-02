@@ -1,4 +1,14 @@
-# Continuidad de VESPER Nueva 0.15.0
+# Continuidad de VESPER Nueva 0.16.0
+
+Rama `vesper-0.16.0`, salida de `vesper-0.15.0`. Prepara a Claude Opus 5.6. El plan por versiones está en `PLAN_OPUS.md`.
+
+- `Core/Hybrid/NativeTools.swift`: qué herramientas ofrece cada proveedor, por modelo. Agregar una es sumar una fila ahí y su forma en `ProviderWire`.
+- `Core/Hybrid/Forecast.swift`: perfiles de gasto y cuánto alcanza el saldo al ritmo actual.
+- El tope se aparta con el peor caso: tokens, pensamiento y cada uso de una herramienta que se cobra aparte.
+- Para Claude: el historial solo crece, los bloques de pensamiento vuelven tal cual, y las marcas de caché van en lo que no cambia.
+- La app se prueba con `[solo simulador/opus]`.
+
+# 0.15.0
 
 Rama `vesper-0.15.0`, salida de `vesper-0.14.0`. Suma los modos Automático e Híbrido. Cómo elige está en `HIBRIDO.md`.
 
