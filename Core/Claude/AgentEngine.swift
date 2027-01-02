@@ -319,7 +319,7 @@ struct AgentEngine: Sendable {
             if let picture = output.picture {
                 // Cada vuelta vuelve a leer todas: pasado el máximo, sigue con el texto.
                 if seen < TaskPicture.most { seen += 1; block["content"] = .array([["type": "text", "text": .string(output.text)], TaskPicture.block(picture)]) }
-                else { block["content"] = "Ya viste \(TaskPicture.most) imágenes en esta tarea, que es el máximo." }
+                else { block["content"] = .string("Ya viste \(TaskPicture.most) imágenes en esta tarea, que es el máximo.") }
             }
             return block
         }
