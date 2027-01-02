@@ -118,11 +118,11 @@ final class DirectorTests: XCTestCase {
 
     func testOnlyWhatWasAllowedIsOffered() throws {
         let none = TaskHands(searchWeb: { _ in ToolOutput(text: "") }, readPage: { _ in ToolOutput(text: "") }, recall: { _ in ToolOutput(text: "") }, readAgenda: { _, _ in ToolOutput(text: "") }, makeAgenda: { _ in ToolOutput(text: "") },
-                             remember: { _, _ in ToolOutput(text: "") }, readFile: { _ in nil }, writeFile: { _, _ in ToolOutput(text: "") }, setPlan: { _ in }, files: { [] }, delegate: { _, _, _, _, _ in ToolOutput(text: "") }, local: { _, _ in ToolOutput(text: "") })
+                             remember: { _, _ in ToolOutput(text: "") }, readFile: { _ in nil }, findInFiles: { _ in ToolOutput(text: "") }, writeFile: { _, _ in ToolOutput(text: "") }, setPlan: { _ in }, files: { [] }, delegate: { _, _, _, _, _ in ToolOutput(text: "") }, local: { _, _ in ToolOutput(text: "") })
         let zone = TimeZone(identifier: "America/Argentina/Buenos_Aires")!
         func names(_ permits: TaskPermits, _ role: AgentRole? = nil) -> Set<String> { Set(Director.tools(none, permits: permits, role: role, hasLocal: false, zone: zone).map(\.spec.name)) }
         var permits = TaskPermits(web: false, memory: false, agendaRead: false, agendaWrite: false, remember: false, helpers: false)
-        XCTAssertEqual(names(permits), ["ver_archivos", "leer_archivo", "actualizar_plan", "guardar_archivo"])
+        XCTAssertEqual(names(permits), ["ver_archivos", "leer_archivo", "buscar_en_archivos", "actualizar_plan", "guardar_archivo"])
         XCTAssertEqual(names(permits, .memoria), [])
         permits = TaskPermits(web: true, memory: true, agendaRead: true, agendaWrite: true, remember: true, helpers: true)
         for role in AgentRole.allCases {

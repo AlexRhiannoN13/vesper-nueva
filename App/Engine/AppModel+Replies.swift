@@ -110,8 +110,13 @@ extension AppModel {
                     if let found = await Patience.wait(6, { await memories.recall(question, visible: visible, allowChats: chats, room: room) }) { remembered = found }
                     else { diag.record(DiagEvent(kind: .reply, code: "recuerdos_tarde", model: entry.name)) }
                     if let note = remembered.note { notes.append(note) }
-                    if !remembered.items.isEmpty { archive.update(job.replyID) { $0.recalled = remembered.items } }
                 }
+                var consulted = remembered.items
+                if let project = activeProject, let question = job.question, let found = await projectNote(project, question: question, room: min(6000, info.contextSize)) {
+                    notes.append(found.text)
+                    consulted.insert(found.item, at: 0)
+                }
+                if !consulted.isEmpty { archive.update(job.replyID) { $0.recalled = consulted } }
                 let thread = archive.active
                 let prompt = ChatPrompt(system: system, summary: thread?.summary?.block, history: thread?.promptHistory(before: job.replyID) ?? [],
                                         turn: TurnContext(clock: job.clock, notes: notes, evidence: job.evidence), prefill: job.prefill)

@@ -33,6 +33,7 @@ struct RootView: View {
         case .providers: ProvidersScreen { path.append(.costs) }
         case .costs: CostsScreen { path.append(.providers) }
         case .tasks: TasksScreen { path.append($0) }
+        case .studio: StudioScreen { path.append($0) }
         }
     }
 }

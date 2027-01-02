@@ -92,6 +92,12 @@ extension AppModel {
             search(query, said: text)
             return true
         }
+        // Adentro de un proyecto, lo que se pide anotar queda en ese proyecto.
+        if let project = activeProject, let note = ProjectAsk.note(text) {
+            begin()
+            finishTool(text: text, reply: noteInProject(project.id, note))
+            return true
+        }
         if let order = MemoryAsk.extract(text) {
             begin()
             guard memory.enabled else { finishTool(text: text, reply: MemoryLibrary.off); return true }

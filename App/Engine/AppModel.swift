@@ -143,6 +143,9 @@ final class AppModel: ObservableObject {
     @Published var measurements: [GenerationMetrics] = []
     @Published var phoneTest = PhoneTestState()
 
+    /// Los proyectos de Studio.
+    @Published var projects: [StudioProject] = []
+    @Published var addingToProject: String?
     let speech = SpeechReader()
     /// Las voces de cada servicio de afuera, como las informó, y lo que queda en ElevenLabs.
     @Published var cloudVoices: [VoiceService: [CloudVoice]] = [:]
@@ -235,6 +238,7 @@ final class AppModel: ObservableObject {
         notice = opening.notice
         loadCatalogs()
         loadVoices()
+        loadProjects()
         refreshSpend()
         loadTasks()
         downloader.onReady = { [weak self] _, file in self?.receive(file) }

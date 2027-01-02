@@ -27,11 +27,11 @@ enum AgentRole: String, Codable, CaseIterable, Sendable {
     /// Lo que puede usar. Un ayudante solo mira: escribir archivos, tocar la agenda o guardar recuerdos queda para el director.
     var tools: Set<String> {
         switch self {
-        case .investigacion: return ["buscar_en_internet", "leer_pagina", "ver_archivos", "leer_archivo"]
-        case .programacion, .documentos: return ["ver_archivos", "leer_archivo"]
+        case .investigacion: return ["buscar_en_internet", "leer_pagina", "ver_archivos", "leer_archivo", "buscar_en_archivos"]
+        case .programacion, .documentos: return ["ver_archivos", "leer_archivo", "buscar_en_archivos"]
         case .memoria: return ["buscar_en_la_memoria"]
-        case .planificacion: return ["ver_archivos", "leer_archivo", "ver_la_agenda", "buscar_en_la_memoria"]
-        case .verificacion: return ["ver_archivos", "leer_archivo", "buscar_en_internet", "leer_pagina"]
+        case .planificacion: return ["ver_archivos", "leer_archivo", "buscar_en_archivos", "ver_la_agenda", "buscar_en_la_memoria"]
+        case .verificacion: return ["ver_archivos", "leer_archivo", "buscar_en_archivos", "buscar_en_internet", "leer_pagina"]
         }
     }
     var brief: String {
@@ -91,6 +91,8 @@ struct TaskJob: Codable, Equatable, Identifiable, Sendable {
     var createdAt = Date()
     var updatedAt = Date()
     var thread: String? = nil
+    /// El proyecto de Studio al que pertenece.
+    var project: String? = nil
     var permits = TaskPermits()
     var files: [TaskFile] = []
     var plan: [PlanStep] = []
@@ -127,6 +129,8 @@ struct TaskHands: Sendable {
     var makeAgenda: @Sendable (AgendaDraft) async -> ToolOutput
     var remember: @Sendable (_ group: String, _ text: String) async -> ToolOutput
     var readFile: @Sendable (_ name: String) async -> String?
+    /// Renglones donde aparece un texto, con el archivo y el número.
+    var findInFiles: @Sendable (_ text: String) async -> ToolOutput
     var writeFile: @Sendable (_ name: String, _ text: String) async -> ToolOutput
     var setPlan: @Sendable ([PlanStep]) async -> Void
     var files: @Sendable () async -> [TaskFile]
@@ -194,6 +198,10 @@ enum Director {
                 let piece = String(body.dropFirst((part - 1) * pageSize).prefix(pageSize))
                 return ToolOutput(text: (parts > 1 ? "Parte \(part) de \(parts).\n" : "") + "<archivo>\n" + piece + "\n</archivo>", note: parts > 1 ? "Parte \(part) de \(parts)" : "\(body.count) caracteres")
             }
+            ,
+            AgentTool(spec: ClaudeTool(name: "buscar_en_archivos", about: "Busca un texto en todos los archivos de la tarea y devuelve los renglones donde está, con su número. No distingue mayúsculas ni tildes. Sirve para ubicarse en código sin leer todo.",
+                                       schema: object([("texto", text("Lo que hay que encontrar, tal cual: un nombre, una función, una frase corta."))], need: ["texto"])), risk: .read,
+                      title: { "Buscar «\(String($0.words("texto").prefix(40)))» en los archivos" }) { input, _ in await hands.findInFiles(input.words("texto")) }
         ]
         if permits.web {
             all.append(AgentTool(spec: ClaudeTool(name: "buscar_en_internet", about: "Busca en internet y devuelve títulos, direcciones y recortes. No cuesta nada. Para leer un resultado entero usá «leer_pagina».",

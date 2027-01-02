@@ -141,6 +141,8 @@ extension AppModel {
             if !pictures.isEmpty { return closed(job, (missed ?? "No mandé las fotos: " + why + (why.hasSuffix(".") ? "" : ".")) + " Para que las mire el modelo del iPhone, pasá a Local y mandalas de nuevo.") }
             return closed(job, missed ?? "No hay quién conteste: \(why).")
         }
+        let project = activeProject
+        if let project, !project.outside { return home("el proyecto «\(project.name)» no tiene permiso para salir del iPhone") }
         guard let runner = hybridRunner else { return home("el registro de gastos no abrió, y sin él no mando nada") }
         guard job.images.isEmpty else { return home("las fotos las mira solo el modelo del iPhone") }
         guard let thread = archive.active, let reply = thread.messages.firstIndex(where: { $0.id == job.replyID }),
@@ -175,6 +177,12 @@ extension AppModel {
         var notes = job.notes
         if conversationOpen { notes.append(Farewell.instruction) }
         if let text = job.classify, ToolRouter.worthAsking(text) { notes.append(ActionClaim.instruction) }
+        // Lo del proyecto: con y sin pedazos de archivos, según lo que cada proveedor pueda recibir.
+        var studio: (whole: (text: String, item: RecalledItem)?, short: (text: String, item: RecalledItem)?) = (nil, nil)
+        if let project, let question = job.question {
+            studio.whole = await projectNote(project, question: question, room: 9000, leaves: true)
+            studio.short = await projectNote(project, question: question, room: 9000, files: false, leaves: true)
+        }
         let today = ClockLine.today(now: Date(), timeZone: .current)
         // Fotos y PDF se preparan una sola vez, y solo si alguno los puede recibir.
         let papers = (user.files ?? []).compactMap { file in file.original.map { (file: $0, name: file.name, pages: file.pages ?? 1) } }
@@ -191,7 +199,7 @@ extension AppModel {
         func pack(_ provider: ProviderConfig, whole: Bool = false) -> Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError> {
             let slot = provider.id + (whole ? "|entero" : "")
             if let done = packed[slot] { return done }
-            let found = provider.share.pastChats ? wide : cards
+            let found = provider.share.pastChats ? wide : cards, own = provider.share.files ? studio.whole : studio.short
             var source = RemoteContext.Source(history: RemoteContext.history(thread, through: user.id, files: provider.share.files, whole: whole ? Set(papers.map(\.file)) : []), today: today)
             source.media = shots + (whole ? sheets : [])
             source.steady = provider.kind == .anthropic
@@ -204,15 +212,17 @@ extension AppModel {
             }
             source.customNote = settings.customNote
             source.clock = ClockLine.matters(for: typed) ? job.clock : nil
-            source.notes = notes
+            source.notes = notes + [own?.text].compactMap { $0 }
             source.memory = found.note
             source.memories = found.items.count
             source.evidence = job.evidence
             source.files = files
             let made: Result<(RemotePrompt, SentReceipt, MemoryEngine.Recall), VesperError>
             do {
-                let (prompt, sent) = try RemoteContext.build(source, share: provider.share, maxTokens: s.maxContext + (files > 0 ? attached / 3 : 0))
-                made = .success((prompt, sent, provider.share.memory ? found : .none))
+                let (prompt, sent) = try RemoteContext.build(source, share: provider.share, maxTokens: s.maxContext + (files > 0 ? attached / 3 : 0) + (own?.text.count ?? 0) / 3)
+                var consulted = provider.share.memory ? found : .none
+                if let own { consulted.items.insert(own.item, at: 0) }
+                made = .success((prompt, sent, consulted))
             } catch { made = .failure(error as? VesperError ?? VesperError("error", "No pude armar el pedido.")) }
             packed[slot] = made
             return made

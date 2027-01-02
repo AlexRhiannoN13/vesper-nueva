@@ -34,6 +34,7 @@ extension AppModel {
         // Tampoco queda en la memoria del motor: si no, al salir se volvería a guardar.
         Task { await LlamaEngine.shared.clear(); forgetSnapshot() }
         archive.delete(id)
+        leaveProjects(thread: id)
         saveChats()
         loadActiveChat()
     }

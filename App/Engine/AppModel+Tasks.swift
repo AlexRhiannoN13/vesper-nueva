@@ -26,21 +26,32 @@ extension AppModel {
         }
     }
 
-    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, minutes: Int, model: String, effort: Effort) -> String? {
+    func makeTask(_ request: String, files: [OutgoingFile], permits: TaskPermits, limit: Money, minutes: Int, model: String, effort: Effort, project projectID: String? = nil) -> String? {
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, tasksBlocked == nil else { return nil }
         guard !SecretGuard.isSecret(text) else { notice = "Ahí hay algo que parece una clave o una tarjeta. No lo mando."; return nil }
+        var files = files, about = ""
+        if let project = projects.first(where: { $0.id == projectID }) {
+            guard project.outside else { notice = "«\(project.name)» no tiene permiso para salir del iPhone. Se cambia en el proyecto."; return nil }
+            let mine = projectFiles(project)
+            files = mine.files.filter { one in !files.contains { $0.name.caseInsensitiveCompare(one.name) == .orderedSame } } + files
+            about = ProjectContext.note(project, question: text, files: [], room: 9000, leaves: true).text + "\n\nLa tarea:\n"
+            if !mine.kept.isEmpty { notice = "No mandé \(mine.kept.joined(separator: ", ")): parece tener una clave adentro." }
+        }
         var limits = AgentLimits()
         limits.total = limit
         limits.minutes = minutes
         limits.calls = max(16, minutes * 2)
-        let first = text + (files.isEmpty ? "" : "\n\nArchivos adjuntos: " + files.map(\.name).joined(separator: ", ") + ".")
-        var job = TaskJob(title: TaskJob.title(text), request: text, permits: permits,
+        // Con muchos archivos la lista entera se pide con «ver_archivos».
+        let names = files.prefix(60).map(\.name).joined(separator: ", ") + (files.count > 60 ? " y \(files.count - 60) más" : "")
+        let first = about + text + (files.isEmpty ? "" : "\n\nArchivos adjuntos: " + names + ".")
+        var job = TaskJob(title: TaskJob.title(text), request: text, project: projectID, permits: permits,
                           state: AgentState(agent: "director", model: model, effort: effort, system: "", messages: [["role": "user", "content": .string(first)]], limits: limits))
         let folder = TaskStore.folder(job.id, in: root)
         do { for file in files { _ = try TaskStore.add(file.name, file.body, made: false, to: &job, in: folder) } } catch { notice = "No pude guardar los archivos de la tarea."; return nil }
         guard TaskStore.save(job, in: folder) else { notice = "No pude guardar la tarea."; return nil }
         tasks.insert(job, at: 0)
+        if let projectID { changeProject(projectID) { $0.tasks.insert(job.id, at: 0) } }
         runTask(job.id)
         return job.id
     }
@@ -58,6 +69,7 @@ extension AppModel {
             desks[id] = nil
             taskLive[id] = nil
             show(end)
+            keepResults(end)
             refreshSpend()
             release()
             if !appActive, end.state.status != .paused { TaskNotice.send(end) }

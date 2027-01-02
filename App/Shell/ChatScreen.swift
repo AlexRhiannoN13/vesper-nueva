@@ -206,7 +206,7 @@ struct ChatScreen: View {
                     Text("VESPER · Chat")
                         .font(.subheadline.weight(.heavy))
                         .foregroundStyle(VK.text)
-                    Text(app.activeThread?.title ?? ChatThread.untitled)
+                    Text((app.activeProject.map { $0.name + " · " } ?? "") + (app.activeThread?.title ?? ChatThread.untitled))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(VK.venusText)
                         .lineLimit(1)
@@ -638,13 +638,17 @@ struct ChatScreen: View {
     }
 
     /// De dónde salió lo que recordó: fichas y charlas anteriores que entraron en esta respuesta.
+    private static func consulted(_ items: [RecalledItem]) -> String {
+        let cards = items.filter { $0.kind != "proyecto" }.count, project = cards < items.count
+        return project ? "Consulté el proyecto" + (cards == 0 ? "" : cards == 1 ? " y 1 recuerdo" : " y \(cards) recuerdos") : cards == 1 ? "Consulté 1 recuerdo" : "Consulté \(cards) recuerdos"
+    }
     private func memoryDrawer(_ id: String, _ items: [RecalledItem]) -> some View {
         let open = openMemories.contains(id)
         return VStack(alignment: .leading, spacing: 8) {
             Button { if open { openMemories.remove(id) } else { openMemories.insert(id) } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "books.vertical")
-                    Text(items.count == 1 ? "Consulté 1 recuerdo" : "Consulté \(items.count) recuerdos")
+                    Text(Self.consulted(items))
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                 }
                 .font(.caption.weight(.semibold))

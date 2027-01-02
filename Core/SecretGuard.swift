@@ -24,6 +24,9 @@ enum SecretGuard {
     private static let phrase = try? NSRegularExpression(pattern:
         #"\b(?:contrasena|password|passwd|clave|pin|token|api ?key|apikey|secret|codigo de seguridad|cvv|cvc)\b(?: (?:de|del|de la|para|para el|para la|mi|el|la|banco|home ?banking|wifi|wi-fi|tarjeta|correo|mail|gmail|cuenta|[a-z]{2,16})){0,4} ?(?:es|:|=|son) ?["'«]?(\S{3,})"#)
 
+    /// Solo formas de claves de verdad. Para código, donde «token = …» es cosa de todos los días.
+    static func holdsKey(_ text: String) -> Bool { patterns.contains { $0.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil } }
+
     static func isSecret(_ text: String) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }

@@ -80,6 +80,8 @@ struct TasksScreen: View {
 struct NewTaskSheet: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    /// Con esto la tarea trabaja adentro de un proyecto de Studio: con sus archivos, y lo que haga vuelve ahí.
+    var project: StudioProject? = nil
     var started: (String) -> Void
     @State var request = ""
     @State private var files: [OutgoingFile] = []
@@ -101,6 +103,9 @@ struct NewTaskSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let project {
+                    Section { Label("\(project.name): lleva sus indicaciones, lo anotado y \(project.files.count) archivos", systemImage: Feature.studio.symbol).font(.footnote) }
+                }
                 Section("Qué querés que haga") {
                     TextField("Contalo con detalle: qué hay que entregar y qué tener en cuenta", text: $request, axis: .vertical).lineLimit(4...12).accessibilityIdentifier("pedido-tarea")
                     ForEach(Array(files.enumerated()), id: \.offset) { index, file in
@@ -135,7 +140,7 @@ struct NewTaskSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Empezar") {
-                        guard let limit, let id = app.makeTask(request, files: files, permits: permits, limit: limit, minutes: minutes, model: model, effort: effort) else { return }
+                        guard let limit, let id = app.makeTask(request, files: files, permits: permits, limit: limit, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
                         dismiss()
                         started(id)
                     }

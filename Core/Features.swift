@@ -11,6 +11,8 @@ enum Feature: String, CaseIterable, Codable {
     /// 0.14: modelos de afuera y lo que cuestan.
     case providers
     case costs
+    /// 0.19: proyectos con sus archivos, sus decisiones, sus charlas y sus tareas.
+    case studio
     /// 0.17: encargos por etapas que dirige Claude.
     case tasks
     case settings
@@ -27,6 +29,7 @@ enum Feature: String, CaseIterable, Codable {
         case .providers: return "Proveedores"
         case .costs: return "Gastos"
         case .tasks: return "Tareas"
+        case .studio: return "Studio"
         }
     }
 
@@ -40,6 +43,7 @@ enum Feature: String, CaseIterable, Codable {
         case .memory: return "Lo que vos guardás. Aparece en la charla si viene al caso, y se ve de dónde salió."
         case .providers: return "Modelos de afuera, con tu clave. Apagados hasta que los prendas: VESPER sigue siendo la misma y sigue andando sin internet."
         case .tasks: return "Encargos largos por etapas: se ven trabajar, se pausan y se retoman."
+        case .studio: return "Proyectos separados: cada uno con sus archivos, lo decidido, sus charlas y sus tareas."
         case .costs: return "Cuánto llevás gastado, qué saldo queda y los topes que no se pasan."
         }
     }
@@ -55,6 +59,7 @@ enum Feature: String, CaseIterable, Codable {
         case .providers: return "network"
         case .costs: return "dollarsign.circle"
         case .tasks: return "checklist"
+        case .studio: return "folder.badge.gearshape"
         }
     }
 
@@ -69,12 +74,13 @@ enum Feature: String, CaseIterable, Codable {
         case .providers: return 0x8FB8FF
         case .costs: return 0x9AD27A
         case .tasks: return 0xC8A2F0
+        case .studio: return 0x6FD3C7
         }
     }
 
     var onHome: Bool { self == .chat || self == .images || self == .agents || self == .settings || self == .memory }
     /// Tiene entrada en el menú ☰ de arriba a la derecha.
-    var inMenu: Bool { self == .tasks || self == .agents || self == .models || self == .providers || self == .costs || self == .settings }
+    var inMenu: Bool { self == .tasks || self == .agents || self == .models || self == .providers || self == .costs || self == .settings || self == .studio }
 
     static var homeFeatures: [Feature] { allCases.filter(\.onHome) }
     /// Orden del menú: las secciones y, al final (separado), «Editar interfaz».

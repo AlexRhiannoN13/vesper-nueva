@@ -137,6 +137,7 @@ actor TaskDesk {
             },
             recall: kit.recall, readAgenda: kit.readAgenda, makeAgenda: kit.makeAgenda, remember: kit.remember,
             readFile: { [weak self] in await self?.read($0) },
+            findInFiles: { [weak self] in await self?.find($0) ?? ToolOutput(text: "No pude buscar.", failed: true) },
             writeFile: { [weak self] in await self?.write($0, $1) ?? ToolOutput(text: "No se pudo guardar.", failed: true) },
             setPlan: { [weak self] in await self?.plan($0) },
             files: { [weak self] in await self?.job.files ?? [] },
@@ -151,6 +152,21 @@ actor TaskDesk {
     private func read(_ name: String) -> String? {
         guard let file = job.files.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return nil }
         return try? String(contentsOf: TaskStore.file(file, in: folder), encoding: .utf8)
+    }
+
+    private func find(_ raw: String) -> ToolOutput {
+        let wanted = SecretGuard.fold(raw)
+        guard wanted.count >= 2 else { return ToolOutput(text: "Hace falta un texto de dos letras o más.", failed: true) }
+        var out: [String] = [], total = 0
+        for file in job.files {
+            guard let body = read(file.name) else { continue }
+            for (i, line) in body.split(separator: "\n", omittingEmptySubsequences: false).enumerated() where SecretGuard.fold(String(line)).contains(wanted) {
+                total += 1
+                if out.count < 60 { out.append("\(file.name):\(i + 1): \(String(line.trimmingCharacters(in: .whitespaces).prefix(200)))") }
+            }
+        }
+        if out.isEmpty { return ToolOutput(text: "No aparece en ningún archivo.", note: "nada") }
+        return ToolOutput(text: out.joined(separator: "\n") + (total > out.count ? "\n… y \(total - out.count) más. Buscá algo más preciso." : ""), note: total == 1 ? "1 renglón" : "\(total) renglones")
     }
 
     private func write(_ name: String, _ text: String) -> ToolOutput {
