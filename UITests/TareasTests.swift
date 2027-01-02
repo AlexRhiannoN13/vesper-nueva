@@ -42,12 +42,12 @@ final class TareasTests: CharlaReal {
         reach(button("Anthropic, "), "la ficha de Anthropic")
         let secret = app.secureTextFields["Clave"]
         reach(secret, "la clave")
-        secret.typeText("clave-de-prueba")
+        focus(secret).typeText("clave-de-prueba")
         app.buttons["Guardar y leer modelos"].firstMatch.tap()
         XCTAssertTrue(text(containing: "Clave aceptada").waitForExistence(timeout: 30))
         let amount = app.textFields["Saldo que ves hoy"]
         reach(amount, "el saldo")
-        amount.typeText("20")
+        focus(amount).typeText("20")
         reach(app.buttons["Anotar el saldo"], "anotar")
         app.buttons["Listo"].firstMatch.tap()
         sleep(2)
@@ -58,7 +58,7 @@ final class TareasTests: CharlaReal {
         let ask = app.descendants(matching: .any).matching(identifier: "pedido-tarea").firstMatch
         XCTAssertTrue(ask.waitForExistence(timeout: 10), "falta el campo del pedido")
         ask.tap()
-        ask.typeText("Resumí mis notas")
+        focus(ask).typeText("Resumí mis notas")
         flip(app.switches["Proponer recordatorios y eventos"], "la agenda")
         note("Nueva tarea")
         app.buttons["Empezar"].firstMatch.tap()
