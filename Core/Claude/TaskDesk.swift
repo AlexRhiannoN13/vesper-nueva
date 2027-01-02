@@ -24,6 +24,8 @@ struct TaskKit: Sendable {
     var remember: @Sendable (String, String) async -> ToolOutput
     /// El modelo del iPhone. `nil`: no hay o no conviene usarlo ahora.
     var local: (@Sendable (String, String) async -> ToolOutput)? = nil
+    /// Crea la imagen y anota el gasto a nombre de la tarea.
+    var makePicture: (@Sendable (_ prompt: String, _ order: MediaOrder, _ task: String) async -> Result<MadePicture, VesperError>)? = nil
 }
 
 /// Pausar o cancelar desde afuera, en cualquier momento.
@@ -77,7 +79,7 @@ actor TaskDesk {
         control.now = nil
         let hands = hands(), hasLocal = kit.local != nil
         job.state.system = job.state.system.isEmpty ? Director.system(kit.persona, permits: job.permits, today: kit.today, hasLocal: hasLocal) : job.state.system
-        let end = await engine(Director.tools(hands, permits: job.permits, hasLocal: hasLocal, zone: kit.zone), server: kit.server,
+        let end = await engine(Director.tools(hands, permits: job.permits, hasLocal: hasLocal, sees: sees, zone: kit.zone), server: kit.server,
                                save: { [weak self] in await self?.keep(director: $0) ?? false }, live: { [weak self] in await self?.live($0) }).run(job.state)
         job.state = end
         if end.status == .done { _ = try? Director.report(job).write(to: folder.appendingPathComponent("informe.md"), atomically: true, encoding: .utf8) }
@@ -85,6 +87,9 @@ actor TaskDesk {
         tell()
         return job
     }
+
+    /// No cambia durante la tarea: si cambiara la lista de herramientas, lo ya leído se pagaría entero de nuevo.
+    private var sees: Bool { job.permits.pictures != nil || job.files.contains { $0.isPicture && !$0.made } }
 
     nonisolated func pause(sleeping: Bool = false) {
         control.now = .paused
@@ -94,9 +99,13 @@ actor TaskDesk {
     private func sleep() { job.sleeping = true }
 
     private func engine(_ tools: [AgentTool], server: [(tool: ClaudeServerTool, uses: Int)], save: @escaping @Sendable (AgentState) async -> Bool, live: @escaping @Sendable (String) async -> Void = { _ in }) -> AgentEngine {
-        let control = control
+        let control = control, folder = folder
         return AgentEngine(ledger: kit.ledger, provider: kit.provider, settings: kit.settings, price: kit.price, key: kit.key, tools: tools, server: server, thread: job.thread, patience: kit.patience,
-                           halt: { control.now }, save: save, live: live)
+                           halt: { control.now }, save: save, live: live,
+                           picture: { id in
+                               guard id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+                               return (try? Data(contentsOf: folder.appendingPathComponent("archivo-" + id)))?.base64EncodedString()
+                           })
     }
 
     // MARK: Guardar y avisar
@@ -142,7 +151,9 @@ actor TaskDesk {
             setPlan: { [weak self] in await self?.plan($0) },
             files: { [weak self] in await self?.job.files ?? [] },
             delegate: { [weak self] in await self?.delegate($0, $1, $2, $3, $4) ?? ToolOutput(text: "No pude llamar al ayudante.", failed: true) },
-            local: { ask, text in await kit.local?(ask, text) ?? ToolOutput(text: "El modelo del iPhone no está disponible ahora.", failed: true) })
+            local: { ask, text in await kit.local?(ask, text) ?? ToolOutput(text: "El modelo del iPhone no está disponible ahora.", failed: true) },
+            lookAt: { [weak self] in await self?.look($0) ?? ToolOutput(text: "No pude abrirla.", failed: true) },
+            makePicture: { [weak self] in await self?.draw($0, $1, $2, $3) ?? ToolOutput(text: "No pude crearla.", failed: true) })
     }
 
     private func learn(_ text: String) { links.formUnion(Director.links(in: text)) }
@@ -154,11 +165,36 @@ actor TaskDesk {
         return try? String(contentsOf: TaskStore.file(file, in: folder), encoding: .utf8)
     }
 
+    private func look(_ name: String) -> ToolOutput {
+        guard let file = job.files.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return ToolOutput(text: "No hay un archivo con ese nombre. Usá «ver_archivos».", failed: true) }
+        guard file.isPicture, FileManager.default.fileExists(atPath: TaskStore.file(file, in: folder).path) else { return ToolOutput(text: "Eso no es una imagen: usá «leer_archivo».", failed: true) }
+        return ToolOutput(text: "Imagen \(file.name), \(file.measure).", note: file.measure, picture: file)
+    }
+
+    private func draw(_ name: String, _ prompt: String, _ aspect: AspectRatio, _ left: Money) async -> ToolOutput {
+        guard var order = job.permits.pictures, let make = kit.makePicture else { return ToolOutput(text: "Esta tarea no puede crear imágenes.", failed: true) }
+        order.aspect = aspect
+        order = order.clean
+        guard !SecretGuard.isSecret(prompt) else { return ToolOutput(text: "La descripción parece tener una clave o un dato privado: no la mando.", failed: true) }
+        guard order.ceiling <= left else { return ToolOutput(text: "No entra en lo que le queda a la tarea: puede costar \(order.ceiling.text) y quedan \(left.text).", failed: true) }
+        // El libro dice cuánto salió, también si falló a mitad de camino.
+        let before = kit.ledger.task(job.id).cost, result = await make(prompt, order, job.id), cost = max(.zero, kit.ledger.task(job.id).cost - before)
+        switch result {
+        case .failure(let error): return ToolOutput(text: "No salió: \(error.message)", failed: true, cost: cost, note: error.message)
+        case .success(let made):
+            do {
+                let file = try TaskStore.add(made, named: name, by: true, to: &job, in: folder)
+                await changed(job, nil)
+                return ToolOutput(text: "Guardada como \(file.name), \(file.measure). Todavía no la viste.", cost: cost, note: "\(order.model.title), \(file.measure)")
+            } catch { return ToolOutput(text: "Se hizo, pero no se pudo guardar en el iPhone.", failed: true, cost: cost) }
+        }
+    }
+
     private func find(_ raw: String) -> ToolOutput {
         let wanted = SecretGuard.fold(raw)
         guard wanted.count >= 2 else { return ToolOutput(text: "Hace falta un texto de dos letras o más.", failed: true) }
         var out: [String] = [], total = 0
-        for file in job.files {
+        for file in job.files where !file.isPicture {
             guard let body = read(file.name) else { continue }
             for (i, line) in body.split(separator: "\n", omittingEmptySubsequences: false).enumerated() where SecretGuard.fold(String(line)).contains(wanted) {
                 total += 1
@@ -195,7 +231,8 @@ actor TaskDesk {
         permits.agendaWrite = false
         permits.remember = false
         permits.helpers = false
-        let tools = Director.tools(hands(), permits: permits, role: role, hasLocal: false, zone: kit.zone)
+        permits.pictures = nil
+        let tools = Director.tools(hands(), permits: permits, role: role, hasLocal: false, sees: sees, zone: kit.zone)
         let end = await engine(tools, server: [], save: { [weak self] in await self?.keep(helper: id, $0) ?? false }).run(state)
         _ = await keep(helper: id, end)
         switch end.status {
@@ -233,6 +270,18 @@ enum TaskStore {
             try text.write(to: self.file(file, in: folder), atomically: true, encoding: .utf8)
             job.files.append(file)
         }
+        return file
+    }
+
+    /// Una imagen, en JPEG. Nunca pisa otra: con el nombre ocupado queda como «nombre 2».
+    static func add(_ picture: MadePicture, named name: String, by made: Bool, to job: inout TaskJob, in folder: URL) throws -> TaskFile {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let dot = name.lastIndex(of: ".") ?? name.endIndex
+        var free = name, n = 2
+        while job.files.contains(where: { $0.name.caseInsensitiveCompare(free) == .orderedSame }) { free = "\(name[..<dot]) \(n)\(name[dot...])"; n += 1 }
+        let file = TaskFile(name: free, made: made, characters: 0, width: picture.width, height: picture.height)
+        try picture.data.write(to: self.file(file, in: folder), options: .atomic)
+        job.files.append(file)
         return file
     }
 

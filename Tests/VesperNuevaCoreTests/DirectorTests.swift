@@ -116,6 +116,73 @@ final class DirectorTests: XCTestCase {
         XCTAssertTrue(end.waiting.isEmpty)
     }
 
+    /// Crear una imagen pide el sí con su precio, cuenta en el límite de la tarea, y el director la ve de verdad.
+    func testAPictureIsApprovedPaidOnceAndSeen() async throws {
+        var permits = TaskPermits(), order = MediaOrder(.grokImage)
+        order.size = "2k"
+        permits.pictures = order
+        var x = ProviderConfig(kind: .xai, id: "xai", address: "\(address)/xai/v1"), s = HybridSettings()
+        x.enabled = true
+        s.online = true
+        s.mode = .manual
+        s.budget = Budget()
+        s.providers = [x]
+        try book.save(Fund(provider: "xai", amount: .usd(5), starts: Date(timeIntervalSinceNow: -60)))
+        let runner = CloudMediaRunner(ledger: book, key: { _ in "clave-de-prueba" }), all = s, seen = Seen()
+        var kit = kit(seen)
+        kit.makePicture = { prompt, order, task in
+            do { return .success(MadePicture(data: try await runner.image(prompt, order, settings: all, task: task), width: 1280, height: 720)) }
+            catch { return .failure(error as? VesperError ?? VesperError("x", "\(error)")) }
+        }
+        let desk = TaskDesk(try job(permits: permits), root: root, kit: kit) { _, _ in }
+        let waiting = await desk.run()
+        XCTAssertEqual(waiting.state.status, .needsYes, waiting.state.outcome ?? "")
+        let call = try XCTUnwrap(waiting.waiting.first)
+        XCTAssertEqual(Director.describe(call, permits), "Crear una imagen con Grok Imagine 2, US$ 0,06: «Una panadería al amanecer»")
+        XCTAssertNil(book.breakdown(.model).first { $0.name == MediaModel.grokImage.rawValue }, "sin el sí no se gasta")
+        await desk.answer(call.id, true)
+        let end = await desk.run()
+        XCTAssertEqual(end.state.status, .done, end.state.outcome ?? "")
+        let made = try XCTUnwrap(end.files.first(where: \.isPicture))
+        XCTAssertEqual(made.name, "tapa final.jpg")
+        XCTAssertEqual(made.measure, "1280×720")
+        let bytes = try Data(contentsOf: TaskStore.file(made, in: TaskStore.folder(end.id, in: root)))
+        XCTAssertEqual(end.state.outcome, "Vi 1 imagen de \(bytes.base64EncodedString().count) letras")
+        XCTAssertEqual(book.breakdown(.model).first { $0.name == MediaModel.grokImage.rawValue }?.totals.cost, .usd(0.06))
+        XCTAssertEqual(book.task(end.id).cost, end.spent, "una sola cuenta, con la imagen adentro")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(end), as: UTF8.self).contains(bytes.base64EncodedString()), "el avance guardado no lleva los bytes")
+    }
+
+    func testAPictureThatDoesNotFitIsNotAsked() async throws {
+        var permits = TaskPermits(), limits = AgentLimits()
+        permits.pictures = MediaOrder(.bananaPro)
+        permits.helpers = true
+        limits.total = .usd(0.40)
+        var kit = kit(Seen())
+        kit.makePicture = { _, _, _ in XCTFail("no tenía que pedirse"); return .failure(VesperError("x", "x")) }
+        var one = try job(permits: permits, limits: limits)
+        one.state.messages.append(["role": "assistant", "content": [["type": "tool_use", "id": "t1", "name": "crear_imagen", "input": ["nombre": "a", "descripcion": "b", "formato": "1:1"]]]])
+        one.state.allowed["t1"] = true
+        one.state.spent = .usd(0.35)
+        let end = await TaskDesk(one, root: root, kit: kit) { _, _ in }.run()
+        XCTAssertTrue(end.state.messages.contains { $0.text.contains("No entra en lo que le queda a la tarea") })
+    }
+
+    func testPicturesInAConversation() {
+        let file = TaskFile(name: "a.jpg", characters: 0, width: 1000, height: 1000), block = TaskPicture.block(file)
+        let message: JSONValue = ["role": "user", "content": [block, ["type": "tool_result", "tool_use_id": "x", "content": [["type": "text", "text": "va"], block]], ["type": "text", "text": "hola"]]]
+        XCTAssertEqual(TaskPicture.weight(message).count, 2)
+        XCTAssertEqual(TaskPicture.weight(message).tokens, 2 * RemoteMedia.photoCeiling(width: 1000, height: 1000))
+        let sent = TaskPicture.filled(message) { $0 == file.id ? "QUJD" : nil }
+        XCTAssertEqual(sent.text.components(separatedBy: "QUJD").count, 3)
+        XCTAssertFalse(sent.text.contains("vesper"))
+        XCTAssertTrue(TaskPicture.filled(message) { _ in nil }.text.contains("ya no está"))
+        let plain: JSONValue = ["role": "user", "content": "hola"]
+        XCTAssertEqual(TaskPicture.filled(plain) { _ in nil }, plain)
+        XCTAssertEqual(Director.pictureName("../tapa/final.exe"), "tapa final exe.jpg")
+        XCTAssertNil(Director.pictureName("///"))
+    }
+
     func testOnlyWhatWasAllowedIsOffered() throws {
         let none = TaskHands(searchWeb: { _ in ToolOutput(text: "") }, readPage: { _ in ToolOutput(text: "") }, recall: { _ in ToolOutput(text: "") }, readAgenda: { _, _ in ToolOutput(text: "") }, makeAgenda: { _ in ToolOutput(text: "") },
                              remember: { _, _ in ToolOutput(text: "") }, readFile: { _ in nil }, findInFiles: { _ in ToolOutput(text: "") }, writeFile: { _, _ in ToolOutput(text: "") }, setPlan: { _ in }, files: { [] }, delegate: { _, _, _, _, _ in ToolOutput(text: "") }, local: { _, _ in ToolOutput(text: "") })
@@ -130,6 +197,8 @@ final class DirectorTests: XCTestCase {
             XCTAssertTrue(all.allSatisfy { $0.risk == .read }, "un ayudante solo mira: \(role)")
             XCTAssertFalse(all.contains { $0.spec.name == "delegar" })
         }
+        permits.pictures = MediaOrder(.grokImage)
+        XCTAssertFalse(names(permits, .documentos).contains("crear_imagen"))
         let asks = Director.tools(none, permits: permits, hasLocal: true, zone: zone).filter { $0.risk == .ask }.map(\.spec.name)
         XCTAssertEqual(Set(asks), Director.asks)
     }

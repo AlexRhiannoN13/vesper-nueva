@@ -151,10 +151,10 @@ struct CloudMediaRunner: Sendable {
         return ledger.check(payer, ceiling: order.ceiling, settings: settings)?.message
     }
 
-    private func open(_ prompt: String, _ order: MediaOrder, _ settings: HybridSettings) throws -> (payer: ProviderConfig, secret: String, id: Int64) {
+    private func open(_ prompt: String, _ order: MediaOrder, _ settings: HybridSettings, task: String? = nil) throws -> (payer: ProviderConfig, secret: String, id: Int64) {
         if let why = trouble(order, settings: settings) { throw VesperError("crear_afuera", why) }
         guard let payer = payer(order.model, settings), let secret = key(payer) else { throw VesperError("crear_afuera", "Falta la clave.") }
-        switch ledger.reserve(payer, model: order.model.rawValue, ceiling: order.ceiling, settings: settings, thread: nil, message: nil, agent: order.model.isVideo ? "Videos" : "Imágenes") {
+        switch ledger.reserve(payer, model: order.model.rawValue, ceiling: order.ceiling, settings: settings, thread: nil, message: nil, task: task, agent: order.model.isVideo ? "Videos" : "Imágenes") {
         case .success(let id): return (payer, secret, id)
         case .failure(let block): throw VesperError("crear_tope", block.message)
         }
@@ -171,8 +171,9 @@ struct CloudMediaRunner: Sendable {
         return VesperError("crear_\(failure.code)", failure.hiding(secret).message)
     }
 
-    func image(_ prompt: String, _ order: MediaOrder, settings: HybridSettings) async throws -> Data {
-        let (payer, secret, id) = try open(prompt, order, settings)
+    /// - Parameter task: la tarea que la pidió, para que el gasto cuente en su límite.
+    func image(_ prompt: String, _ order: MediaOrder, settings: HybridSettings, task: String? = nil) async throws -> Data {
+        let (payer, secret, id) = try open(prompt, order, settings, task: task)
         do {
             let raw = try await ask(try order.call(prompt, base: payer.base()), payer, secret)
             ledger.settle(id, state: .counted, cost: order.price, use: TokenUse())

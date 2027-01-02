@@ -19,6 +19,8 @@ struct ToolOutput: Codable, Equatable, Sendable {
     var note: String? = nil
     /// La persona detuvo la tarea antes de que terminara: no cuenta como respuesta, y al volver sigue desde donde quedó. `cost` es lo gastado hasta acá.
     var unfinished = false
+    /// Una imagen que el modelo tiene que ver, además del texto.
+    var picture: TaskFile? = nil
 }
 
 /// Lo que una herramienta necesita saber del pedido.
@@ -116,6 +118,8 @@ struct AgentEngine: Sendable {
     /// Guarda el estado. Si no se puede guardar, no se sigue.
     var save: @Sendable (AgentState) async -> Bool
     var live: @Sendable (String) async -> Void = { _ in }
+    /// Los bytes de una imagen de la tarea, en base64.
+    var picture: @Sendable (String) -> String? = { _ in nil }
 
     static let interrupted = "No se sabe si esto llegó a hacerse: la app se cerró en el medio. Comprobalo antes de repetirlo."
     private static let least = 1_500
@@ -307,10 +311,16 @@ struct AgentEngine: Sendable {
             state.started = []
             return .halted
         }
+        var seen = state.messages.reduce(0) { $0 + TaskPicture.weight($1).count }
         let content = calls.map { call -> JSONValue in
             let output = outputs[call.id] ?? ToolOutput(text: "No llegó a hacerse.", failed: true)
             var block: JSONValue = ["type": "tool_result", "tool_use_id": .string(call.id), "content": .string(String(output.text.prefix(40_000)))]
             if output.failed { block["is_error"] = true }
+            if let picture = output.picture {
+                // Cada vuelta vuelve a leer todas: pasado el máximo, sigue con el texto.
+                if seen < TaskPicture.most { seen += 1; block["content"] = .array([["type": "text", "text": .string(output.text)], TaskPicture.block(picture)]) }
+                else { block["content"] = "Ya viste \(TaskPicture.most) imágenes en esta tarea, que es el máximo." }
+            }
             return block
         }
         return .answered(["role": "user", "content": .array(content)])
@@ -318,8 +328,10 @@ struct AgentEngine: Sendable {
 
     /// Cota de la entrada: lo exacto de la vuelta anterior más lo que se agregó, contado a un token por byte.
     private func inputCeiling(_ call: ClaudeCall, _ state: AgentState) -> Int {
-        guard state.knownMessages > 0, state.knownMessages <= state.messages.count else { return call.body.data.count + 512 }
-        return state.knownTokens + state.messages[state.knownMessages...].reduce(512) { $0 + $1.data.count }
+        guard state.knownMessages > 0, state.knownMessages <= state.messages.count else {
+            return call.body.data.count + 512 + state.messages.reduce(0) { $0 + TaskPicture.weight($1).tokens }
+        }
+        return state.knownTokens + state.messages[state.knownMessages...].reduce(512) { $0 + $1.data.count + TaskPicture.weight($1).tokens }
     }
 
     private func ask(_ call: ClaudeCall, secret: String, state: inout AgentState) async -> (ClaudeReader, ProviderFailure?, Int?, Int) {
@@ -329,6 +341,8 @@ struct AgentEngine: Sendable {
         guard let base = try? provider.base().absoluteString, let url = URL(string: base + "/messages") else {
             return (reader, ProviderFailure(reason: .badRequest, charge: .none, message: "La dirección de \(provider.name) no sirve.", code: "direccion"), nil, 0)
         }
+        var call = call
+        call.messages = call.messages.map { TaskPicture.filled($0, picture) }
         let http = HTTPCall(url: url, headers: ProviderWire.headers(.anthropic).merging(["Content-Type": "application/json", "Accept": "text/event-stream"]) { a, _ in a }, body: call.body.data)
         var status = 0, wait: String?, text = "", shown = Date.distantPast
         do {

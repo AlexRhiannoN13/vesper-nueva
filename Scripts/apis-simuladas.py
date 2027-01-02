@@ -116,6 +116,15 @@ def agent(model, body):
         elif n == 1:
             use(0, "guardar_archivo", json.dumps({"nombre": "resumen.md", "contenido": "# Resumen\n" + "\n".join(got)}, ensure_ascii=False))
             use(1, "actualizar_plan", '{"pasos": [{"titulo": "Leer las notas", "estado": "listo"}, {"titulo": "Escribir el resumen", "estado": "listo"}]}')
+        elif n == 2 and "crear_imagen" in have:
+            use(0, "crear_imagen", '{"nombre": "tapa: final", "descripcion": "Una panadería al amanecer", "formato": "16:9"}')
+        elif n == 3 and "crear_imagen" in have:
+            use(0, "mirar_imagen", '{"nombre": "tapa final.jpg"}')
+        elif n == 4 and "crear_imagen" in have:
+            # Cuenta lo que le llegó: la imagen tiene que viajar de verdad, adentro del resultado.
+            seen = [b["source"] for r in got if isinstance(r, list) for b in r if b.get("type") == "image"]
+            say("Vi %d imagen de %d letras" % (len(seen), len(seen[0]["data"]) if seen and seen[0].get("type") == "base64" else 0))
+            stop = "end_turn"
         elif n == 2 and "crear_en_la_agenda" in have:
             use(0, "crear_en_la_agenda", '{"tipo": "recordatorio", "titulo": "Revisar el resumen", "cuando": "2030-01-06T09:00"}')
         else:
