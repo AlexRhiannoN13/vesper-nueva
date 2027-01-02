@@ -3,13 +3,7 @@ import XCTest
 /// Studio en pantalla: crear un proyecto, darle indicaciones, anotar una decisión desde la ficha y desde la charla, preguntar por ella
 /// y comprobar que el proyecto no sale del iPhone sin permiso. También conectar una «PC» de mentira. No sale nada a internet.
 final class StudioTests: CharlaReal {
-    private func fromMenu(_ name: String) {
-        app.buttons["Menú"].tap()
-        XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
-        sleep(1)
-        app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        sleep(3)
-    }
+    private func fromMenu(_ name: String) { go(to: name) }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     private func reach(_ element: XCUIElement, _ what: String, tap: Bool = true) {
@@ -37,8 +31,7 @@ final class StudioTests: CharlaReal {
         XCTAssertTrue(text(containing: "Las fotos van en JPEG").waitForExistence(timeout: 10))
         note("Proyecto")
         for _ in 0..<8 where !app.buttons["charla-del-proyecto"].isHittable { app.swipeDown(velocity: .slow) }
-        app.buttons["charla-del-proyecto"].tap()
-        sleep(4)
+        press(app.buttons["charla-del-proyecto"], until: { text(containing: "Recetario · ").exists }, "la charla del proyecto")
         XCTAssertTrue(text(containing: "Recetario · ").waitForExistence(timeout: 15), "el encabezado tiene que decir el proyecto")
         say("Decisión: el botón principal es verde", wait: 60, step: "anotar en la charla")
         XCTAssertTrue(text(containing: "quedó anotado en «Recetario»").exists)
