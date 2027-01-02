@@ -91,6 +91,7 @@ final class AppModel: ObservableObject {
     /// Modelos que informó cada proveedor, y cuándo.
     @Published var catalogs: [String: [ModelInfo]] = [:]
     @Published var catalogDates: [String: Date] = [:]
+    @Published var keyLimits: [String: KeyLimit] = [:]
     /// Lo último que pasó al verificar cada uno.
     @Published var providerNotes: [String: String] = [:]
     @Published var checking: Set<String> = []

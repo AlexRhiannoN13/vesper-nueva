@@ -136,9 +136,9 @@ enum ModelTable {
             out.efforts = out.efforts ?? row.efforts
         }
         if kind == .xai {
-            // xAI aclara que el máximo de salida no frena el pensamiento: solo los que pueden no pensar tienen costo acotado.
+            // xAI aclara que el máximo de salida no frena el pensamiento: el costo tiene techo solo si no piensa.
             out.thinks = out.thinks ?? !out.id.contains("non-reasoning")
-            out.capsThinking = out.id.contains("non-reasoning") || out.efforts?.first == Effort.none
+            out.capsThinking = out.id.contains("non-reasoning")
         }
         if kind == .gemini || kind == .openai || kind == .anthropic { out.thinks = out.thinks ?? (out.efforts.map { $0.first != Effort.none }) }
         return out

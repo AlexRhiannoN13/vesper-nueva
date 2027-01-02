@@ -14,6 +14,14 @@ struct RemoteAgentCard: View {
                 field("Dirección", "http://192.168.0.10:8080", $app.remote.address)
                 field("Modelo", "el que tenga el servidor", $app.remote.model)
                 if !app.remote.address.isEmpty { Text(status).font(.caption).foregroundStyle(statusColor).fixedSize(horizontal: false, vertical: true) }
+                if outsideHome {
+                    Toggle("Ese servicio no cobra", isOn: Binding(get: { app.remote.free == true }, set: { app.remote.free = $0 ? true : nil })).font(.subheadline).tint(VK.venus)
+                    if app.remote.free != true {
+                        MoneyField(title: "Cobra por millón de entrada", value: $app.remote.priceIn, live: true)
+                        MoneyField(title: "Cobra por millón de salida", value: $app.remote.priceOut, live: true)
+                        Text("Como lo publica el servicio, en dólares por millón de tokens. Sin eso no se manda nada.").font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 HStack {
                     SecureField(hasKey ? "Clave guardada en el Llavero" : "Clave, si pide una", text: $token)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().font(.subheadline)
@@ -29,7 +37,7 @@ struct RemoteAgentCard: View {
                 Stepper(app.remote.history == 0 ? "Manda solo la pregunta" : "Manda también \(app.remote.history) mensajes anteriores", value: $app.remote.history, in: 0...10, step: 2)
                     .font(.subheadline)
             }
-            Text("Nunca van tus indicaciones privadas, la memoria, los archivos ni las fotos. Lo que preguntes por acá no entra en los topes de Gastos: para un servicio que cobra, usá Proveedores.")
+            Text("Nunca van tus indicaciones privadas, la memoria, los archivos ni las fotos. Si el servidor está en internet, lo frenan los mismos topes de Gastos.")
                 .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -40,6 +48,8 @@ struct RemoteAgentCard: View {
             TextField(hint, text: value).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).font(.subheadline).foregroundStyle(VK.text)
         }
     }
+
+    private var outsideHome: Bool { (try? RemoteAsk.endpoint(app.remote.address)).map { !RemoteAsk.isLocal($0.host ?? "") } ?? false }
 
     private var status: String {
         do {
@@ -75,12 +85,14 @@ struct RemoteSheet: View {
                         } else {
                             Text("Se manda solo la pregunta.").font(.caption).foregroundStyle(VK.muted)
                         }
+                        if let problem = cost(draft).problem { Text(problem).font(.footnote).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true) }
+                        if let most = cost(draft).most { Text("Puede costar hasta \(most.text).").font(.caption).foregroundStyle(VK.muted) }
                         Button {
                             dismiss()
                             app.askRemote(draft)
                         } label: { Label("Enviar a \(draft.host)", systemImage: "paperplane") }
                             .buttonStyle(VKButtonStyle(primary: true))
-                            .disabled(app.busy)
+                            .disabled(app.busy || cost(draft).problem != nil)
                     case .failure(let error):
                         Text(error.message).font(.footnote).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
                     }
@@ -94,6 +106,16 @@ struct RemoteSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
         }
         .onAppear { question = app.remoteQuestion(for: messageID)?.text ?? "" }
+    }
+
+    /// Lo máximo que puede costar, o por qué no se puede mandar. En tu red no hay nada que contar.
+    private func cost(_ draft: RemoteDraft) -> (most: Money?, problem: String?) {
+        guard app.remote.charges else { return (nil, nil) }
+        guard let ledger = app.ledger else { return (nil, "El registro de gastos no abrió, y sin él no mando nada.") }
+        switch app.remote.attempt(draft, settings: app.hybrid, ledger: ledger) {
+        case .success(let attempt): return (attempt.quote.ceiling, nil)
+        case .failure(let block): return (nil, block.message)
+        }
     }
 
     private var result: Result<RemoteDraft, VesperError> {

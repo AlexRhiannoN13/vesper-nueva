@@ -9,6 +9,11 @@ struct RemoteSettings: Codable, Equatable, Sendable {
     var model = ""
     /// Cuántos mensajes anteriores se ofrecen incluir. 0 = solo la pregunta.
     var history = 0
+    /// Está en internet y no cobra.
+    var free: Bool? = nil
+    /// Cuánto cobra, por millón de tokens.
+    var priceIn: Money? = nil
+    var priceOut: Money? = nil
 
     static let key = "vesper.nueva.remote.v1"
 

@@ -264,6 +264,7 @@ extension AppModel {
     /// Se llama solo desde el botón Enviar de la hoja que muestra el texto.
     func askRemote(_ draft: RemoteDraft) {
         guard !busy, remote.ready else { return }
+        if remote.charges { askCounted(draft); return }
         begin()
         let id = placeholder("Esperando a \(draft.host)…")
         let job = CancelFlag(), settings = remote
@@ -287,6 +288,39 @@ extension AppModel {
                     closeTool(id, text: partial)
                     notice = why
                 }
+            }
+        }
+    }
+
+    /// Lo mismo, a un servicio que cobra: aparta la plata antes de mandar, respeta los topes y queda en Gastos.
+    private func askCounted(_ draft: RemoteDraft) {
+        guard let runner = hybridRunner else { notice = "El registro de gastos no abrió, y sin él no mando nada."; return }
+        let server = remote, general = hybrid
+        let attempt: HybridAttempt
+        switch server.attempt(draft, settings: general, ledger: runner.ledger) {
+        case .failure(let block): notice = block.message; return
+        case .success(let made): attempt = made
+        }
+        begin()
+        let id = placeholder("Esperando a \(draft.host)…")
+        let job = CancelFlag(), thread = archive.activeID
+        toolJob = job
+        outside = true
+        archive.update(id) { $0.modelName = "Otro modelo: \(server.model.isEmpty ? draft.host : server.model)" }
+        remoteTask = Task {
+            let outcome = await runner.run([attempt], settings: general, thread: thread, message: id, key: { _ in RemoteKey.value(for: server.address) }, cancelled: { job.isCancelled }, onStart: { _ in },
+                                           onText: { text in await MainActor.run { if self.toolJob === job, self.streamingID == id, !text.isEmpty { self.liveNote = nil; self.streamingText = text } } })
+            refreshSpend()
+            outside = false
+            guard toolJob === job else { return }
+            switch outcome {
+            case .nobody(let why, _): closeTool(id, text: job.isCancelled ? "Detuviste la respuesta." : why, role: .notice)
+            case .reply(let reply):
+                archive.update(id) {
+                    $0.route = RouteStamp(mode: .manual, outside: true, provider: reply.providerName, model: reply.modelName, why: "lo pediste con «Otro modelo»", cost: reply.cost, costNote: reply.state.title, sent: reply.sent)
+                }
+                if reply.text.isEmpty { closeTool(id, text: job.isCancelled ? "Detuviste la respuesta." : "\(draft.host) no devolvió texto.", role: .notice) } else { closeTool(id, text: reply.text) }
+                if let failure = reply.failure { notice = failure.message }
             }
         }
     }

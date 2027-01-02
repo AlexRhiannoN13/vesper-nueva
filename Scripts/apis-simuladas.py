@@ -112,6 +112,8 @@ class API(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         who, _, rest = self.path.lstrip("/").partition("/")
+        if who == "openrouter" and rest.endswith("/key"):
+            return self.reply(200, {"data": {"limit": 20, "limit_remaining": 12.5, "usage": 7.5, "usage_monthly": 3.25}}) if self.key(who) == KEY else self.reply(401, {})
         if rest.startswith("public/"):
             return self.reply(200, PUBLIC)
         if who not in LISTS:

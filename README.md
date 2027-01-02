@@ -8,6 +8,7 @@ Versión 0.15.0 (rama `vesper-0.15.0`):
 
 - **Automático:** lo simple y lo personal, en el iPhone. Lo difícil, al proveedor autorizado que mejor convenga, usando primero los créditos que vencen antes.
 - **Híbrido:** lo mismo, pero el iPhone resume la charla antes de mandar: viaja menos y cuesta menos.
+- **Topes sin huecos:** «Otro modelo» pasa por el mismo control de gasto, y un modelo que piensa sin freno se usa sin pensar o con tu permiso.
 - **Suplentes:** si un proveedor no contesta, sigue otro autorizado o el iPhone.
 
 Lo que ya estaba en la 0.14.0:

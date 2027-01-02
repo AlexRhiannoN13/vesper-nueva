@@ -61,6 +61,12 @@ enum ProviderWire {
         return URL(string: "\(scheme)://\(host)\(port)/public/v1/models").map { HTTPCall(url: $0, method: "GET") }
     }
 
+    /// OpenRouter cuenta cuánto le queda a la clave. Los demás piden una clave de administración o solo lo muestran en su web.
+    static func keyCall(_ provider: ProviderConfig) -> HTTPCall? {
+        guard provider.kind == .openrouter, let base = try? provider.base() else { return nil }
+        return URL(string: base.absoluteString + "/key").map { HTTPCall(url: $0, method: "GET", headers: headers(provider.kind)) }
+    }
+
     /// - Parameter maxOutput: todo lo que puede escribir, con el pensamiento adentro.
     static func chatCall(_ provider: ProviderConfig, model: ModelInfo, prompt: RemotePrompt, maxOutput: Int, effort: Effort?) throws -> HTTPCall {
         let base = try provider.base().absoluteString

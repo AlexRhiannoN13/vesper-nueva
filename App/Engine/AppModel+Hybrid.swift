@@ -113,6 +113,7 @@ extension AppModel {
 
         // Quiénes pueden, y qué le falta al que no.
         var refused: String?
+        var calm = Set<String>()
         var ready: [String: HybridAttempt] = [:]
         var list: [RouteCandidate] = []
         func gather() {
@@ -131,8 +132,14 @@ extension AppModel {
                 }
                 let slot = runner.ledger.slots(of: provider.id).first { $0.left > .zero }
                 for model in models {
-                    let effort = self.effort(model, gauge: gauge, settings: s)
-                    if s.mode != .manual, !model.capsThinking, effort != Effort.none, model.thinks ?? true { continue }
+                    let effort: Effort?
+                    // Si el proveedor no frena lo que piensa, el tope no se puede asegurar: se le pide que no piense, o no se manda.
+                    switch ThinkingRule.choose(model, wanted: self.effort(model, gauge: gauge, settings: s), loose: s.mode == .manual && provider.loose) {
+                    case .send(let level, let lowered): effort = level; if lowered { calm.insert(provider.id + "|" + model.id) }
+                    case .refuse:
+                        refused = refused ?? "\(provider.name) no deja ponerle techo a lo que piensa \(model.name): podría costar más que tu tope. Si lo querés igual, permitilo en la ficha de \(provider.name)."
+                        continue
+                    }
                     switch SpendQuote.make(provider, model, prompt: prompt, answer: job.answerCap ?? s.maxAnswer, effort: effort, settings: s) {
                     case .failure(let block): refused = refused ?? block.message
                     case .success(let quote):
@@ -151,7 +158,7 @@ extension AppModel {
         state.tooLongForLocal = (typed.utf8.count + attached) / 3 > max(1000, settings.contextSize - settings.maxOutputTokens - 400)
 
         var attempts: [HybridAttempt] = []
-        let why: String
+        var why: String
         switch Router.choose(gauge, settings: s, state: state, candidates: list, refused: refused) {
         case .local(let reason): return home(reason)
         case .blocked(let reason): return closed(job, reason)
@@ -167,6 +174,8 @@ extension AppModel {
             }
             if flag.isCancelled { return stopped(job) }
         }
+
+        if let first = attempts.first, calm.contains(first.provider.id + "|" + first.model.id), s.mode == .manual { why += ", y sin pensar para no pasar tu tope" }
 
         outside = true
         defer { outside = false }
@@ -254,8 +263,6 @@ extension AppModel {
 
     private func effort(_ model: ModelInfo, gauge: TaskGauge, settings s: HybridSettings) -> Effort? {
         if s.mode == .manual { return model.closest(to: s.effort) }
-        // Si el proveedor no frena lo que piensa, solo se usa sin pensar: así el costo tiene techo.
-        if !model.capsThinking, model.least == Effort.none { return Effort.none }
         return gauge.level == .hard ? model.closest(to: s.preference == .quality ? .medium : .low) : model.least
     }
 
@@ -353,6 +360,10 @@ extension AppModel {
                 catalogs[id] = models
                 ledger?.remember("modelos|\(id)", models)
                 catalogDates[id] = Date()
+                if let call = ProviderWire.keyCall(provider), let data = try? await client.fetch(call, auth: auth, name: provider.name, kind: provider.kind), let limit = KeyLimit.parse(data) {
+                    ledger?.remember("limite|\(id)", limit)
+                    keyLimits[id] = limit
+                }
                 hybridRunner?.wake(id)
                 let priced = models.filter { $0.price != nil || provider.prices[$0.id] != nil }.count
                 providerNotes[id] = "Clave aceptada. \(models.count == 1 ? "1 modelo" : "\(models.count) modelos")" + (provider.billing.chargesMoney ? ", \(priced) con precio conocido." : ".")
@@ -373,6 +384,8 @@ extension AppModel {
         guard !busy, let provider = hybrid.provider(id) else { return }
         ProviderKeys.clear(provider)
         ledger?.forget("modelos|\(id)")
+        ledger?.forget("limite|\(id)")
+        keyLimits[id] = nil
         catalogs[id] = nil
         catalogDates[id] = nil
         providerNotes[id] = nil
@@ -382,6 +395,7 @@ extension AppModel {
     /// Las listas guardadas, para elegir modelo sin conexión.
     func loadCatalogs() {
         for provider in hybrid.providers {
+            if let saved = ledger?.recall("limite|\(provider.id)", as: KeyLimit.self) { keyLimits[provider.id] = saved.value }
             guard let saved = ledger?.recall("modelos|\(provider.id)", as: [ModelInfo].self) else { continue }
             catalogs[provider.id] = saved.value.map { ModelTable.complete($0, kind: provider.kind) }
             catalogDates[provider.id] = saved.at

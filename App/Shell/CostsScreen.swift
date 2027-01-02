@@ -39,7 +39,7 @@ struct CostsScreen: View {
         top = app.ledger?.topThreads() ?? []
     }
 
-    private func name(_ id: String) -> String { app.hybrid.provider(id)?.name ?? id }
+    private func name(_ id: String) -> String { app.hybrid.provider(id)?.name ?? (id == RemoteSettings.account ? "Otro modelo" : id) }
 
     private var nowCard: some View {
         VKCard(title: "Este mes: \(app.spentMonth.text)", symbol: "chart.bar", accent: accent, caption: "Hoy: \(app.spentToday.text). Una consulta que se cortó se cuenta por lo máximo que pudo costar.") {
@@ -80,6 +80,9 @@ struct CostsScreen: View {
         VKCard(title: "Saldos y créditos", symbol: "banknote", accent: accent,
                caption: "Anotados por vos, menos lo que VESPER gastó desde esa fecha. Lo que gastes por otro lado no se ve acá: actualizalo cuando quieras. Se usa primero lo que vence antes.") {
             let funds = app.ledger?.funds() ?? []
+            ForEach(app.hybrid.providers.filter { app.keyLimits[$0.id] != nil }) { provider in
+                Text("\(provider.name): \(app.keyLimits[provider.id]?.line ?? "")").font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(app.hybrid.providers.filter { p in funds.contains { $0.provider == p.id } }) { provider in
                 let slots = app.ledger?.slots(of: provider.id) ?? []
                 VStack(alignment: .leading, spacing: 6) {
@@ -137,7 +140,7 @@ struct CostsScreen: View {
 
     private var providersCard: some View {
         VKCard(title: "Por proveedor y por charla", symbol: Feature.providers.symbol, accent: accent) {
-            let used = app.hybrid.providers.compactMap { p in app.ledger.map { (p, $0.month(p.id)) } }.filter { $0.1.queries > 0 }
+            let used = (app.hybrid.providers + [ProviderConfig(kind: .custom, id: RemoteSettings.account, name: "Otro modelo")]).compactMap { p in app.ledger.map { (p, $0.month(p.id)) } }.filter { $0.1.queries > 0 }
             if used.isEmpty { Text("Este mes no hubo consultas afuera.").font(.footnote).foregroundStyle(VK.muted) }
             ForEach(used, id: \.0.id) { provider, sum in
                 line(provider.name, sum.cost, "\(asked(sum.queries)) · entraron \(count(sum.input)), de caché \(count(sum.cached)), salieron \(count(sum.output)) tokens")
@@ -172,7 +175,7 @@ struct CostsScreen: View {
             }
             if !entries.isEmpty {
                 Button {
-                    csv = CSVFile(text: app.ledger?.csv(names: Dictionary(app.hybrid.providers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })) ?? "")
+                    csv = CSVFile(text: app.ledger?.csv(names: Dictionary(app.hybrid.providers.map { ($0.id, $0.name) } + [(RemoteSettings.account, "Otro modelo")], uniquingKeysWith: { a, _ in a })) ?? "")
                     exporting = true
                 } label: { Label("Guardar el historial (CSV)", systemImage: "square.and.arrow.down") }
                     .buttonStyle(VKButtonStyle())

@@ -27,7 +27,7 @@ Solo elige entre los proveedores que autorizaste en su ficha («VESPER lo puede 
 
 Qué tan capaz es un modelo se estima por su precio, que es lo único que todos publican. Por eso conviene marcar favoritos: si hay, elige solo entre ellos.
 
-En Automático y en Híbrido no se usa un modelo al que no se le pueda poner techo a lo que piensa, salvo que se pueda usar sin pensar.
+En ningún modo se usa un modelo al que no se le pueda poner techo a lo que piensa, salvo sin pensar o con tu permiso en Manual.
 
 ## Piezas
 Todo lo de `Core/Hybrid` es Swift con Foundation y SQLite. No sabe de pantallas, de iOS ni de llama.cpp: compila y se prueba también en Linux.
@@ -44,6 +44,7 @@ Todo lo de `Core/Hybrid` es Swift con Foundation y SQLite. No sabe de pantallas,
 | `TaskGauge.swift`, `Router.swift` | Cuán difícil es el pedido y quién conviene que conteste |
 | `PhoneBrief.swift` | El resumen que hace el iPhone para el modo Híbrido: cuándo conviene y qué se tapa |
 | `HybridRunner.swift` | Une todo: aparta la plata, manda, escucha, anota |
+| `RemoteAskCost.swift` | «Otro modelo» con el mismo control de gasto, la regla para los que piensan sin freno y el límite de clave de OpenRouter |
 | `RouteStamp.swift` | De dónde salió una respuesta |
 
 La app pone el resto: `ProviderKeys.swift` (Llavero y conexión), `AppModel+Hybrid.swift`, `ProvidersScreen.swift` y `CostsScreen.swift`.
@@ -100,7 +101,7 @@ Mirado en sus documentos oficiales el 2 de enero de 2027. Los precios de la tabl
 | Google Gemini | Propio | Tokens | No |
 | Cerebras | Chat Completions | Tokens | No |
 | Groq | Chat Completions | Tokens | No; cobra por mes |
-| OpenRouter | Chat Completions | Costo exacto | Solo el límite de la clave |
+| OpenRouter | Chat Completions | Costo exacto | No; sí el límite de la clave, lo que le queda y lo usado, que VESPER muestra al verificar |
 | Propio | Chat Completions | Si informa tokens | No |
 
 Un proveedor que hable como OpenAI se agrega desde la app. Uno con formato propio necesita una versión nueva.
@@ -109,7 +110,7 @@ Un proveedor que hable como OpenAI se agrega desde la app. Uno con formato propi
 - La marca que deja la agenda en el iPhone existe desde la 0.14.0. En una charla más vieja, ese texto es un mensaje común y puede viajar entre los anteriores.
 - El resumen del iPhone tapa correos, teléfonos y documentos por su forma, y se le pide al modelo que no ponga datos de otras personas. Un nombre o una dirección escrita en palabras puede pasar: es una ayuda y no una garantía.
 - Una respuesta que el iPhone escribió con tus recuerdos es parte de la charla. Si autorizás mensajes anteriores, puede viajar entre ellos.
-- xAI no deja ponerle techo a lo que el modelo piensa. Puede costar más que lo apartado; por eso conviene un tope por día y usarlo con «Nada».
+- xAI no deja ponerle techo a lo que el modelo piensa. Por eso VESPER le pide que no piense, y si ese modelo no puede, no lo manda. En su ficha se puede permitir igual para Manual, con la advertencia de que puede costar más que el tope.
 - El saldo es una cuenta de la app: no ve lo que se gaste por otro lado.
-- «Otro modelo», la parte de la 0.12.0, sigue igual y no entra en los topes.
+- «Otro modelo», en un servidor de internet, usa el mismo registro y los mismos topes desde la 0.15.0. Pide el precio, o que marques que no cobra. En tu red sigue igual que siempre.
 - Ningún proveedor real se probó todavía: todo lo automático corre contra APIs simuladas. Falta una consulta real por proveedor, con la clave puesta en la app.

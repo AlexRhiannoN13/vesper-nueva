@@ -81,9 +81,9 @@ enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable {
     /// Cómo se sabe el saldo.
     var balance: String {
         switch self {
-        case .openrouter: return "Con tu clave solo informa el límite y el gasto de esa clave, no el saldo de la cuenta."
+        case .openrouter: return "Al verificar se ve el límite de esa clave y lo que le queda. El saldo de la cuenta pide una clave de administración, que VESPER no usa: anotalo a mano."
         case .xai: return "El saldo solo se puede pedir con una clave de administración, que VESPER no usa. Anotalo a mano."
-        case .groq: return "Cobra después de usar, por mes. No hay saldo para consultar."
+        case .groq: return "Cobra después de usar, por mes. Lo gastado se ve en su web."
         case .custom: return "Anotalo a mano si cobra."
         default: return "No ofrece una forma de consultar el saldo con una clave común. Anotalo a mano."
         }
@@ -167,6 +167,8 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
     var favorites: [String] = []
     /// Precios que escribió la persona.
     var prices: [String: Price] = [:]
+    /// La persona aceptó, para este proveedor, consultas que pueden costar más que el tope.
+    var loose = false
 
     init(kind: ProviderKind, id: String? = nil, name: String? = nil, address: String? = nil) {
         self.id = id ?? (kind == .custom ? "propio-" + UUID().uuidString.prefix(8).lowercased() : kind.rawValue)
@@ -191,6 +193,7 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
         share = (try? c.decodeIfPresent(SharePolicy.self, forKey: .share)) ?? nil ?? SharePolicy()
         budget = (try? c.decodeIfPresent(Budget.self, forKey: .budget)) ?? nil ?? Budget()
         favorites = (try? c.decodeIfPresent([String].self, forKey: .favorites)) ?? nil ?? []
+        loose = (try? c.decodeIfPresent(Bool.self, forKey: .loose)) ?? nil ?? false
         prices = (try? c.decodeIfPresent([String: Price].self, forKey: .prices)) ?? nil ?? [:]
     }
 

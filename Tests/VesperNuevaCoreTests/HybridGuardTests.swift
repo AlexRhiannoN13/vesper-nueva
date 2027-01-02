@@ -89,4 +89,61 @@ final class HybridGuardTests: XCTestCase {
         XCTAssertFalse(sent.summary)
         XCTAssertTrue(sent.line.contains("se quedó") || sent.line.contains("Se quedó"))
     }
+
+    // MARK: «Otro modelo» y los que piensan sin freno
+
+    private func remote(_ address: String) -> RemoteSettings { var r = RemoteSettings(); r.enabled = true; r.address = address; r.model = "m"; return r }
+    private func draft(_ r: RemoteSettings) throws -> RemoteDraft { try RemoteAsk.draft(question: "¿Cómo sigo?", before: [], settings: r) }
+
+    func testTheOtherModelObeysTheSameCaps() throws {
+        let book = try SpendLedger(path: ":memory:")
+        XCTAssertFalse(remote("http://192.168.0.10:8080").charges, "en tu red no cobra nadie")
+        var r = remote("https://otra.ejemplo.com/api")
+        XCTAssertTrue(r.charges)
+        guard case .failure(let unknown) = r.attempt(try draft(r), settings: HybridSettings(), ledger: book) else { return XCTFail("sin precio no sale") }
+        XCTAssertEqual(unknown.reason, .noPrice)
+        r.priceIn = .usd(2)
+        r.priceOut = .usd(10)
+        guard case .success(let ok) = r.attempt(try draft(r), settings: HybridSettings(), ledger: book) else { return XCTFail("entra en el tope") }
+        XCTAssertEqual(ok.quote.maxOutput, 1500)
+        XCTAssertGreaterThan(ok.quote.ceiling, .usd(0.015))
+        XCTAssertEqual(try ok.provider.base().absoluteString + "/chat/completions", try RemoteAsk.endpoint(r.address).absoluteString, "va al mismo lugar que siempre")
+        let call = try ProviderWire.chatCall(ok.provider, model: ok.model, prompt: ok.prompt, maxOutput: ok.quote.maxOutput, effort: nil)
+        XCTAssertEqual(call.url, try RemoteAsk.endpoint(r.address))
+        var none = HybridSettings()
+        none.budget.daily = .zero
+        guard case .failure(let day) = r.attempt(try draft(r), settings: none, ledger: book) else { return XCTFail("el tope del día lo frena") }
+        XCTAssertEqual(day.reason, .daily)
+        none = HybridSettings()
+        none.budget.monthly = nil
+        guard case .failure = r.attempt(try draft(r), settings: none, ledger: book) else { return XCTFail("sin tope mensual no se usa algo que cobra después") }
+        r.free = true
+        XCTAssertFalse(r.charges)
+        // Lo guardado por versiones anteriores se abre igual.
+        let old = try JSONDecoder().decode(RemoteSettings.self, from: Data(#"{"enabled":true,"address":"https://otra.ejemplo.com","model":"m","history":2}"#.utf8))
+        XCTAssertTrue(old.charges)
+    }
+
+    func testThinkingWithoutACeilingNeedsPermission() {
+        func grok(_ id: String) -> ModelInfo { ModelTable.complete(ModelInfo(id: id, name: id), kind: .xai) }
+        let calm = grok("grok-4.3"), open = grok("grok-4.7")
+        XCTAssertFalse(calm.capsThinking)
+        XCTAssertEqual(ThinkingRule.choose(calm, wanted: .low, loose: false), .send(Effort.none, lowered: true))
+        XCTAssertEqual(ThinkingRule.choose(calm, wanted: Effort.none, loose: false), .send(Effort.none, lowered: false))
+        XCTAssertEqual(ThinkingRule.choose(open, wanted: .low, loose: false), .refuse)
+        XCTAssertEqual(ThinkingRule.choose(open, wanted: .low, loose: true), .send(.low, lowered: false))
+        let capped = ModelInfo(id: "x", name: "x", thinks: true)
+        XCTAssertEqual(ThinkingRule.choose(capped, wanted: .high, loose: false), .send(.high, lowered: false))
+        XCTAssertFalse(ProviderConfig(kind: .xai).loose)
+    }
+
+    func testWhatOpenRouterTellsAboutTheKey() throws {
+        let limit = try XCTUnwrap(KeyLimit.parse(Data(#"{"data":{"limit":20,"limit_remaining":12.5,"usage":7.5,"usage_monthly":3.25}}"#.utf8)))
+        XCTAssertEqual(limit.remaining, .usd(12.5))
+        XCTAssertTrue(limit.line.contains("12,50"))
+        XCTAssertTrue(try XCTUnwrap(KeyLimit.parse(Data(#"{"data":{"limit":null,"limit_remaining":null,"usage_monthly":1}}"#.utf8))).line.contains("no tiene un límite"))
+        XCTAssertNil(KeyLimit.parse(Data("{}".utf8)))
+        XCTAssertNil(ProviderWire.keyCall(ProviderConfig(kind: .openai)))
+        XCTAssertEqual(ProviderWire.keyCall(ProviderConfig(kind: .openrouter))?.url.absoluteString, "https://openrouter.ai/api/v1/key")
+    }
 }

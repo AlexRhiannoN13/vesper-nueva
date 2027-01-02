@@ -301,6 +301,10 @@ struct ProviderSheet: View {
             case .postpaid: Text("Te cobra lo que uses. Necesita un tope por mes.").font(.caption).foregroundStyle(VK.warn)
             case .own: Text("Solo para un servidor tuyo que no cobra: VESPER no cuenta costo ni aplica topes.").font(.caption).foregroundStyle(VK.muted)
             }
+            if let limit = app.keyLimits[id] { Text(limit.line).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true) }
+            if kind == .xai {
+                toggle("Permitir consultas sin techo", "xAI no frena lo que el modelo piensa. Con esto prendido, en Manual una consulta puede costar más que tu tope. Apagado, VESPER le pide que no piense, y si ese modelo no puede, no la manda.", provider.loose)
+            }
             if provider.wrappedValue.billing.chargesMoney {
                 MoneyField(title: "Tope por consulta", value: provider.budget.perRequest)
                 MoneyField(title: "Tope por día", value: provider.budget.daily)
@@ -400,7 +404,7 @@ struct ModelPickerSheet: View {
             parts.append(price.isFree ? "gratis" : "entra \(MoneyField.plain(price.input)), sale \(MoneyField.plain(price.output)) US$ por millón" + (price.source == .person ? " (tuyo)" : price.source == .table ? " (tabla del \(price.checked ?? ""))" : ""))
         } else { parts.append("sin precio: escribilo para usarlo") }
         if let context = model.context { parts.append("\(context / 1000)k de contexto") }
-        if !model.capsThinking, model.thinks ?? true { parts.append("no deja ponerle techo a lo que piensa") }
+        if !model.capsThinking, model.thinks ?? true { parts.append(provider.loose ? "puede costar más que tu tope" : model.least == Effort.none ? "se usa sin pensar, para cumplir el tope" : "no se puede asegurar el tope") }
         return parts.joined(separator: " · ")
     }
 
