@@ -146,4 +146,73 @@ final class HybridGuardTests: XCTestCase {
         XCTAssertNil(ProviderWire.keyCall(ProviderConfig(kind: .openai)))
         XCTAssertEqual(ProviderWire.keyCall(ProviderConfig(kind: .openrouter))?.url.absoluteString, "https://openrouter.ai/api/v1/key")
     }
+
+    // MARK: Modelos sin precio, nombres escritos a mano y uso sin saldo anotado
+
+    func testANameWrittenByHandFindsTheRealModel() {
+        XCTAssertEqual(ModelTable.known("GPT-Sol 6.2", kind: .openai), "gpt-6.2-sol", "es lo que escribió Alex")
+        XCTAssertEqual(ModelTable.known("gpt 6.3 Astra", kind: .openai), "gpt-6.3-astra")
+        XCTAssertEqual(ModelTable.known("Claude Opus 5.6", kind: .anthropic), "claude-opus-5-6")
+        XCTAssertEqual(ModelTable.known("Qwen 3.8 27B", kind: .cerebras), "qwen-3.8-27b")
+        XCTAssertNil(ModelTable.known("gpt-2.6-sol", kind: .openai), "los números van en orden")
+        XCTAssertNil(ModelTable.known("gpt 6.2", kind: .openai), "a medias no alcanza")
+        XCTAssertNil(ModelTable.known("", kind: .openai))
+        XCTAssertNil(ModelNames.match("a-b", in: ["b-a", "a.b"]), "con dos parecidos no adivina")
+        XCTAssertEqual(ModelNames.match("b-a", in: ["b-a", "a.b"]), "b-a", "el exacto manda")
+        let model = ModelInfo(id: "gpt-6.2-sol", name: "gpt-6.2-sol")
+        XCTAssertTrue(ModelNames.contains("sol 6.2", model))
+        XCTAssertTrue(ModelNames.contains("", model))
+        XCTAssertFalse(ModelNames.contains("astra", model))
+    }
+
+    func testAnUnknownPriceIsCountedHighAndStillCapped() {
+        let openai = ProviderConfig(kind: .openai), odd = ModelTable.complete(ModelInfo(id: "gpt-99-nueva", name: "gpt-99-nueva"), kind: .openai)
+        XCTAssertNil(odd.price)
+        let priced = odd.priced(for: openai)
+        XCTAssertEqual(priced.price?.source, .assumed)
+        XCTAssertEqual(ModelInfo(id: "gpt-99-pro", name: "x").priced(for: openai).price?.output, .usd(180))
+        let prompt = RemotePrompt(system: "", turns: [PromptMessage(role: .user, content: "Hola")])
+        guard case .success(let quote) = SpendQuote.make(openai, priced, prompt: prompt, answer: 4096, effort: nil, settings: HybridSettings()) else { return XCTFail("tiene que poder usarse") }
+        XCTAssertLessThanOrEqual(quote.ceiling, .usd(0.15), "el tope por consulta sigue valiendo")
+        XCTAssertTrue(quote.trimmed)
+        // Lo que escribió la persona manda, un servidor propio no se adivina y lo que no cobra no se supone caro.
+        var mine = openai
+        mine.prices["gpt-99-nueva"] = Price(input: .usd(1), output: .usd(2), source: .person)
+        XCTAssertNil(odd.priced(for: mine).price)
+        XCTAssertNil(odd.priced(for: ProviderConfig(kind: .custom)).price)
+        var free = ProviderConfig(kind: .groq)
+        free.billing = .free
+        XCTAssertNil(odd.priced(for: free).price)
+        for kind in ProviderKind.allCases where kind != .custom { XCTAssertGreaterThan(Price.assumed(for: "x").output, .usd(40), kind.title) }
+    }
+
+    func testOldSavedListsTakeTheNewTable() {
+        let old = ModelInfo(id: "gpt-5.4", name: "gpt-5.4", price: Price(input: .usd(1), output: .usd(1), source: .table))
+        let fresh = ModelTable.complete(old, kind: .openai)
+        XCTAssertEqual(fresh.price?.output, .usd(15))
+        XCTAssertEqual(fresh.price?.longOutput, .usd(22.5))
+        XCTAssertEqual(fresh.least, Effort.none)
+        let theirs = ModelInfo(id: "gpt-5.4", name: "gpt-5.4", price: Price(input: .usd(1), output: .usd(1)))
+        XCTAssertEqual(ModelTable.complete(theirs, kind: .openai).price?.output, .usd(1), "lo que informa el proveedor manda")
+    }
+
+    func testWithoutABalanceOnlyIfThePersonSaysSoAndWithCaps() throws {
+        let book = try SpendLedger(path: ":memory:"), s = HybridSettings()
+        var p = ProviderConfig(kind: .openai)
+        XCTAssertFalse(p.unfunded, "de fábrica hace falta anotar el saldo")
+        XCTAssertEqual(book.check(p, ceiling: .usd(0.05), settings: s)?.reason, .noFunds)
+        p.unfunded = true
+        XCTAssertNil(book.check(p, ceiling: .usd(0.05), settings: s))
+        XCTAssertEqual(book.check(p, ceiling: .usd(0.5), settings: s)?.reason, .perRequest)
+        var open = s
+        open.budget.monthly = nil
+        XCTAssertEqual(book.check(p, ceiling: .usd(0.05), settings: open)?.reason, .needsCap)
+        p.budget.monthly = .usd(2)
+        XCTAssertNil(book.check(p, ceiling: .usd(0.05), settings: open))
+        // Si hay un saldo anotado, se respeta aunque la opción esté prendida.
+        try book.save(Fund(provider: p.id, amount: .usd(0.01), starts: Date().addingTimeInterval(-60)))
+        XCTAssertEqual(book.check(p, ceiling: .usd(0.05), settings: s)?.reason, .notEnough)
+        let back = try JSONDecoder().decode(ProviderConfig.self, from: JSONEncoder().encode(p))
+        XCTAssertTrue(back.unfunded)
+    }
 }

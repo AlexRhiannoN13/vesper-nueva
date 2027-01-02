@@ -17,6 +17,12 @@ struct ProvidersScreen: View {
         }
         .sheet(item: $editing) { ProviderSheet(id: $0.id).environmentObject(app) }
         .sheet(isPresented: $choosing) { ModelPickerSheet().environmentObject(app) }
+        .onAppear {
+            guard let id = app.askedProvider else { return }
+            app.askedProvider = nil
+            // Recién cuando la pantalla terminó de entrar: antes, la hoja no se abre.
+            Task { try? await Task.sleep(for: .milliseconds(450)); editing = app.hybrid.provider(id) }
+        }
     }
 
     private var brainCard: some View {
@@ -96,7 +102,8 @@ struct ProvidersScreen: View {
 
     private func row(_ provider: ProviderConfig) -> some View {
         let key = ProviderKeys.has(provider)
-        let state: (String, Color) = !provider.enabled ? ("Apagado", VK.muted) : provider.needsKey && !key ? ("Falta la clave", VK.warn) : ("Listo", VK.ok)
+        let state: (String, Color) = !provider.enabled ? ("Apagado", VK.muted) : provider.needsKey && !key ? ("Falta la clave", VK.warn)
+            : provider.billing == .prepaid && !provider.unfunded && app.fundsLeft(provider.id) == nil ? ("Falta el saldo", VK.warn) : ("Listo", VK.ok)
         return Button { editing = provider } label: {
             HStack(spacing: VK.Space.s) {
                 Circle().fill(state.1).frame(width: 8, height: 8)
@@ -194,6 +201,9 @@ struct ProviderSheet: View {
     @State private var key = ""
     @State private var hasKey = false
     @State private var confirm = false
+    @State private var balance: Money?
+    /// Lo anotado, leído al abrir y después de cada cambio.
+    @State private var left: Money?
 
     private var provider: Binding<ProviderConfig> {
         Binding(get: { app.hybrid.provider(id) ?? ProviderConfig(kind: .custom, id: id) },
@@ -206,6 +216,7 @@ struct ProviderSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: VK.Space.l) {
                     accessCard
+                    if missing { needsCard }
                     shareCard
                     moneyCard
                     Button(role: .destructive) { confirm = true } label: {
@@ -226,7 +237,8 @@ struct ProviderSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } } }
         }
-        .onAppear { hasKey = ProviderKeys.has(provider.wrappedValue) }
+        .onAppear { hasKey = ProviderKeys.has(provider.wrappedValue); left = app.fundsLeft(id) }
+        .onChange(of: app.keyLimits[id]) { _, _ in left = app.fundsLeft(id) }
         .onChange(of: provider.wrappedValue.address) { _, _ in hasKey = ProviderKeys.has(provider.wrappedValue) }
     }
 
@@ -254,19 +266,66 @@ struct ProviderSheet: View {
             HStack {
                 Button {
                     if app.saveKey(key, for: id) { key = ""; hasKey = true } else { app.providerNotes[id] = "Esa clave no sirve: revisá que no tenga espacios y que la dirección esté bien." }
-                } label: { Text(hasKey ? "Reemplazar" : "Guardar") }
+                } label: { Text(hasKey ? "Reemplazar" : "Guardar y leer modelos") }
                     .buttonStyle(VKButtonStyle(primary: !key.isEmpty)).disabled(key.isEmpty)
                 Button { app.verify(id) } label: { Text(app.checking.contains(id) ? "Probando…" : "Verificar") }
                     .buttonStyle(VKButtonStyle()).disabled(app.checking.contains(id) || (!hasKey && kind != .custom))
                 if hasKey {
-                    Button { ProviderKeys.clear(provider.wrappedValue); hasKey = false; app.providerNotes[id] = "Clave borrada." } label: { Image(systemName: "trash") }
+                    Button { ProviderKeys.clear(provider.wrappedValue); hasKey = false; app.providerNotes[id] = "Clave borrada."; app.refreshManual() } label: { Image(systemName: "trash") }
                         .buttonStyle(VKButtonStyle()).accessibilityLabel("Borrar la clave")
                 }
             }
             if let note = app.providerNotes[id] { Text(note).font(.footnote).foregroundStyle(VK.text).fixedSize(horizontal: false, vertical: true) }
-            Text("Verificar pide la lista de modelos: no gasta tokens." + (app.catalogDates[id].map { " Última lista: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""))
+            Text("Verificar lee todos los modelos que tu clave puede usar: no gasta tokens." + (app.catalogDates[id].map { " Última lista: \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""))
                 .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var needsFunds: Bool { provider.wrappedValue.billing == .prepaid && left == nil && !provider.wrappedValue.unfunded }
+    private var missing: Bool { !provider.wrappedValue.enabled || (provider.wrappedValue.needsKey && !hasKey) || app.catalogs[id] == nil || needsFunds }
+
+    /// Todo lo que falta, junto, para no enterarse de a uno.
+    private var needsCard: some View {
+        VKCard(title: "Qué falta para usarlo", symbol: "checklist", accent: VK.warn) {
+            step(provider.wrappedValue.enabled, "Permiso", provider.wrappedValue.enabled ? "prendido" : "prendé «Permitir que VESPER lo use», arriba")
+            if provider.wrappedValue.needsKey { step(hasKey, "Clave", hasKey ? "guardada en el Llavero" : "pegala arriba") }
+            let count = app.catalogs[id]?.count
+            step(count != nil, "Modelos y precios", count.map { "\($0) leídos" } ?? (app.checking.contains(id) ? "leyendo…" : "se leen solos al guardar la clave; si no, tocá «Verificar»"))
+            if provider.wrappedValue.billing == .prepaid {
+                step(!needsFunds, "Saldo", left.map { "quedan \($0.text)" } ?? (provider.wrappedValue.unfunded ? "sin anotar: lo frenan tus topes" : "\(provider.wrappedValue.name) no deja leerlo con la clave"))
+                if needsFunds { balanceField; trustToggle }
+            }
+        }
+    }
+
+    private func step(_ done: Bool, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: VK.Space.s) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundStyle(done ? VK.ok : VK.warn)
+            (Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text) + Text("  " + detail).font(.caption).foregroundStyle(VK.muted)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(done ? "hecho" : "falta")
+    }
+
+    private var balanceField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MoneyField(title: "Saldo que ves hoy", value: $balance, live: true)
+            Button("Anotar el saldo") {
+                guard let amount = balance else { return }
+                app.noteBalance(amount, for: id)
+                left = app.fundsLeft(id)
+                balance = nil
+                VKKeyboard.hide()
+            }
+            .buttonStyle(VKButtonStyle(primary: true)).disabled((balance ?? .zero) <= .zero)
+            Text("El que ya está acreditado, como figura en la web de \(provider.wrappedValue.name). VESPER va descontando lo que gasta. Las fechas de vencimiento y otros créditos se anotan en Gastos.")
+                .font(.caption2).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var trustToggle: some View {
+        toggle("Usarlo sin anotar el saldo", "Lo frenan solo tus topes por consulta, por día y por mes. Si el saldo se termina, \(provider.wrappedValue.name) rechaza el pedido; si tenés la recarga automática prendida en su web, puede cobrarte.", provider.unfunded)
     }
 
     private var addressProblem: String? {
@@ -296,7 +355,12 @@ struct ProviderSheet: View {
                 Picker("Cómo cobra", selection: provider.billing) { ForEach(kind.billings, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
             }
             switch provider.wrappedValue.billing {
-            case .prepaid: Text("No manda nada si no hay saldo anotado en Gastos.").font(.caption).foregroundStyle(VK.muted)
+            case .prepaid:
+                if let left {
+                    Text("Quedan \(left.text), según lo anotado.").font(.subheadline).foregroundStyle(VK.text)
+                    balanceField
+                }
+                if !needsFunds { trustToggle }
             case .free: Text("Elegilo solo si tu cuenta está en el plan gratis: VESPER no cuenta costo.").font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
             case .postpaid: Text("Te cobra lo que uses. Necesita un tope por mes.").font(.caption).foregroundStyle(VK.warn)
             case .own: Text("Solo para un servidor tuyo que no cobra: VESPER no cuenta costo ni aplica topes.").font(.caption).foregroundStyle(VK.muted)
@@ -337,47 +401,90 @@ struct ModelPickerSheet: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
-    @State private var typed = ""
     @State private var pricing: Priced?
+    /// Los proveedores desplegados. Vienen plegados: con varios, la lista no termina nunca.
+    @State private var open = Set<String>()
 
     private struct Priced: Identifiable { var provider: String; var model: ModelInfo; var id: String { provider + model.id } }
+
+    private var ready: [ProviderConfig] { app.hybrid.providers.filter(\.enabled) }
+    private var wanted: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             List {
-                let ready = app.hybrid.providers.filter(\.enabled)
                 if ready.isEmpty { Text("Primero prendé un proveedor y guardá su clave.").foregroundStyle(VK.muted) }
                 ForEach(ready) { provider in
-                    Section(provider.name) {
-                        let models = list(provider)
-                        if models.isEmpty { Text(app.catalogs[provider.id] == nil ? "Tocá «Verificar» en su ficha para traer la lista." : "Nada con ese nombre.").font(.footnote).foregroundStyle(VK.muted) }
-                        ForEach(models) { row($0, provider) }
-                        if !search.isEmpty, !models.contains(where: { $0.id == search }) {
-                            Button("Usar «\(search)» tal cual") { pick(search, provider) }.font(.footnote)
+                    let models = list(provider)
+                    // Buscando se ven todos los que coinciden, esté plegado o no.
+                    let unfolded = !wanted.isEmpty || open.contains(provider.id)
+                    Section {
+                        header(provider, shown: models.count, unfolded: unfolded)
+                        if unfolded {
+                            if models.isEmpty { Text(empty(provider)).font(.footnote).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true) }
+                            ForEach(models) { row($0, provider) }
+                            if !wanted.isEmpty, !models.contains(where: { $0.id == wanted }) {
+                                Button("Usar «\(wanted)» tal cual") { pick(wanted, provider) }.font(.footnote)
+                            }
                         }
                     }
                     .listRowBackground(VK.card)
                 }
             }
+            .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
             .background(VK.bg.ignoresSafeArea())
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar modelo")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar en todos")
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .navigationTitle("Modelo de afuera")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
             .sheet(item: $pricing) { PriceSheet(provider: $0.provider, model: $0.model).environmentObject(app).presentationDetents([.medium]) }
         }
+        .onAppear {
+            if ready.count == 1 { open = [ready[0].id] }
+            app.readCatalogs()
+        }
+    }
+
+    private func header(_ provider: ProviderConfig, shown: Int, unfolded: Bool) -> some View {
+        let total = app.catalogs[provider.id]?.count
+        let count = app.checking.contains(provider.id) && total == nil ? "leyendo los modelos…" : total == nil ? "sin lista todavía" : wanted.isEmpty ? (total == 1 ? "1 modelo" : "\(total ?? 0) modelos") : "\(shown) de \(total ?? 0)"
+        let chosen = app.pickedModel.flatMap { $0.provider.id == provider.id ? $0.model.name : nil }
+        return Button {
+            guard wanted.isEmpty else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { if open.remove(provider.id) == nil { open.insert(provider.id) } }
+        } label: {
+            HStack(spacing: VK.Space.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.name).font(.headline).foregroundStyle(VK.text)
+                    Text(count + (chosen.map { " · elegido: \($0)" } ?? "") + (provider.billing == .prepaid && !provider.unfunded && app.fundsLeft(provider.id) == nil ? " · falta el saldo" : "")).font(.caption).foregroundStyle(chosen == nil ? VK.muted : VK.venusText).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(VK.muted).rotationEffect(.degrees(unfolded ? 90 : 0))
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(provider.name), \(count), \(unfolded ? "desplegado" : "plegado")")
+        .accessibilityIdentifier("grupo-\(provider.id)")
+    }
+
+    private func empty(_ provider: ProviderConfig) -> String {
+        if app.catalogs[provider.id] != nil { return wanted.isEmpty ? "No devolvió ningún modelo para charlar." : "Nada con ese nombre." }
+        if app.checking.contains(provider.id) { return "Leyendo los modelos de tu clave…" }
+        if provider.needsKey, !ProviderKeys.has(provider) { return "Falta la clave. Se guarda en su ficha, en Proveedores." }
+        return app.providerNotes[provider.id] ?? "Tocá «Verificar» en su ficha para traer la lista."
     }
 
     /// Los favoritos primero.
     private func list(_ provider: ProviderConfig) -> [ModelInfo] {
-        let all = (app.catalogs[provider.id] ?? []).filter { search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search) }
+        let all = (app.catalogs[provider.id] ?? []).filter { ModelNames.contains(wanted, $0) }
         return all.filter { provider.favorites.contains($0.id) } + all.filter { !provider.favorites.contains($0.id) }
     }
 
     private func row(_ model: ModelInfo, _ provider: ProviderConfig) -> some View {
-        let chosen = app.hybrid.picked == ModelRef(provider: provider.id, model: model.id), star = provider.favorites.contains(model.id)
+        let chosen = app.pickedModel.map { $0.provider.id == provider.id && $0.model.id == model.id } ?? false, star = provider.favorites.contains(model.id)
         return HStack(spacing: VK.Space.s) {
             Button { pick(model.id, provider) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -401,9 +508,12 @@ struct ModelPickerSheet: View {
         var parts: [String] = []
         if !provider.billing.chargesMoney { parts.append(provider.billing == .free ? "plan gratis" : "sin costo") }
         else if let price = provider.prices[model.id] ?? model.price {
-            parts.append(price.isFree ? "gratis" : "entra \(MoneyField.plain(price.input)), sale \(MoneyField.plain(price.output)) US$ por millón" + (price.source == .person ? " (tuyo)" : price.source == .table ? " (tabla del \(price.checked ?? ""))" : ""))
-        } else { parts.append("sin precio: escribilo para usarlo") }
-        if let context = model.context { parts.append("\(context / 1000)k de contexto") }
+            parts.append(price.isFree ? "gratis" : "entra \(MoneyField.plain(price.input)), sale \(MoneyField.plain(price.output)) US$ por millón" + (price.source == .person ? " (tuyo)" : ""))
+        } else if provider.kind == .custom { parts.append("sin precio: escribilo para usarlo") } else {
+            let high = Price.assumed(for: model.id)
+            parts.append("no se publica el precio: cuento \(MoneyField.plain(high.input)) y \(MoneyField.plain(high.output)) US$ por millón hasta que lo escribas")
+        }
+        if let context = model.context { parts.append(context >= 1_000_000 ? "1M de contexto" : "\(context / 1000)k de contexto") }
         if !model.capsThinking, model.thinks ?? true { parts.append(provider.loose ? "puede costar más que tu tope" : model.least == Effort.none ? "se usa sin pensar, para cumplir el tope" : "no se puede asegurar el tope") }
         return parts.joined(separator: " · ")
     }

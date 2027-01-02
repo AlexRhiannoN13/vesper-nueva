@@ -2,21 +2,86 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// Qué frena al elegido en Manual y dónde se arregla.
+struct ManualProblem: Equatable {
+    var text: String
+    /// La ficha donde se arregla. Sin ella, en Proveedores o en Gastos.
+    var provider: String? = nil
+    var money = false
+}
+
 /// Contestar con un modelo de afuera. La app decide, arma lo que viaja, controla el gasto y muestra de dónde salió cada respuesta.
 /// La charla es una sola: lo que contesta uno lo lee el próximo, sea del iPhone o no.
 extension AppModel {
     /// Hay alguien que puede contestar: el modelo del iPhone o uno de afuera autorizado.
     var canAnswer: Bool { activeModel != nil || (hybrid.online && hybrid.mode != .local && hybridRunner != nil) }
 
+    /// Si el de afuera no puede, contesta el del iPhone.
+    var canFallHome: Bool { hybrid.fallbackLocal && activeModel != nil }
+
     /// El modelo elegido en Manual, con lo que se sabe de él.
     var pickedModel: (provider: ProviderConfig, model: ModelInfo)? {
         guard let ref = hybrid.picked, let provider = hybrid.provider(ref.provider) else { return nil }
-        return (provider, info(ref.model, of: provider))
+        return (provider, info(ref.model, of: provider).priced(for: provider))
     }
 
     /// La lista guardada; si el modelo no está, lo que diga la tabla.
     func info(_ id: String, of provider: ProviderConfig) -> ModelInfo {
-        catalogs[provider.id]?.first { $0.id == id } ?? ModelTable.complete(ModelInfo(id: id, name: id), kind: provider.kind)
+        let all = catalogs[provider.id] ?? []
+        if let exact = all.first(where: { $0.id == id }) { return exact }
+        // Lo escribió a mano, como se lee y no como lo llama la API.
+        if let same = ModelNames.match(id, in: all.map(\.id)) ?? all.first(where: { $0.name.caseInsensitiveCompare(id) == .orderedSame })?.id, let model = all.first(where: { $0.id == same }) { return model }
+        let real = ModelTable.known(id, kind: provider.kind) ?? id
+        return ModelTable.complete(ModelInfo(id: real, name: real), kind: provider.kind)
+    }
+
+    /// Manual: por qué el elegido no va a contestar, dicho antes de mandar. `nil`: nada a la vista que lo frene.
+    func refreshManual() {
+        let now = manualTrouble()
+        if now != manualProblem { manualProblem = now }
+    }
+
+    private func manualTrouble() -> ManualProblem? {
+        let s = hybrid
+        guard s.online, s.mode == .manual else { return nil }
+        guard let runner = hybridRunner else { return ManualProblem(text: "El registro de gastos no abrió, y sin él no mando nada.") }
+        guard let (provider, model) = pickedModel else { return ManualProblem(text: "Todavía no elegiste un modelo de afuera.") }
+        guard provider.enabled else { return ManualProblem(text: "\(provider.name) está apagado.", provider: provider.id) }
+        if provider.needsKey, !ProviderKeys.has(provider) { return ManualProblem(text: "Falta la clave de \(provider.name).", provider: provider.id) }
+        let effort: Effort?
+        switch ThinkingRule.choose(model, wanted: model.closest(to: s.effort), loose: provider.loose) {
+        case .send(let level, _): effort = level
+        case .refuse: return ManualProblem(text: "\(provider.name) no deja ponerle techo a lo que piensa \(model.name). Si lo querés igual, permitilo en su ficha.", provider: provider.id)
+        }
+        // Con una pregunta corta. Una larga puede costar más, y eso se ve recién al mandarla.
+        switch SpendQuote.make(provider, model, prompt: RemotePrompt(system: "", turns: [PromptMessage(role: .user, content: "Hola")]), answer: s.maxAnswer, effort: effort, settings: s) {
+        case .failure(let block): return ManualProblem(text: block.message, provider: provider.id)
+        case .success(let quote):
+            guard let block = runner.ledger.check(provider, ceiling: quote.ceiling, settings: s) else { return nil }
+            // Lo que se arregla en la ficha lleva a la ficha; lo demás, a Gastos.
+            return ManualProblem(text: block.message, provider: [.noFunds, .notEnough, .needsCap].contains(block.reason) ? provider.id : nil, money: true)
+        }
+    }
+
+    /// Lo que queda en un proveedor según lo anotado. `nil`: no hay nada anotado.
+    func fundsLeft(_ id: String) -> Money? {
+        guard let slots = ledger?.slots(of: id), !slots.isEmpty else { return nil }
+        return slots.reduce(.zero) { $0 + $1.left }
+    }
+
+    /// El saldo de hoy, en un solo dato. Si ya había uno, lo pone al día.
+    func noteBalance(_ amount: Money, for id: String, fund fixed: String? = nil, label: String = "") {
+        guard let ledger, amount > .zero else { return }
+        let old = ledger.funds(id).first { fixed == nil ? $0.kind == .balance : $0.id == fixed }
+        var fund = old ?? Fund(provider: id, amount: amount)
+        if let fixed { fund.id = fixed }
+        if old == nil { fund.label = label }
+        fund.amount = amount
+        fund.starts = Date()
+        fund.confirmed = true
+        do { try ledger.save(fund) } catch { notice = "No se pudo guardar el saldo." }
+        hybridRunner?.wake(id)
+        refreshSpend()
     }
 
     func setMode(_ mode: BrainMode) {
@@ -176,6 +241,7 @@ extension AppModel {
         }
 
         if let first = attempts.first, calm.contains(first.provider.id + "|" + first.model.id), s.mode == .manual { why += ", y sin pensar para no pasar tu tope" }
+        if attempts.first?.model.price?.source == .assumed { why += ", con un precio supuesto alto porque no conozco el suyo" }
 
         outside = true
         defer { outside = false }
@@ -333,7 +399,16 @@ extension AppModel {
 
     // MARK: Proveedores
 
-    /// Comprueba la clave pidiendo la lista de modelos. No gasta tokens. Solo se llama desde un botón.
+    /// Al abrir el selector: trae las listas que faltan o que tienen más de un día. No gasta tokens.
+    func readCatalogs() {
+        guard hybrid.online, reach.connected else { return }
+        for provider in hybrid.providers where provider.enabled && (ProviderKeys.has(provider) || !provider.needsKey) {
+            if let at = catalogDates[provider.id], Date().timeIntervalSince(at) < 86_400 { continue }
+            verify(provider.id)
+        }
+    }
+
+    /// Comprueba la clave pidiendo la lista de modelos. No gasta tokens.
     func verify(_ id: String) {
         guard let provider = hybrid.provider(id), !checking.contains(id) else { return }
         guard hybrid.online else { providerNotes[id] = "Primero prendé «Usar modelos de afuera»."; return }
@@ -342,7 +417,7 @@ extension AppModel {
         checking.insert(id)
         providerNotes[id] = nil
         Task {
-            defer { checking.remove(id) }
+            defer { checking.remove(id); refreshManual() }
             do {
                 let client = ProviderClient(), auth = key.map { ProviderWire.auth(provider.kind, key: $0) } ?? [:]
                 var models: [ModelInfo] = [], next: String?
@@ -363,10 +438,14 @@ extension AppModel {
                 if let call = ProviderWire.keyCall(provider), let data = try? await client.fetch(call, auth: auth, name: provider.name, kind: provider.kind), let limit = KeyLimit.parse(data) {
                     ledger?.remember("limite|\(id)", limit)
                     keyLimits[id] = limit
+                    // Lo único que se puede leer solo. Se usa como saldo mientras no haya otro anotado a mano.
+                    if provider.billing == .prepaid, let left = limit.remaining, left > .zero, let ledger, ledger.funds(id).allSatisfy({ $0.id == "clave-" + id }) {
+                        noteBalance(left, for: id, fund: "clave-" + id, label: "Lo que le queda a la clave")
+                    }
                 }
                 hybridRunner?.wake(id)
-                let priced = models.filter { $0.price != nil || provider.prices[$0.id] != nil }.count
-                providerNotes[id] = "Clave aceptada. \(models.count == 1 ? "1 modelo" : "\(models.count) modelos")" + (provider.billing.chargesMoney ? ", \(priced) con precio conocido." : ".")
+                let unknown = models.filter { $0.price == nil && provider.prices[$0.id] == nil }.count
+                providerNotes[id] = "Clave aceptada. \(models.count == 1 ? "1 modelo" : "\(models.count) modelos")" + (provider.billing.chargesMoney && unknown > 0 ? ". De \(unknown == 1 ? "1" : "\(unknown)") no se publica el precio: ahí cuento uno alto hasta que lo escribas." : ".")
             } catch {
                 providerNotes[id] = (error as? ProviderFailure)?.hiding(key).message ?? (error as? VesperError)?.message ?? "No pude hablar con \(provider.name)."
             }
@@ -374,9 +453,15 @@ extension AppModel {
     }
 
     func saveKey(_ value: String, for id: String) -> Bool {
-        guard let provider = hybrid.provider(id), ProviderKeys.save(value, for: provider) else { return false }
+        guard let provider = hybrid.provider(id) else { return false }
+        let first = !ProviderKeys.has(provider)
+        guard ProviderKeys.save(value, for: provider) else { return false }
+        // Cargar la clave es pedir usarlo. Que VESPER lo elija sola sigue apagado.
+        if first, let i = hybrid.providers.firstIndex(where: { $0.id == id }) { hybrid.providers[i].enabled = true }
         hybridRunner?.wake(id)
-        providerNotes[id] = "Clave guardada en el Llavero. Tocá «Verificar» para comprobarla."
+        providerNotes[id] = "Clave guardada en el Llavero." + (hybrid.online ? "" : " Cuando prendas «Usar modelos de afuera», tocá «Verificar» para leer sus modelos.")
+        if hybrid.online { verify(id) }
+        refreshManual()
         return true
     }
 
@@ -390,6 +475,7 @@ extension AppModel {
         catalogDates[id] = nil
         providerNotes[id] = nil
         hybrid.remove(id)
+        refreshManual()
     }
 
     /// Las listas guardadas, para elegir modelo sin conexión.
@@ -405,6 +491,7 @@ extension AppModel {
     // MARK: Gasto a la vista
 
     func refreshSpend() {
+        refreshManual()
         guard let ledger else { return }
         spentToday = ledger.today().cost
         spentMonth = ledger.month().cost

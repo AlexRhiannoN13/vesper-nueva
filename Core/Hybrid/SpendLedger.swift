@@ -111,9 +111,12 @@ final class SpendLedger: @unchecked Sendable {
         if provider.billing == .postpaid, provider.budget.monthly == nil { return SpendBlock(reason: .needsCap, message: "\(name) cobra después. Ponele un tope mensual para usarlo.") }
         if provider.billing == .prepaid, ceiling > .zero {
             let slots = try slots(provider.id, now: now)
-            guard !slots.isEmpty else { return SpendBlock(reason: .noFunds, message: "No hay saldo anotado en \(name). Cargalo en Gastos: sin eso no mando nada.") }
+            // Sin saldo anotado, si la persona lo permitió, mandan los topes. Con saldo anotado, se respeta siempre.
+            let trusted = slots.isEmpty && provider.unfunded
+            if trusted, provider.budget.monthly ?? settings.budget.monthly == nil { return SpendBlock(reason: .needsCap, message: "Para usar \(name) sin anotar el saldo hace falta un tope por mes.") }
+            guard !slots.isEmpty || trusted else { return SpendBlock(reason: .noFunds, message: "Falta anotar el saldo de \(name).") }
             let left = slots.reduce(Money.zero) { $0 + $1.left }
-            if left < ceiling { return SpendBlock(reason: .notEnough, message: "En \(name) quedan \(max(.zero, left).text) y esta consulta podría llegar a \(ceiling.text).") }
+            if !trusted, left < ceiling { return SpendBlock(reason: .notEnough, message: "En \(name) quedan \(max(.zero, left).text) y esta consulta podría llegar a \(ceiling.text).") }
         }
         guard ceiling > .zero else { return nil }
         for (cap, whose) in [(provider.budget.perRequest, " en \(name)"), (settings.budget.perRequest, "")] {

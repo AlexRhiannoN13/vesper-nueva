@@ -251,7 +251,7 @@ struct ChatScreen: View {
                 .accessibilityLabel("Modelo: \(modelLine). Abrir \(away ? "Proveedores" : "Modelos")")
                 modeMenu
                 Spacer(minLength: 0)
-                VKBadge(state: badge)
+                if heads == nil { VKBadge(state: badge) }
             }
             .transition(.opacity.combined(with: .move(edge: .top)))
             if app.hybrid.online, app.hybrid.mode != .local {
@@ -261,6 +261,20 @@ struct ChatScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Abre Gastos")
             }
+            }
+            // Antes de mandar, aunque la fila esté plegada: si el elegido no puede, se dice quién va a contestar.
+            if let heads {
+                Button {
+                    if app.manualProblem?.provider != nil { app.askedProvider = app.manualProblem?.provider; open(.providers) }
+                    else { open(app.manualProblem?.money == true ? .costs : .providers) }
+                } label: {
+                    Label(heads, systemImage: app.canFallHome ? "iphone" : "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aviso-manual")
+                .accessibilityHint("Abre donde se arregla")
             }
         }
         .padding(VK.Space.s)
@@ -273,6 +287,14 @@ struct ChatScreen: View {
 
     /// Contesta uno de afuera elegido a mano.
     private var away: Bool { app.hybrid.online && app.hybrid.mode == .manual }
+
+    /// Lo que frena al elegido en Manual, dicho antes de mandar.
+    private var heads: String? {
+        guard away, !app.busy else { return nil }
+        let offline = !app.reach.connected && app.pickedModel?.provider.isLocal != true
+        guard let why = app.manualProblem?.text ?? (offline ? "No hay conexión." : nil) else { return nil }
+        return (app.canFallHome ? "Va a contestar el iPhone. " : "No hay quién conteste. ") + why
+    }
 
     private var modelLine: String {
         if away { return app.pickedModel?.model.name ?? "Elegí un modelo de afuera" }

@@ -169,6 +169,8 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
     var prices: [String: Price] = [:]
     /// La persona aceptó, para este proveedor, consultas que pueden costar más que el tope.
     var loose = false
+    /// La persona aceptó usarlo sin anotar el saldo: lo frenan solo los topes.
+    var unfunded = false
 
     init(kind: ProviderKind, id: String? = nil, name: String? = nil, address: String? = nil) {
         self.id = id ?? (kind == .custom ? "propio-" + UUID().uuidString.prefix(8).lowercased() : kind.rawValue)
@@ -194,6 +196,7 @@ struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
         budget = (try? c.decodeIfPresent(Budget.self, forKey: .budget)) ?? nil ?? Budget()
         favorites = (try? c.decodeIfPresent([String].self, forKey: .favorites)) ?? nil ?? []
         loose = (try? c.decodeIfPresent(Bool.self, forKey: .loose)) ?? nil ?? false
+        unfunded = (try? c.decodeIfPresent(Bool.self, forKey: .unfunded)) ?? nil ?? false
         prices = (try? c.decodeIfPresent([String: Price].self, forKey: .prices)) ?? nil ?? [:]
     }
 

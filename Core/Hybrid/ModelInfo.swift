@@ -58,6 +58,13 @@ enum ModelTable {
     private static let upToMax: [Effort] = [.low, .medium, .high, .xhigh, .max]
     private static let threeLevels: [Effort] = [.low, .medium, .high]
 
+    /// Los GPT con un millón de contexto: pasados los 272.000 tokens de entrada, todo el pedido cuesta el doble de entrada y 1,5 de salida.
+    private static func wide(_ input: Double, _ cached: Double, _ write: Double?, _ output: Double, _ efforts: [Effort]) -> Row {
+        row(input, cached, write, output, context: 1_050_000, out: 128_000, long: (272_000, input * 2, cached * 2, output * 1.5), efforts: efforts)
+    }
+    private static let fromNone: [Effort] = [.none, .low, .medium, .high, .xhigh]
+    private static let pro: [Effort] = [.medium, .high, .xhigh]
+
     private static let rows: [ProviderKind: [String: Row]] = [
         .anthropic: [
             "claude-fable-5-2": row(8, 0.20, 10, 40), "claude-fable-5-1": row(10, 0.25, 12.5, 50), "claude-fable-5": row(10, 1, 12.5, 50),
@@ -73,7 +80,21 @@ enum ModelTable {
             "gpt-6.2-sol": row(2, 0.10, 2.5, 10, context: 1_050_000, out: 128_000, long: (272_000, 4, 0.20, 15), efforts: upToMax),
             "gpt-6.1-terra": row(1, 0.05, 1.25, 5, context: 1_050_000, out: 128_000, long: (272_000, 2, 0.10, 7.5), efforts: [.none] + upToMax),
             "gpt-6-luna": row(0.10, 0.01, 0.125, 0.50, context: 1_050_000, out: 128_000, long: (272_000, 0.20, 0.02, 0.75), efforts: [.none] + upToMax),
-            "chat-latest": row(5, 0.50, nil, 30)
+            "gpt-6.2-astra": wide(8, 0.40, 10, 40, upToMax), "gpt-6-astra": wide(10, 1, 12.5, 50, upToMax),
+            "gpt-6.1-sol": wide(2, 0.10, 2.5, 10, upToMax), "gpt-6-sol": wide(2, 0.20, 2.5, 10, [.none] + upToMax),
+            "gpt-5.6-sol": wide(5, 0.50, 6.25, 30, [.none] + upToMax), "gpt-5.6": wide(5, 0.50, 6.25, 30, [.none] + upToMax),
+            "gpt-5.6-terra": wide(2, 0.20, 2.5, 12, [.none] + upToMax), "gpt-5.6-luna": wide(0.20, 0.02, 0.25, 1.20, [.none] + upToMax),
+            "gpt-5.5": wide(5, 0.50, nil, 30, fromNone), "gpt-5.5-pro": wide(30, 30, nil, 180, pro),
+            "gpt-5.4": wide(2.5, 0.25, nil, 15, fromNone), "gpt-5.4-pro": wide(30, 30, nil, 180, pro),
+            "gpt-5.4-mini": row(0.75, 0.075, nil, 4.5, context: 400_000, out: 128_000, efforts: fromNone),
+            "gpt-5.4-nano": row(0.20, 0.02, nil, 1.25, context: 400_000, out: 128_000, efforts: fromNone),
+            "gpt-5.3-codex": row(1.75, 0.175, nil, 14, context: 400_000, out: 128_000, efforts: [.low, .medium, .high, .xhigh]),
+            "gpt-5.2": row(1.75, 0.175, nil, 14, context: 400_000, out: 128_000, efforts: fromNone),
+            "gpt-5.2-pro": row(21, nil, nil, 168, context: 400_000, out: 128_000, efforts: pro),
+            "gpt-5.1": row(1.25, 0.125, nil, 10, context: 400_000, out: 128_000, efforts: [.none] + threeLevels),
+            "gpt-4.1": row(2, 0.50, nil, 8, context: 1_047_576, out: 32_768), "gpt-4.1-mini": row(0.40, 0.10, nil, 1.60, context: 1_047_576, out: 32_768),
+            "gpt-4o": row(2.5, 1.25, nil, 10, context: 128_000, out: 16_384), "gpt-4o-mini": row(0.15, 0.075, nil, 0.60, context: 128_000, out: 16_384),
+            "chat-latest": row(5, 0.50, nil, 30, context: 400_000, out: 128_000)
         ],
         .xai: [
             "grok-4.7": row(2, 0.50, nil, 6, context: 500_000, long: (200_000, 4, 1, 12), efforts: [.low, .medium, .high, .xhigh]),
@@ -91,6 +112,10 @@ enum ModelTable {
             "gemini-3.8-flash": row(1.5, 0.15, nil, 7.5, efforts: threeLevels), "gemini-3.6-flash": row(1.5, 0.15, nil, 7.5, efforts: [.minimal] + threeLevels),
             "gemini-3.5-flash-lite": row(0.30, 0.03, nil, 2.5, efforts: [.minimal] + threeLevels), "gemini-3.1-flash-lite": row(0.25, 0.025, nil, 1.5),
             "gemini-3.1-pro-preview": row(2, 0.20, nil, 12, long: (200_000, 4, 0.40, 18), efforts: threeLevels),
+            // Google los atiende con un modelo más nuevo y cobra ese.
+            "gemini-4-argon": row(4, 0.20, 5, 20, efforts: threeLevels), "gemini-3.7-flash": row(1.5, 0.15, nil, 7.5), "gemini-3.5-flash": row(1.5, 0.15, nil, 7.5),
+            "gemini-2.5-pro": row(1.5, 0.15, nil, 7.5), "gemini-2.5-flash": row(0.30, 0.03, nil, 2.5),
+            "gemini-3.1-pro-preview-customtools": row(2, 0.20, nil, 12, long: (200_000, 4, 0.40, 18), efforts: threeLevels),
             "gemini-3-flash-preview": row(0.50, 0.05, nil, 3), "gemini-2.5-flash-lite": row(0.10, 0.01, nil, 0.40)
         ],
         .cerebras: [
@@ -113,12 +138,15 @@ enum ModelTable {
         return table[String(id[..<tail.lowerBound])]
     }
 
+    /// El nombre exacto de un modelo de la tabla, a partir de cómo lo escribió la persona.
+    static func known(_ typed: String, kind: ProviderKind) -> String? { ModelNames.match(typed, in: (rows[kind] ?? [:]).keys.sorted()) }
+
     /// Completa lo que el proveedor no dijo.
     static func complete(_ info: ModelInfo, kind: ProviderKind) -> ModelInfo {
         var out = info
         if let row = find(kind, info.id) {
             // Un precio de lista sin el recargo por guardar en caché o por pedido largo se completa con la tabla.
-            if var price = out.price {
+            if var price = out.price, price.source != .table {
                 if price.source == .provider, price.input == row.price.input, price.output == row.price.output {
                     price.cacheWrite = price.cacheWrite ?? row.price.cacheWrite
                     price.cached = price.cached ?? row.price.cached
@@ -141,6 +169,51 @@ enum ModelTable {
             out.capsThinking = out.id.contains("non-reasoning")
         }
         if kind == .gemini || kind == .openai || kind == .anthropic { out.thinks = out.thinks ?? (out.efforts.map { $0.first != Effort.none }) }
+        return out
+    }
+}
+
+/// «GPT-Sol 6.2» y «gpt-6.2-sol» son el mismo modelo: mismas palabras, en cualquier orden, y mismos números en el mismo orden.
+enum ModelNames {
+    private struct Shape: Equatable { var words: [String]; var numbers: [String] }
+
+    private static func pieces(_ name: String) -> [String] {
+        var out: [String] = [], last: Character?
+        for c in name.lowercased() {
+            guard c.isLetter || c.isNumber else { last = nil; continue }
+            if let previous = last, previous.isNumber == c.isNumber { out[out.count - 1].append(c) } else { out.append(String(c)) }
+            last = c
+        }
+        return out
+    }
+    private static func shape(_ name: String) -> Shape {
+        let all = pieces(name)
+        return Shape(words: all.filter { $0.first?.isNumber == false }.sorted(), numbers: all.filter { $0.first?.isNumber == true })
+    }
+
+    /// Solo si hay uno y nada más que uno.
+    static func match(_ typed: String, in ids: [String]) -> String? {
+        if ids.contains(typed) { return typed }
+        let wanted = shape(typed)
+        guard !wanted.words.isEmpty else { return nil }
+        let found = ids.filter { shape($0) == wanted }
+        return found.count == 1 ? found[0] : nil
+    }
+
+    /// Para el buscador: está cada palabra que se escribió, en cualquier orden.
+    static func contains(_ typed: String, _ model: ModelInfo) -> Bool {
+        let text = (model.id + " " + model.name).lowercased()
+        return typed.lowercased().split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" }).allSatisfy { text.contains($0) }
+    }
+}
+
+extension ModelInfo {
+    /// Para Manual: si nadie publica su precio se cuenta uno alto, así se puede usar sin soltar los topes.
+    /// En un servidor propio no hay con qué comparar: ahí el precio lo escribe la persona.
+    func priced(for provider: ProviderConfig) -> ModelInfo {
+        guard price == nil, provider.prices[id] == nil, provider.billing.chargesMoney, provider.kind != .custom else { return self }
+        var out = self
+        out.price = .assumed(for: id)
         return out
     }
 }

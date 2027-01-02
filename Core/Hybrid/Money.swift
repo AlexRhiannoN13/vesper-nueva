@@ -65,6 +65,8 @@ struct Price: Codable, Equatable, Sendable {
         case table
         /// Lo escribió la persona.
         case person
+        /// Nadie lo publica: uno alto a propósito. No se guarda.
+        case assumed
     }
     var input: Money
     var output: Money
@@ -98,6 +100,17 @@ struct Price: Codable, Equatable, Sendable {
         out.input = newInput
         out.output = newOutput
         out.source = .person
+        return out
+    }
+
+    /// Como los modelos más caros de uso común. Los «pro» cuestan varias veces más.
+    static func assumed(for id: String) -> Price {
+        let pro = id.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains("pro")
+        var out = pro ? Price(input: .usd(30), output: .usd(180)) : Price(input: .usd(10), output: .usd(50), cacheWrite: .usd(12.5))
+        out.longFrom = 200_000
+        out.longInput = out.input.grown(by: 2)
+        out.longOutput = out.output.grown(by: 1.5)
+        out.source = .assumed
         return out
     }
 

@@ -82,8 +82,13 @@ final class AppModel: ObservableObject {
             hybrid.save(.standard)
             // Cambió el saldo, el tope o el permiso de alguien: se le da otra oportunidad.
             for provider in hybrid.providers where provider != oldValue.provider(provider.id) { hybridRunner?.wake(provider.id) }
+            refreshManual()
         }
     }
+    /// En Manual, por qué el elegido no puede contestar. Se ve en el encabezado de la charla.
+    @Published var manualProblem: ManualProblem?
+    /// La ficha que hay que abrir al llegar a Proveedores desde un aviso.
+    var askedProvider: String?
     /// El libro de gastos. Sin él no sale nada.
     let ledger: SpendLedger?
     let hybridRunner: HybridRunner?
