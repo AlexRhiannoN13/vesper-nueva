@@ -525,9 +525,7 @@ struct ChatScreen: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(VK.venusText)
                 }
-                Group {
-                    if streaming { Text(text) } else { ChatLinks.view(text) }
-                }
+                MarkdownView(text: text, streaming: streaming)
                     .foregroundStyle(VK.text)
                     .chatTextSelection(enabled: !choosing)
                     .fixedSize(horizontal: false, vertical: true)

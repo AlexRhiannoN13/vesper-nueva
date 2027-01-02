@@ -36,6 +36,31 @@ import UIKit
         return made
     }
 
+    private static let parsed: NSCache<NSString, Box<[MarkdownBlock]>> = { let c = NSCache<NSString, Box<[MarkdownBlock]>>(); c.countLimit = 80; return c }()
+    private static let styled: NSCache<NSString, Box<AttributedString?>> = { let c = NSCache<NSString, Box<AttributedString?>>(); c.countLimit = 600; return c }()
+
+    /// - Parameter keep: lo que todavía se está escribiendo no se guarda: cambia todo el tiempo.
+    static func blocks(_ text: String, keep: Bool) -> [MarkdownBlock] {
+        let key = text as NSString
+        if let known = parsed.object(forKey: key) { return known.value }
+        let made = Markdown.blocks(text)
+        if keep { parsed.setObject(Box(made), forKey: key) }
+        return made
+    }
+
+    /// Negritas, cursivas, código y enlaces adentro de un renglón.
+    static func inline(_ text: String, keep: Bool) -> AttributedString? {
+        guard text.contains(where: { $0 == "*" || $0 == "_" || $0 == "`" || $0 == "[" || $0 == "<" || $0 == "~" }) else { return nil }
+        let key = text as NSString
+        if let known = styled.object(forKey: key) { return known.value }
+        var made = try? AttributedString(markdown: text, options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        // Solo enlaces a páginas: un modelo no puede poner uno que llame por teléfono o abra otra app.
+        if let runs = made?.runs { for run in runs where run.link.map({ $0.scheme != "https" && $0.scheme != "http" }) ?? false { made?[run.range].link = nil } }
+        // Los renglones ya terminados se repiten en cada pasada: conviene guardarlos también mientras escribe.
+        if keep || text.count < 400 { styled.setObject(Box(made), forKey: key) }
+        return made
+    }
+
     /// Miniatura para la burbuja: una foto de la cámara abierta entera ocupa más de 100 MB. Tocarla sigue abriendo la original.
     static func thumbnail(_ url: URL, side: Int = 1080) -> UIImage? {
         let key = "\(side)|\(url.path)" as NSString

@@ -41,7 +41,7 @@ jobs:
         run: bash Tools/MotorCheck/modelos.sh "$RUNNER_TEMP/modelos" qwen3.5-0.8b.gguf
       - name: Recorrido
         env:
-          SOLO: ${{ contains(github.event.head_commit.message, 'solo simulador/charla') && 'CharlaLargaTests' || contains(github.event.head_commit.message, 'solo simulador/recorrido') && 'RecorridoTests' || contains(github.event.head_commit.message, 'solo simulador/proveedores') && 'ProveedoresTests' || contains(github.event.head_commit.message, 'solo simulador/modos') && 'ModosTests' || contains(github.event.head_commit.message, 'solo simulador/opus') && 'OpusTests' || contains(github.event.head_commit.message, 'solo simulador/vuelta') && 'VueltaTests' || '' }}
+          SOLO: ${{ contains(github.event.head_commit.message, 'solo simulador/charla') && 'CharlaLargaTests' || contains(github.event.head_commit.message, 'solo simulador/recorrido') && 'RecorridoTests' || contains(github.event.head_commit.message, 'solo simulador/proveedores') && 'ProveedoresTests' || contains(github.event.head_commit.message, 'solo simulador/modos') && 'ModosTests' || contains(github.event.head_commit.message, 'solo simulador/tareas') && 'TareasTests' || contains(github.event.head_commit.message, 'solo simulador/opus') && 'OpusTests' || contains(github.event.head_commit.message, 'solo simulador/vuelta') && 'VueltaTests' || '' }}
           ANTES: ${{ contains(github.event.head_commit.message, 'solo simulador/charla-antes') && '1ba45b018226f35a49334a0529b63afdde96246e' || '' }}
         run: |
           # Para comparar: la misma prueba con la pantalla del chat de antes del arreglo.

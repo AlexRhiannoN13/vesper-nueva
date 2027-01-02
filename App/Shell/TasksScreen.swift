@@ -264,7 +264,7 @@ struct TaskDetail: View {
 
     private func resultCard(_ job: TaskJob, _ text: String) -> some View {
         VKCard(title: "Resultado", symbol: "checkmark.seal", accent: VK.ok) {
-            ChatLinks.view(text).foregroundStyle(VK.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            MarkdownView(text: text).foregroundStyle(VK.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             if !job.state.sources.isEmpty {
                 Text("Fuentes").font(.caption.weight(.semibold)).foregroundStyle(VK.muted)
                 ForEach(job.state.sources.prefix(20), id: \.self) { one in if let url = URL(string: one) { Link(destination: url) { Text(one).font(.caption2).lineLimit(1).foregroundStyle(VK.venusText) } } }
