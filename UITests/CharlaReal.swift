@@ -13,6 +13,11 @@ class CharlaReal: XCTestCase {
         return field
     }
 
+    /// Escribe y espera a que terminen de llegar las letras: en una Mac lenta siguen entrando después.
+    func write(_ words: String, in field: XCUIElement) {
+        focus(field).typeText(words)
+        for _ in 0..<45 where (field.exists ? field.value as? String : nil) != words { sleep(1) }
+    }
     /// Toca y espera a que pase lo que tiene que pasar. En una Mac lenta un toque a veces solo frena la lista: se repite, y queda escrito que hizo falta.
     @discardableResult
     func press(_ element: XCUIElement, until done: () -> Bool, _ what: String) -> Bool {
@@ -27,6 +32,8 @@ class CharlaReal: XCTestCase {
     /// Del inicio a una sección, por el menú de arriba. Llegó cuando el inicio ya no está a la vista.
     func go(to name: String) {
         let menu = app.buttons["Menú"]
+        // Desde una pantalla abierta adentro de otra hace falta volver más de una vez.
+        for _ in 0..<3 where !menu.waitForExistence(timeout: 5) { back(); sleep(2) }
         for attempt in 1...3 {
             if attempt > 1 { note("sigo en el inicio, voy de nuevo a \(name)") }
             if menu.waitForExistence(timeout: 10), menu.isHittable { menu.tap() }
