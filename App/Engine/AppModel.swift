@@ -142,6 +142,8 @@ final class AppModel: ObservableObject {
     @Published var measureGenerations = false
     @Published var measurements: [GenerationMetrics] = []
     @Published var phoneTest = PhoneTestState()
+    /// La charla nueva para la que ya se adelantó la lectura.
+    var prepared: String?
 
     /// Los proyectos de Studio.
     @Published var projects: [StudioProject] = []

@@ -57,10 +57,13 @@ extension AppModel {
     // MARK: Adelantar trabajo
 
     /// Deja la charla procesada para que el próximo mensaje empiece a contestarse antes.
-    private func settleChat(flag: CancelFlag) async {
-        guard !flag.isCancelled, !busy, appActive, engineState == .ready, let thread = archive.active, thread.isLoaded, !thread.messages.isEmpty else { return }
+    /// - Parameter fresh: también una charla sin mensajes, donde lo único para leer son las indicaciones.
+    /// - Returns: cuántos tokens quedaron leídos de antemano.
+    @discardableResult
+    private func settleChat(flag: CancelFlag, fresh: Bool = false) async -> Int {
+        guard !flag.isCancelled, !busy, appActive, engineState == .ready, let thread = archive.active, thread.isLoaded, fresh || !thread.messages.isEmpty else { return 0 }
         let prompt = ChatPrompt(system: systemPrompt, summary: thread.summary?.block, history: thread.promptHistory)
-        _ = await LlamaEngine.shared.settle(prompt, maxOutput: settings.maxOutputTokens, thinking: settings.thinking, cancel: flag)
+        return await LlamaEngine.shared.settle(prompt, maxOutput: settings.maxOutputTokens, thinking: settings.thinking, cancel: flag)
     }
 
     /// Al entrar al chat, si la persona lo eligió: carga el modelo y procesa la charla.
@@ -76,6 +79,30 @@ extension AppModel {
                 return
             }
             await settleChat(flag: flag)
+        }
+    }
+
+    /// Al empezar a escribir: lo que se pueda adelantar se hace mientras tanto, y la respuesta no lo espera.
+    func prepareWhileTyping() {
+        guard smart.whileTyping, !busy, chatReady, !(hybrid.online && hybrid.mode != .local), engineState != .loading,
+              let entry = activeModel, let thread = archive.active, thread.isLoaded else { return }
+        // Con el modelo cargado y la charla empezada, ya quedó lista después de la última respuesta.
+        guard engineState != .ready || (thread.messages.isEmpty && prepared != thread.id) else { return }
+        guard Self.idlePlan().settle else { return }
+        stopIdle()
+        let flag = CancelFlag()
+        idle = flag
+        prepared = thread.id
+        Task {
+            if engineState != .ready {
+                // Si falla, lo cuenta el envío, que lo intenta de nuevo.
+                do { _ = try await loadEngine(entry) } catch {
+                    if !busy { engineState = .off; loadedInfo = nil }
+                    return
+                }
+            }
+            let ahead = await settleChat(flag: flag, fresh: true)
+            if ahead > 0 { diag.record(DiagEvent(kind: .modelLoaded, code: "adelantado_al_escribir", model: entry.name, promptTokens: ahead, generatedTokens: 0)) }
         }
     }
 

@@ -123,8 +123,14 @@ struct ModelsScreen: View {
                 Label(speed(entry), systemImage: "hare").font(.footnote).foregroundStyle(VK.ok)
                     .fixedSize(horizontal: false, vertical: true)
             } else if case .gemma4 = entry.family {
-                Text("Este modelo admite un acelerador: un archivo aparte de 60 a 250 MB («mtp-gemma-4…», en GGUF). Bajalo de la lista de arriba, o importalo, y se asocia solo.")
-                    .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                if let item = ModelCatalog.accelerator(for: entry.fileName) {
+                    Text("Le falta su acelerador, un archivo aparte. La app lo mide en tu iPhone y lo usa solo si escribe más rápido.")
+                        .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                    CatalogRow(item: item)
+                } else {
+                    Text("Este modelo admite un acelerador: un archivo aparte («mtp-gemma-4…», en GGUF). Importalo y se asocia solo.")
+                        .font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -160,7 +166,6 @@ struct CatalogCard: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var downloader: ModelDownloader
     @State private var open = false
-    @State private var asking: CatalogItem?
 
     var body: some View {
         VKCard(title: "Bajar uno probado", symbol: "arrow.down.circle", accent: VK.accent(Feature.models.accentHex),
@@ -168,16 +173,8 @@ struct CatalogCard: View {
             Button { withAnimation { open.toggle() } } label: { Label(open ? "Ocultar la lista" : "Ver la lista", systemImage: open ? "chevron.up" : "chevron.down") }
                 .buttonStyle(VKButtonStyle())
             if open || downloader.state != .idle {
-                ForEach(shown) { item in row(item) }
+                ForEach(shown) { item in CatalogRow(item: item) }
             }
-        }
-        .confirmationDialog(asking.map { "¿Bajar «\($0.name)»?" } ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
-            if let item = asking {
-                Button("Bajar \(ByteFormat.short(item.bytes))") { downloader.start(item); asking = nil }
-            }
-            Button("Cancelar", role: .cancel) { asking = nil }
-        } message: {
-            if let item = asking { Text("Licencia \(item.license). De \(item.repo).") }
         }
     }
 
@@ -190,8 +187,16 @@ struct CatalogCard: View {
             return app.registry.entries.contains { $0.fileName.localizedCaseInsensitiveContains(size) && $0.architecture == "gemma4" }
         }
     }
+}
 
-    private func installed(_ item: CatalogItem) -> Bool {
+/// Un archivo de la lista, con su botón y su avance. Siempre pregunta antes de bajar.
+private struct CatalogRow: View {
+    let item: CatalogItem
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var downloader: ModelDownloader
+    @State private var asking = false
+
+    private var installed: Bool {
         let base = (item.fileName as NSString).deletingPathExtension
         switch item.role {
         case .chat: return app.registry.entries.contains { $0.fileName.contains(base) }
@@ -200,7 +205,7 @@ struct CatalogCard: View {
         }
     }
 
-    private func row(_ item: CatalogItem) -> some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(item.name).font(.subheadline.weight(.semibold)).foregroundStyle(VK.text)
@@ -208,12 +213,16 @@ struct CatalogCard: View {
                 Text(ByteFormat.short(item.bytes)).font(.caption.monospacedDigit()).foregroundStyle(VK.muted)
             }
             Text(item.note).font(.caption).foregroundStyle(VK.muted).fixedSize(horizontal: false, vertical: true)
-            status(item)
+            status
         }
         .padding(.vertical, 4)
+        .confirmationDialog("¿Bajar «\(item.name)»?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Bajar \(ByteFormat.short(item.bytes))") { downloader.start(item) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Licencia \(item.license). De \(item.repo).") }
     }
 
-    @ViewBuilder private func status(_ item: CatalogItem) -> some View {
+    @ViewBuilder private var status: some View {
         switch downloader.state {
         case .downloading(item.id, let share):
             HStack {
@@ -225,12 +234,12 @@ struct CatalogCard: View {
             HStack { ProgressView(); Text("Comprobando el archivo…").font(.caption).foregroundStyle(VK.muted) }
         case .failed(item.id, let why):
             Text(why).font(.caption).foregroundStyle(VK.warn).fixedSize(horizontal: false, vertical: true)
-            Button("Probar de nuevo") { asking = item }.buttonStyle(VKButtonStyle())
+            Button("Probar de nuevo") { asking = true }.buttonStyle(VKButtonStyle())
         default:
-            if installed(item) {
+            if installed {
                 Label("Ya está", systemImage: "checkmark").font(.caption).foregroundStyle(VK.ok)
             } else {
-                Button("Bajar") { asking = item }.buttonStyle(VKButtonStyle()).disabled(busy || app.importing != nil)
+                Button("Bajar") { asking = true }.buttonStyle(VKButtonStyle()).disabled(busy || app.importing != nil)
             }
         }
     }

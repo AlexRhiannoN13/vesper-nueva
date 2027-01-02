@@ -47,5 +47,12 @@ enum ModelCatalog {
                     sha256: "b8b3ebc5f98d179493adf28e6e9e16508766ed85b72cedfbd9bc1540c4905a23", license: "Apache-2.0")
     ]
 
+    /// El acelerador probado para este archivo de Gemma 4, si hay uno de su tamaño.
+    static func accelerator(for fileName: String) -> CatalogItem? {
+        items.first { item in
+            item.role == .accelerator && ["E2B", "E4B", "12B"].contains { item.file.contains($0) && fileName.localizedCaseInsensitiveContains($0) }
+        }
+    }
+
     static func item(_ sha: String) -> CatalogItem? { items.first { $0.sha256 == sha } }
 }

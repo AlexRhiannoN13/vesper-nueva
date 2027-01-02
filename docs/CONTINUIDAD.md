@@ -1,11 +1,23 @@
 # Continuidad de VESPER Nueva 0.22.0
 
-Rama `vesper-0.22.0`, salida de `vesper-0.20.0`. En una tarea, Claude le pasa lo sencillo a un modelo de otro proveedor.
+Rama `vesper-0.22.0`, salida de `vesper-0.20.0`, con la `vesper-0.21.0` adentro. En una tarea, Claude le pasa lo sencillo a un modelo de otro proveedor.
 
 - `Core/Claude/TaskPeer.swift`: a quién, con qué permisos (`TaskPeer.blocked`) y la consulta (`TaskPeerCall`). Usa el `HybridRunner` de la charla, así que valen los mismos topes y el mismo libro, anotado con la tarea y el agente «consulta».
 - Lo elige la persona (`TaskPermits.peer`). Los permisos se miran otra vez cada vez que arranca la tarea.
 - El costo sale del libro por el identificador del pedido (`SpendLedger.spent`), así una repetición después de una pausa también cuenta.
 - La app se prueba con `[solo simulador/reparto]`.
+
+# 0.21.0
+
+Rama `vesper-0.21.0`, build 48, salida de `vesper-0.20.0` (`ff4ce28`). Solo toca el motor del iPhone: velocidad y espera. Sale de la primera medición real, del 2 de enero.
+
+**Medido en el iPhone de Alex** (iPhone18,2, iOS 27.3.1, 0.20.0, enchufado, Gemma 4 12B IQ3_XXS, contexto 4096, sin el acelerador puesto): escribe a 8,0 y 6,9 tokens por segundo según el grupo de textos, lee a 116, primera palabra 3,0 s, 1,33 GB usados y 5,11 GB libres, de normal a templado. El informe decía «+15 %» a favor del acelerador, pero acertó 3 tokens en toda la prueba: no puede ser mérito suyo. El orden viejo (con, sin, sin, con) supone que el calor crece parejo, y el teléfono en cambio arranca rápido y se frena.
+
+- **Prueba de velocidad por parejas** (`Core/PhoneTest.swift`): cada texto va dos veces seguidas, con y sin, después de uno que no cuenta. Si unas parejas suben y otras bajan, dice «Sin diferencia clara». Sin acelerador puesto, no compara. Agrega la velocidad texto por texto, la primera carga aparte de las demás y lo que tarda en prepararse la GPU (`GPUNotes`, `EngineLog`).
+- **Preparar mientras escribís** (`prepareWhileTyping`): a la segunda letra carga el modelo y lee sus indicaciones. Encendido de fábrica, con su llave en Ayudas. No corre si contesta un modelo de afuera, con el iPhone caliente ni en ahorro de batería fuerte. El diagnóstico anota `adelantado_al_escribir`.
+- **El acelerador en la tarjeta del modelo:** si a un Gemma 4 le falta, el botón para bajarlo está ahí mismo.
+
+Prueba en el simulador: `solo simulador/escribiendo`. Lo que sigue es de la 0.20.0.
 
 # 0.20.0
 

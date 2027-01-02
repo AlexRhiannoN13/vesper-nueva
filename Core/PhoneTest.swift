@@ -1,7 +1,8 @@
 import Foundation
 
 /// La prueba de velocidad de este iPhone: siempre los mismos textos, con acelerador y sin él, sin tocar las charlas.
-/// El orden es con, sin, sin, con: así el calor, que crece todo el tiempo, pesa igual en los dos lados.
+/// Cada texto se escribe dos veces seguidas, con y sin, y se compara esa pareja: el teléfono está igual de caliente en las dos.
+/// Antes va uno que no cuenta: recién arrancado, el iPhone corre más rápido de lo que después puede sostener.
 enum PhoneTest {
     enum Kind: String, CaseIterable, Sendable {
         case chat, summary, reason
@@ -21,7 +22,16 @@ enum PhoneTest {
         }
     }
     struct Step: Equatable, Sendable { var accelerated: Bool; var kind: Kind }
-    static let steps: [Step] = [true, false, false, true].flatMap { on in Kind.allCases.map { Step(accelerated: on, kind: $0) } }
+    /// El que no cuenta. También estrena la carga del modelo.
+    static let warmUp = Step(accelerated: true, kind: .chat)
+    /// Por parejas, cambiando quién va primero. En promedio, los dos lados corren en el mismo momento.
+    static let pairs: [Step] = (0..<2).flatMap { round in
+        Kind.allCases.enumerated().flatMap { i, kind in
+            [(round + i) % 2 == 0, (round + i) % 2 != 0].map { Step(accelerated: $0, kind: kind) }
+        }
+    }
+    /// Sin un acelerador puesto no hay con qué comparar: se mide la velocidad y nada más.
+    static func steps(compares: Bool) -> [Step] { compares ? pairs : Kind.allCases.map { Step(accelerated: true, kind: $0) } }
     static let maxTokens = 160
 
     /// Escrito para esta prueba.
@@ -42,10 +52,11 @@ enum PhoneTest {
         var context: Int
         var precision: String
         var draft: DraftKind
-        /// Segundos en cargar, con acelerador y sin él.
-        var loadOn: Double
-        var loadOff: Double
+        /// Segundos en cargar: la primera vez y lo común después.
+        var firstLoad: Double
+        var nextLoad: Double?
         var charging: Bool
+        var gpu = GPUNotes()
     }
 
     /// Tokens por segundo de verdad: todos los tokens sobre todo el tiempo, no el promedio de los promedios.
@@ -59,45 +70,73 @@ enum PhoneTest {
         return seconds > 0 ? tokens / seconds : nil
     }
 
+    /// Cuánto más rápido fue con acelerador en cada pareja del mismo texto: 0,1 = 10 %.
+    static func gains(_ rows: [Row]) -> [Double] {
+        stride(from: 0, to: rows.count - 1, by: 2).compactMap { i in
+            let (a, b) = (rows[i], rows[i + 1])
+            guard a.step.kind == b.step.kind, a.step.accelerated != b.step.accelerated,
+                  let x = a.metrics.generationTPS, let y = b.metrics.generationTPS, x > 0, y > 0 else { return nil }
+            return (a.step.accelerated ? x / y : y / x) - 1
+        }
+    }
+
+    /// Qué dicen las parejas. Si unas suben y otras bajan, no se declara ganador.
+    static func verdict(_ gains: [Double]) -> String {
+        guard let low = gains.min(), let high = gains.max(), let mid = middle(gains), gains.count > 2 else { return "No alcanza para saber si suma." }
+        func percent(_ x: Double) -> String { "\(x < 0 ? "−" : "+")\(Int((abs(x) * 100).rounded())) %" }
+        let range = "según el texto, entre \(percent(low)) y \(percent(high))"
+        let up = gains.filter { $0 > 0.02 }.count, down = gains.filter { $0 < -0.02 }.count
+        if up > 0, down == 0, mid > 0.02 { return "Acá suma: \(percent(mid)) (\(range))" }
+        if down > 0, up == 0, mid < -0.02 { return "Acá resta: \(percent(mid)) (\(range))" }
+        return "Sin diferencia clara (\(range))"
+    }
+
     static func report(_ rows: [Row], facts: Facts) -> String {
         func number(_ x: Double?, _ digits: Int = 1) -> String {
             x.map { String(format: "%.\(digits)f", $0).replacingOccurrences(of: ".", with: ",") } ?? "N/D"
         }
         let on = rows.filter { $0.step.accelerated }, off = rows.filter { !$0.step.accelerated }
+        let compares = facts.draft == .assistant || facts.draft == .builtin
         let heat = ["normal", "templado", "caliente", "crítico"]
         func name(_ n: Int?) -> String { n.flatMap { heat.indices.contains($0) ? heat[$0] : nil } ?? "N/D" }
         let helper: String
         switch facts.draft {
-        case .assistant: helper = "acelerador de Gemma 4"
+        case .assistant: helper = "el de Gemma 4"
         case .builtin: helper = "capas propias del modelo"
-        case .echo: helper = "solo repetición: este modelo no tiene acelerador puesto"
+        case .echo: helper = "no tiene puesto. Si es un Gemma 4, se baja desde Modelos"
         case .off: helper = "ninguno"
         }
         var out = ["VESPER \(facts.version) · prueba de velocidad",
                    "\(facts.phone) · \(facts.charging ? "enchufado" : "a batería")",
                    "\(facts.model) · \(ByteFormat.short(facts.bytes)) · contexto \(facts.context) · \(facts.precision)",
-                   "Acelerador: \(helper)", "", "Escribiendo, en tokens por segundo (con / sin acelerador):"]
+                   "Acelerador: \(helper)", "",
+                   "Escribiendo, en tokens por segundo\(compares ? " (con / sin acelerador)" : ""):"]
+        func line(_ a: [Row], _ b: [Row]) -> String { compares ? "\(number(speed(a))) / \(number(speed(b)))" : number(speed(a)) }
         for kind in Kind.allCases {
-            out.append("\(kind.title): \(number(speed(on.filter { $0.step.kind == kind }))) / \(number(speed(off.filter { $0.step.kind == kind })))")
+            out.append("\(kind.title): \(line(on.filter { $0.step.kind == kind }, off.filter { $0.step.kind == kind }))")
         }
-        let a = speed(on), b = speed(off)
-        var total = "Total: \(number(a)) / \(number(b))"
-        if let a, let b, b > 0 { total += " (\(a >= b ? "+" : "−")\(number(abs(a / b - 1) * 100, 0)) %)" }
-        out.append(total)
+        out.append("Total: \(line(on, off))")
+        if compares { out.append(verdict(gains(rows))) }
         let proposed = on.compactMap(\.metrics.draftProposed).reduce(0, +), accepted = on.compactMap(\.metrics.draftAccepted).reduce(0, +)
-        if proposed > 0 { out.append("Acertó \(accepted) de \(proposed) palabras propuestas") }
+        let written = on.compactMap(\.metrics.generatedTokens).reduce(0, +)
+        if proposed > 0 { out.append("Acertó \(accepted) de \(proposed) propuestas, en \(written) tokens escritos") }
+        // En orden: ahí se ve si baja con el calor.
+        out.append("En orden: " + rows.map { number($0.metrics.generationTPS) + (compares && $0.step.accelerated ? "a" : "") }.joined(separator: " · "))
         out.append("")
         let reads = rows.filter { $0.step.kind == .summary }
         out.append("Leyendo: \(number(middle(reads.compactMap(\.metrics.prefillTPS)), 0)) tokens por segundo")
         out.append("Primera palabra en charla: \(number(middle(rows.filter { $0.step.kind == .chat }.compactMap(\.metrics.firstTokenMs)).map { $0 / 1000 })) s")
-        out.append("Cargar el modelo: \(number(facts.loadOn)) s con acelerador, \(number(facts.loadOff)) s sin él")
+        out.append("Cargar el modelo: \(number(facts.firstLoad)) s la primera vez" + (facts.nextLoad.map { ", \(number($0)) s después" } ?? ""))
+        if let gpu = facts.gpu.line { out.append(gpu) }
         func memory(_ part: [Row]) -> String {
             let peak = part.compactMap(\.metrics.footprintSampledPeakBytes).max().flatMap { Int64(exactly: $0) }
             let free = part.compactMap(\.metrics.duringMinBytes).min()
             return "\(peak.map(ByteFormat.short) ?? "N/D") usados, \(free.map(ByteFormat.short) ?? "N/D") libres"
         }
-        out.append("Memoria con acelerador: \(memory(on))")
-        out.append("Memoria sin acelerador: \(memory(off))")
+        if compares {
+            out.append("Memoria con acelerador: \(memory(on))")
+            out.append("Memoria sin acelerador: \(memory(off))")
+        } else { out.append("Memoria: \(memory(rows))") }
         out.append("Temperatura: \(name(rows.first?.metrics.thermalStart)) al empezar, \(name(rows.compactMap(\.metrics.thermalMaxObserved).max())) como máximo")
         return out.joined(separator: "\n")
     }
@@ -106,5 +145,28 @@ enum PhoneTest {
         guard !values.isEmpty else { return nil }
         let v = values.sorted(), n = v.count
         return n % 2 == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2
+    }
+}
+
+/// Lo que el motor cuenta de la GPU al abrirse. Sirve para saber si conviene llevar sus funciones ya compiladas.
+struct GPUNotes: Equatable, Sendable {
+    /// Segundos en preparar las funciones de la GPU.
+    var seconds: Double?
+    /// Si usa los aceleradores neuronales de la GPU, que están desde el A19.
+    var neural: Bool?
+
+    /// - Parameter text: una línea del registro de llama.cpp. Las demás no se miran ni se guardan.
+    mutating func read(_ text: String) {
+        if text.contains("ggml_metal_library_compile_all: loaded"), let tail = text.components(separatedBy: " in ").last,
+           let value = Double(tail.prefix { $0.isNumber || $0 == "." }) { seconds = value }
+        if text.contains("has tensor"), let value = text.components(separatedBy: "=").last?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            neural = value == "true"
+        }
+    }
+
+    var line: String? {
+        let parts = [seconds.map { "preparar sus funciones, \(String(format: "%.1f", $0).replacingOccurrences(of: ".", with: ",")) s" },
+                     neural.map { "aceleradores neuronales, \($0 ? "sí" : "no")" }].compactMap { $0 }
+        return parts.isEmpty ? nil : "GPU: " + parts.joined(separator: "; ")
     }
 }
