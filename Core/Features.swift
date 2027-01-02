@@ -11,6 +11,8 @@ enum Feature: String, CaseIterable, Codable {
     /// 0.14: modelos de afuera y lo que cuestan.
     case providers
     case costs
+    /// 0.17: encargos por etapas que dirige Claude.
+    case tasks
     case settings
     // La voz no tiene mosaico propio.
 
@@ -24,6 +26,7 @@ enum Feature: String, CaseIterable, Codable {
         case .memory: return "Memoria"
         case .providers: return "Proveedores"
         case .costs: return "Gastos"
+        case .tasks: return "Tareas"
         }
     }
 
@@ -36,6 +39,7 @@ enum Feature: String, CaseIterable, Codable {
         case .settings: return "Contexto, largo de respuesta, temperatura y el iPhone."
         case .memory: return "Lo que vos guardás. Aparece en la charla si viene al caso, y se ve de dónde salió."
         case .providers: return "Modelos de afuera, con tu clave. Apagados hasta que los prendas: VESPER sigue siendo la misma y sigue andando sin internet."
+        case .tasks: return "Encargos largos por etapas: se ven trabajar, se pausan y se retoman."
         case .costs: return "Cuánto llevás gastado, qué saldo queda y los topes que no se pasan."
         }
     }
@@ -50,6 +54,7 @@ enum Feature: String, CaseIterable, Codable {
         case .memory: return "books.vertical.fill"
         case .providers: return "network"
         case .costs: return "dollarsign.circle"
+        case .tasks: return "checklist"
         }
     }
 
@@ -63,12 +68,13 @@ enum Feature: String, CaseIterable, Codable {
         case .memory: return 0x7DCEA0
         case .providers: return 0x8FB8FF
         case .costs: return 0x9AD27A
+        case .tasks: return 0xC8A2F0
         }
     }
 
     var onHome: Bool { self == .chat || self == .images || self == .agents || self == .settings || self == .memory }
     /// Tiene entrada en el menú ☰ de arriba a la derecha.
-    var inMenu: Bool { self == .agents || self == .models || self == .providers || self == .costs || self == .settings }
+    var inMenu: Bool { self == .tasks || self == .agents || self == .models || self == .providers || self == .costs || self == .settings }
 
     static var homeFeatures: [Feature] { allCases.filter(\.onHome) }
     /// Orden del menú: las secciones y, al final (separado), «Editar interfaz».

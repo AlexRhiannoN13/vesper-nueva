@@ -6,8 +6,8 @@
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>43</string>
-  <key>CFBundleShortVersionString</key><string>0.16.0</string>
+  <key>CFBundleVersion</key><string>44</string>
+  <key>CFBundleShortVersionString</key><string>0.17.0</string>
   <key>CFBundleDevelopmentRegion</key><string>es</string>
   <key>CFBundleIcons</key>
   <dict>
@@ -36,5 +36,6 @@
     <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>vesperrespaldo</string></array></dict>
   </dict></array>
+  <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).tarea.*</string></array>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

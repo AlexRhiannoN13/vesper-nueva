@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 env:
-  APP_VERSION: "0.16.0"
-  APP_BUILD: "43"
+  APP_VERSION: 0.17.0
+  APP_BUILD: "44"
 jobs:
   core:
     # Lógica pura en Linux: es lo más rápido para saber si algo se rompió.

@@ -205,6 +205,17 @@ enum AgendaRunner {
         return (event.title.isEmpty ? draft.title : event.title, pair.start, pair.end)
     }
 
+    /// Lo mismo, para una tarea que la persona autorizó a mirar la agenda.
+    static func list(from: Date, to: Date, timeZone: TimeZone) async -> ToolOutput {
+        do {
+            let items = try await items(AgendaQuery(want: .all, range: DateInterval(start: from, end: to), label: "", name: []), timeZone: timeZone).sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
+            let lines = items.prefix(120).map { item in
+                (item.start.map { DateWords.long($0, timeZone: timeZone) + (item.allDay ? ", todo el día" : " " + Agenda.hourMinute($0, timeZone: timeZone)) } ?? "sin fecha") + ": " + item.title + (item.reminder ? " (recordatorio)" : "")
+            }
+            return ToolOutput(text: lines.isEmpty ? "No hay nada anotado en esos días." : lines.joined(separator: "\n"), note: items.count == 1 ? "1 cosa" : "\(items.count) cosas")
+        } catch { return ToolOutput(text: "No pude mirar la agenda: \((error as? AgendaFailure)?.message ?? "no se pudo leer").", failed: true) }
+    }
+
     /// Lee solo el período que se preguntó. No guarda nada aparte ni sale del iPhone.
     static func answer(_ query: AgendaQuery, timeZone: TimeZone) async -> String? {
         do {

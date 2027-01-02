@@ -35,6 +35,7 @@ extension AppModel {
         case .active:
             appActive = true
             ComputeGate.shared.set(.open)
+            wakeTasks()
             return
         case .inactive:
             // Centro de control, un cartel de permiso, el selector de apps: la respuesta espera y después sigue.

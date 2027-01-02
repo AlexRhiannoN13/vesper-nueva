@@ -180,6 +180,12 @@ final class AppModel: ObservableObject {
     var lastPartialSave = Date.distantPast
     var appActive = true
 
+    /// Tareas por etapas: las guardadas, lo que están escribiendo y las que están en marcha.
+    @Published var tasks: [TaskJob] = []
+    @Published var taskLive: [String: String] = [:]
+    var desks: [String: TaskDesk] = [:]
+    var keeper: TaskKeeper?
+
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("VESPER-Nueva", isDirectory: true)
@@ -224,6 +230,7 @@ final class AppModel: ObservableObject {
         notice = opening.notice
         loadCatalogs()
         refreshSpend()
+        loadTasks()
         downloader.onReady = { [weak self] _, file in self?.receive(file) }
         store.onProblem = { [weak self] text in Task { @MainActor in self?.notice = text } }
         recall.modelPath = { [weak self] in

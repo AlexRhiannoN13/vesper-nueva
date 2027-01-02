@@ -237,7 +237,7 @@ enum Director {
             all.append(AgentTool(spec: ClaudeTool(name: "crear_en_la_agenda", about: "Crea un recordatorio o un evento. La persona lo tiene que aprobar antes.",
                                                   schema: object([("tipo", choice(["recordatorio", "evento"], "Qué crear.")), ("titulo", text("Corto.")), ("cuando", text("AAAA-MM-DDTHH:MM, hora local.")),
                                                                   ("hasta", text("Solo para un evento: AAAA-MM-DDTHH:MM."))], need: ["tipo", "titulo", "cuando"])), risk: .ask,
-                                 title: { "Crear \($0.words("tipo") == "evento" ? "un evento" : "un recordatorio"): «\($0.words("titulo"))», \($0.words("cuando").replacingOccurrences(of: "T", with: " a las "))" }) { input, _ in
+                                 title: { describe(.init(id: "", name: "crear_en_la_agenda", input: $0)) }) { input, _ in
                 guard let when = moment(input.words("cuando"), zone), !input.words("titulo").isEmpty else { return ToolOutput(text: "Falta el título o la fecha no sirve.", failed: true) }
                 let event = input.words("tipo") == "evento", end = moment(input.words("hasta"), zone)
                 if event, let end, end <= when { return ToolOutput(text: "Termina antes de empezar.", failed: true) }
@@ -247,7 +247,7 @@ enum Director {
         if permits.remember {
             all.append(AgentTool(spec: ClaudeTool(name: "guardar_recuerdo", about: "Guarda un dato en la memoria de VESPER. La persona lo tiene que aprobar antes. Solo cosas que dijo la persona.",
                                                   schema: object([("grupo", text("El tema, en una o dos palabras.")), ("dato", text("El dato, en una frase."))], need: ["grupo", "dato"])), risk: .ask,
-                                 title: { "Recordar en \($0.words("grupo")): «\($0.words("dato"))»" }) { input, _ in await hands.remember(input.words("grupo"), input.words("dato")) })
+                                 title: { describe(.init(id: "", name: "guardar_recuerdo", input: $0)) }) { input, _ in await hands.remember(input.words("grupo"), input.words("dato")) })
         }
         if permits.helpers {
             all.append(AgentTool(spec: ClaudeTool(name: "delegar", about: "Le da un encargo a un ayudante y espera su resultado. Varios pueden trabajar a la vez si los pedís juntos. Solo leen: lo que haya que guardar lo guardás vos.",
@@ -307,6 +307,15 @@ enum Director {
     static func links(in text: String) -> [String] {
         guard let finder = try? NSRegularExpression(pattern: #"https?://[^\s<>"'«»\]\)]+"#) else { return [] }
         return finder.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text).map { String(text[$0]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?")) } }
+    }
+
+    /// Un pedido que espera el sí, dicho para la persona.
+    static func describe(_ call: ClaudeReader.Call) -> String {
+        switch call.name {
+        case "crear_en_la_agenda": return "Crear \(call.input.words("tipo") == "evento" ? "un evento" : "un recordatorio"): «\(call.input.words("titulo"))», \(call.input.words("cuando").replacingOccurrences(of: "T", with: " a las "))"
+        case "guardar_recuerdo": return "Recordar en \(call.input.words("grupo")): «\(call.input.words("dato"))»"
+        default: return call.name
+        }
     }
 
     /// El informe que queda al terminar.

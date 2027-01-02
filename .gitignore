@@ -7,3 +7,4 @@ DerivedData/
 *.gguf
 .DS_Store
 .privado/
+__pycache__/

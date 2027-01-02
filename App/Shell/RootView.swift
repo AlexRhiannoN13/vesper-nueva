@@ -32,6 +32,7 @@ struct RootView: View {
         case .memory: MemoryScreen()
         case .providers: ProvidersScreen { path.append(.costs) }
         case .costs: CostsScreen { path.append(.providers) }
+        case .tasks: TasksScreen { path.append($0) }
         }
     }
 }
