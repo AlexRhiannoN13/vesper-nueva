@@ -34,7 +34,7 @@ final class OpusTests: CharlaReal {
 
         // Subir el tope por consulta no pasa solo: pregunta.
         reach(button("Perfil Máxima potencia"), "el perfil")
-        let raise = app.buttons["Subir el tope por consulta a US$ 0,80"]
+        let raise = button("Subir el tope por consulta a US$ 0,80")
         XCTAssertTrue(raise.waitForExistence(timeout: 10), "tenía que preguntar antes de subir el tope")
         note("pregunta antes de subir el tope")
         raise.tap()
