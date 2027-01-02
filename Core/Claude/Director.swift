@@ -281,6 +281,7 @@ enum Director {
     static func moment(_ text: String, _ zone: TimeZone) -> Date? { format("yyyy-MM-dd'T'HH:mm", zone).date(from: text) ?? format("yyyy-MM-dd'T'HH:mm:ss", zone).date(from: text) }
 
     private static let kinds: Set<String> = ["md", "txt", "csv", "json", "html", "css", "js", "ts", "swift", "py", "sh", "xml", "yaml", "yml", "sql", "svg", "tsv", "kt", "java", "c", "h", "cpp", "rs", "go", "rb", "gd", "toml", "ini", "log", "tex", "ics"]
+    static func isText(_ ending: String) -> Bool { kinds.contains(ending.lowercased()) }
     /// Un nombre que no puede salirse de la carpeta de la tarea.
     static func fileName(_ raw: String) -> String? {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)

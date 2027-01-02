@@ -37,7 +37,9 @@ enum DocumentReader {
             let body = try recognize(image)
             guard !body.isEmpty else { throw VesperError("sin_texto", "\(name) no tiene texto que se pueda leer.") }
             return Reading(file: OutgoingFile(name: name, pages: nil, body: body), note: "Leí el texto de \(name) con el lector del iPhone. Puede tener errores.")
-        default: throw VesperError("formato", "Se leen PDF, TXT, MD, CSV e imágenes con texto.")
+        // Código y datos: texto como cualquier otro.
+        case let kind where Director.isText(kind): return try plain(url, name: name)
+        default: throw VesperError("formato", "Se leen PDF, texto, código, CSV e imágenes con texto.")
         }
     }
 
