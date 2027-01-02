@@ -130,7 +130,7 @@ final class DirectorTests: XCTestCase {
         try book.save(Fund(provider: "xai", amount: .usd(5), starts: Date(timeIntervalSinceNow: -60)))
         let runner = CloudMediaRunner(ledger: book, key: { _ in "clave-de-prueba" }), all = s, seen = Seen()
         var kit = kit(seen)
-        kit.makePicture = { prompt, order, task in
+        kit.makePicture = { prompt, order, task, _ in
             do { return .success(MadePicture(data: try await runner.image(prompt, order, settings: all, task: task), width: 1280, height: 720)) }
             catch { return .failure(error as? VesperError ?? VesperError("x", "\(error)")) }
         }
@@ -159,7 +159,7 @@ final class DirectorTests: XCTestCase {
         permits.helpers = true
         limits.total = .usd(0.40)
         var kit = kit(Seen())
-        kit.makePicture = { _, _, _ in XCTFail("no tenía que pedirse"); return .failure(VesperError("x", "x")) }
+        kit.makePicture = { _, _, _, _ in XCTFail("no tenía que pedirse"); return .failure(VesperError("x", "x")) }
         var one = try job(permits: permits, limits: limits)
         one.state.messages.append(["role": "assistant", "content": [["type": "tool_use", "id": "t1", "name": "crear_imagen", "input": ["nombre": "a", "descripcion": "b", "formato": "1:1"]]]])
         one.state.allowed["t1"] = true

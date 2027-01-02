@@ -25,7 +25,7 @@ struct TaskKit: Sendable {
     /// El modelo del iPhone. `nil`: no hay o no conviene usarlo ahora.
     var local: (@Sendable (String, String) async -> ToolOutput)? = nil
     /// Crea la imagen y anota el gasto a nombre de la tarea.
-    var makePicture: (@Sendable (_ prompt: String, _ order: MediaOrder, _ task: String) async -> Result<MadePicture, VesperError>)? = nil
+    var makePicture: (@Sendable (_ prompt: String, _ order: MediaOrder, _ task: String, _ perCall: Money?) async -> Result<MadePicture, VesperError>)? = nil
 }
 
 /// Pausar o cancelar desde afuera, en cualquier momento.
@@ -178,7 +178,7 @@ actor TaskDesk {
         guard !SecretGuard.isSecret(prompt) else { return ToolOutput(text: "La descripción parece tener una clave o un dato privado: no la mando.", failed: true) }
         guard order.ceiling <= left else { return ToolOutput(text: "No entra en lo que le queda a la tarea: puede costar \(order.ceiling.text) y quedan \(left.text).", failed: true) }
         // El libro dice cuánto salió, también si falló a mitad de camino.
-        let before = kit.ledger.task(job.id).cost, result = await make(prompt, order, job.id), cost = max(.zero, kit.ledger.task(job.id).cost - before)
+        let before = kit.ledger.task(job.id).cost, result = await make(prompt, order, job.id, job.state.limits.perCall), cost = max(.zero, kit.ledger.task(job.id).cost - before)
         switch result {
         case .failure(let error): return ToolOutput(text: "No salió: \(error.message)", failed: true, cost: cost, note: error.message)
         case .success(let made):
@@ -219,10 +219,11 @@ actor TaskDesk {
         if let old = job.helpers.first(where: { $0.id == id }) {
             state = old.state
             state.limits.total = state.spent + left
+            state.limits.perCall = job.state.limits.perCall
         } else {
             let model = Director.model(weight, preference: kit.settings.preference, available: kit.available, main: job.state.model)
             state = AgentState(agent: role.rawValue, model: model, effort: weight == .simple ? .low : weight == .media ? .medium : .high, system: Director.helperSystem(role, today: kit.today),
-                               messages: [["role": "user", "content": .string(ask)]], limits: AgentLimits(total: left, calls: 14, minutes: 8, parallel: 3, answer: 6_000))
+                               messages: [["role": "user", "content": .string(ask)]], limits: AgentLimits(total: left, calls: 14, minutes: 8, parallel: 3, answer: 8_000, perCall: job.state.limits.perCall))
             state.parent = job.id
             job.helpers.append(.init(id: id, role: role, ask: ask, state: state))
         }

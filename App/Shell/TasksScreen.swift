@@ -90,6 +90,7 @@ struct NewTaskSheet: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var permits = TaskPermits()
     @State private var limit: Money? = .usd(0.50)
+    @State private var each: Money?
     @State private var minutes = 15
     @State private var model = "claude-opus-5-6"
     @State private var effort = Effort.medium
@@ -143,13 +144,15 @@ struct NewTaskSheet: View {
                         }
                     }
                 } header: { Text("Imágenes") } footer: {
-                    if let order = permits.pictures { Text("\(order.price.text) cada una. Antes de crear cada una te muestra la descripción y te pide el sí. Cuenta en el límite de la tarea.") }
+                    if let order = permits.pictures, let most = each ?? cap, order.clean.ceiling > most { Text("Cada una puede costar \(order.clean.ceiling.text) y acá permitís hasta \(most.text) por vuelta: subilo en «Cada vuelta, hasta» o elegí un tamaño menor.").foregroundStyle(VK.warn) }
+                    else if let order = permits.pictures { Text("\(order.price.text) cada una. Antes de crear cada una te muestra la descripción y te pide el sí. Cuenta en el límite de la tarea.") }
                 }
                 Section {
                     MoneyField(title: "Hasta", value: $limit, live: true)
+                    if cap != nil { MoneyField(title: "Cada vuelta, hasta", value: $each, live: true) }
                     Stepper("Hasta \(minutes) minutos de trabajo", value: $minutes, in: 5...60, step: 5)
                 } header: { Text("Límite de esta tarea") } footer: {
-                    Text("Cuenta todo: el director, los ayudantes y los reintentos. Tus topes por día y por mes también valen." + (cap.map { " Cada vuelta entra en tu tope de \($0.text) por consulta." } ?? ""))
+                    Text("Cuenta todo: el director, los ayudantes y los reintentos. Tus topes por día y por mes también valen." + (cap.map { " Tu tope por consulta es \($0.text): si acá ponés más, vale solo para las vueltas de esta tarea. Con archivos largos, \($0.text) puede no alcanzar." } ?? ""))
                 }
                 Section("Quién la dirige") {
                     Picker("Modelo", selection: $model) { ForEach(choices) { Text($0.name).tag($0.id) } }
@@ -164,7 +167,7 @@ struct NewTaskSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Empezar") {
-                        guard let limit, let id = app.makeTask(request, files: files, pictures: pictures, permits: permits, limit: limit, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
+                        guard let limit, let id = app.makeTask(request, files: files, pictures: pictures, permits: permits, limit: limit, perCall: each == cap ? nil : each, minutes: minutes, model: model, effort: effort, project: project?.id) else { return }
                         dismiss()
                         started(id)
                     }
@@ -178,6 +181,7 @@ struct NewTaskSheet: View {
         }
         .onAppear {
             permits.memory = app.taskProvider?.share.memory ?? false
+            each = cap
             switch app.hybrid.preference {
             case .saving: limit = .usd(0.25); effort = .low
             case .balanced: break
@@ -236,6 +240,7 @@ struct TaskDetail: View {
     let id: String
     @State private var erase = false
     @State private var extending = false
+    @State private var widening = false
     @State private var unfolded = Set<String>()
     @State private var preview: TaskFile?
 
@@ -289,12 +294,24 @@ struct TaskDetail: View {
                 case .paused, .failed:
                     Button { app.runTask(id) } label: { Label("Seguir", systemImage: "play.fill") }.buttonStyle(VKButtonStyle(primary: true))
                     Button { app.cancelTask(id) } label: { Label("Cancelar", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
+                case .needsMoney where job.state.tight != nil:
+                    Button { widening = true } label: { Label("Permitir vueltas más caras", systemImage: "arrow.up.right") }.buttonStyle(VKButtonStyle(primary: true)).accessibilityIdentifier("permitir-vueltas")
+                    Button { app.cancelTask(id) } label: { Label("Terminar acá", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
                 case .needsMoney:
                     Button { extending = true } label: { Label("Sumar presupuesto", systemImage: "plus") }.buttonStyle(VKButtonStyle(primary: true))
                     Button { app.cancelTask(id) } label: { Label("Terminar acá", systemImage: "xmark") }.buttonStyle(VKButtonStyle())
                 case .needsYes, .done, .cancelled: EmptyView()
                 }
             }
+            .confirmationDialog("¿Cuánto puede costar cada vuelta de esta tarea?", isPresented: $widening, titleVisibility: .visible) {
+                if let need = job.state.tight {
+                    // Redondeado para arriba, a cinco centavos.
+                    let step: Int64 = 50_000_000, first = Money(nano: (need.nano + step - 1) / step * step)
+                    Button("Hasta \(first.text)") { app.widenTask(id, to: first) }
+                    if first + first <= job.state.limits.total { Button("Hasta \((first + first).text)") { app.widenTask(id, to: first + first) } }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: { Text("Vale solo para esta tarea, que sigue sin poder pasar de \(job.state.limits.total.text) en total. Tu tope por consulta no cambia.") }
             .confirmationDialog("¿Cuánto más puede gastar esta tarea?", isPresented: $extending, titleVisibility: .visible) {
                 ForEach([0.25, 0.5, 1.0, 2.0], id: \.self) { more in Button("Hasta \(Money.usd(more).text) más") { app.extendTask(id, by: .usd(more)) } }
                 Button("Cancelar", role: .cancel) {}

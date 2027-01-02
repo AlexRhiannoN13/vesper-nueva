@@ -36,12 +36,12 @@ final class CrearTests: CharlaReal {
         reach(button("xAI, "), "la ficha de xAI")
         let secret = app.secureTextFields["Clave"]
         reach(secret, "la clave")
-        secret.typeText("clave-de-prueba")
+        focus(secret).typeText("clave-de-prueba")
         app.buttons["Guardar y leer modelos"].firstMatch.tap()
         XCTAssertTrue(text(containing: "Clave aceptada").waitForExistence(timeout: 30))
         let amount = app.textFields["Saldo que ves hoy"]
         reach(amount, "el saldo")
-        amount.typeText("20")
+        focus(amount).typeText("20")
         reach(app.buttons["Anotar el saldo"], "anotar")
         app.buttons["Listo"].firstMatch.tap()
         sleep(2)
@@ -49,7 +49,7 @@ final class CrearTests: CharlaReal {
         reach(button("Voces: ElevenLabs"), "las voces")
         let voiceKey = app.secureTextFields["Clave de ElevenLabs"]
         reach(voiceKey, "la clave de ElevenLabs")
-        voiceKey.typeText("clave-de-prueba")
+        focus(voiceKey).typeText("clave-de-prueba")
         app.buttons["Guardar y leer voces"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Elegir la voz Sofía"].waitForExistence(timeout: 30), "no leyó las voces de la cuenta")
         XCTAssertTrue(text(containing: "créditos de").exists, "falta lo que queda")
@@ -72,7 +72,7 @@ final class CrearTests: CharlaReal {
         let ask = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Ej.: un faro'")).firstMatch
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
         ask.tap()
-        ask.typeText("Un faro")
+        focus(ask).typeText("Un faro")
         reach(app.buttons["con-que-crear"], "con qué crear")
         button("Grok Imagine 2").tap()
         sleep(2)
