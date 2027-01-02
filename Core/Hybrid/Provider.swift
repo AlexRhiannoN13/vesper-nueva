@@ -298,6 +298,9 @@ struct HybridSettings: Codable, Equatable, Sendable {
     var maxContext = 6000
     /// Cuánto se le pide que piense a un modelo de afuera. Lo que piensa se cobra.
     var effort = Effort.low
+    /// ElevenLabs solo hace voz: tiene su clave, su saldo y sus topes, pero no aparece entre los que contestan.
+    var eleven = HybridSettings.elevenLabs
+    static var elevenLabs: ProviderConfig { ProviderConfig(kind: .custom, id: "elevenlabs", name: "ElevenLabs", address: "https://api.elevenlabs.io/v1") }
 
     static let key = "vesper.nueva.hybrid.v1"
     static let answerChoices = [512, 1024, 2048, 4096, 8192]
@@ -321,6 +324,7 @@ struct HybridSettings: Codable, Equatable, Sendable {
         preference = (try? c.decodeIfPresent(RoutePreference.self, forKey: .preference)) ?? nil ?? .balanced
         maxAnswer = min(8192, max(256, (try? c.decodeIfPresent(Int.self, forKey: .maxAnswer)) ?? nil ?? d.maxAnswer))
         effort = (try? c.decodeIfPresent(Effort.self, forKey: .effort)) ?? nil ?? .low
+        if let saved = (try? c.decodeIfPresent(ProviderConfig.self, forKey: .eleven)) ?? nil, saved.id == d.eleven.id { eleven = saved }
         maxContext = min(64000, max(1000, (try? c.decodeIfPresent(Int.self, forKey: .maxContext)) ?? nil ?? d.maxContext))
     }
 
@@ -334,7 +338,17 @@ struct HybridSettings: Codable, Equatable, Sendable {
     }
     func save(_ defaults: UserDefaults) { if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) } }
 
-    func provider(_ id: String) -> ProviderConfig? { providers.first { $0.id == id } }
+    func provider(_ id: String) -> ProviderConfig? { providers.first { $0.id == id } ?? (id == eleven.id ? eleven : nil) }
+
+    /// Con quién se paga una voz.
+    func payer(_ service: VoiceService) -> ProviderConfig? {
+        switch service {
+        case .elevenlabs: return eleven
+        case .xai: return providers.first { $0.kind == .xai }
+        case .gemini: return providers.first { $0.kind == .gemini }
+        case .openrouter: return providers.first { $0.kind == .openrouter }
+        }
+    }
 
     /// Un proveedor propio se saca de la lista; uno conocido vuelve a como viene de fábrica, apagado.
     mutating func remove(_ id: String) {
