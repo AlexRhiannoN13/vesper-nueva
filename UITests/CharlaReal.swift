@@ -13,6 +13,39 @@ class CharlaReal: XCTestCase {
         return field
     }
 
+    /// Toca y espera a que pase lo que tiene que pasar. En una Mac lenta un toque a veces solo frena la lista: se repite, y queda escrito que hizo falta.
+    @discardableResult
+    func press(_ element: XCUIElement, until done: () -> Bool, _ what: String) -> Bool {
+        for attempt in 1...3 {
+            if attempt > 1 { print("PANTALLA repito \(what), intento \(attempt)") }
+            if element.waitForExistence(timeout: 10), element.isHittable { element.tap() }
+            for _ in 0..<8 { sleep(1); if done() { return true } }
+        }
+        XCTFail("no pasó nada al tocar: \(what)")
+        return false
+    }
+    /// Del inicio a una sección, por el menú de arriba. Llegó cuando el inicio ya no está a la vista.
+    func go(to name: String) {
+        let menu = app.buttons["Menú"]
+        for attempt in 1...3 {
+            if attempt > 1 { note("sigo en el inicio, voy de nuevo a \(name)") }
+            if menu.waitForExistence(timeout: 10), menu.isHittable { menu.tap() }
+            _ = app.buttons[name].firstMatch.waitForExistence(timeout: 10)
+            sleep(1)
+            app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
+            sleep(3)
+            if !menu.exists { return }
+        }
+        XCTFail("no se pudo abrir \(name) desde el menú")
+    }
+    /// Cuando algo falla, qué había en la pantalla.
+    private var telling = false
+    override func record(_ issue: XCTIssue) {
+        super.record(issue)
+        guard !telling, app != nil, app.state == .runningForeground else { return }
+        telling = true; note("al fallar"); telling = false
+    }
+
     override func setUp() {
         // Una corrida cuenta todo lo que falla. Solo se corta si el modelo no contesta: sin eso no hay qué mirar.
         continueAfterFailure = true

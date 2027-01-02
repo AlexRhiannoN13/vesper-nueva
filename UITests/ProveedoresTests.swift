@@ -3,13 +3,7 @@ import XCTest
 /// Modelos de afuera, contra un servidor de mentira en la misma máquina: prender, probar la clave, elegir modelo, anotar un saldo,
 /// contestar, que se vea el costo, que una falla termine en el iPhone y que todo siga en Local. No sale nada a internet.
 final class ProveedoresTests: CharlaReal {
-    private func fromMenu(_ name: String) {
-        app.buttons["Menú"].tap()
-        XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
-        sleep(1)
-        app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        sleep(3)
-    }
+    private func fromMenu(_ name: String) { go(to: name) }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     /// Baja hasta que se pueda tocar.
     private func reach(_ element: XCUIElement, _ what: String, up: Bool = true) {

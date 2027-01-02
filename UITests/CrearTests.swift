@@ -3,13 +3,7 @@ import XCTest
 /// La voz de ElevenLabs y crear una imagen y un video con xAI, contra APIs de mentira: la clave, las voces de la cuenta, elegir y probar una,
 /// el precio en el botón, la galería y el gasto anotado. No sale nada a internet.
 final class CrearTests: CharlaReal {
-    private func fromMenu(_ name: String) {
-        app.buttons["Menú"].tap()
-        XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "falta \(name) en el menú")
-        sleep(1)
-        app.buttons.matching(identifier: name).allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        sleep(3)
-    }
+    private func fromMenu(_ name: String) { go(to: name) }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
     private func reach(_ element: XCUIElement, _ what: String, tap: Bool = true) {
         for _ in 0..<14 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
