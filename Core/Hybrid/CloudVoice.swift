@@ -99,7 +99,7 @@ enum VoiceWire {
     static func speech(_ voice: CloudVoice, text: String, base: URL) throws -> HTTPCall {
         switch voice.service {
         case .elevenlabs:
-            guard let safe = voice.voice.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { throw VesperError("voz_invalida", "Esa voz no sirve.") }
+            guard let safe = voice.voice.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))) else { throw VesperError("voz_invalida", "Esa voz no sirve.") }
             return try call(base, "/text-to-speech/\(safe)?output_format=pcm_\(rate)", ["text": text, "model_id": voice.model, "language_code": "es"])
         case .xai:
             return try call(base, "/tts", ["text": text, "voice_id": voice.voice, "language": "es-MX", "output_format": ["codec": "pcm", "sample_rate": rate]])
