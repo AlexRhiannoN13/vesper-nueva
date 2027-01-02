@@ -168,7 +168,7 @@ struct CostsScreen: View {
 
     private var providersCard: some View {
         VKCard(title: "Por proveedor y por charla", symbol: Feature.providers.symbol, accent: accent) {
-            let used = (app.hybrid.providers + [ProviderConfig(kind: .custom, id: RemoteSettings.account, name: "Otro modelo")]).compactMap { p in app.ledger.map { (p, $0.month(p.id)) } }.filter { $0.1.queries > 0 }
+            let used = (app.hybrid.providers + [app.hybrid.eleven, ProviderConfig(kind: .custom, id: RemoteSettings.account, name: "Otro modelo")]).compactMap { p in app.ledger.map { (p, $0.month(p.id)) } }.filter { $0.1.queries > 0 }
             if used.isEmpty { Text("Este mes no hubo consultas afuera.").font(.footnote).foregroundStyle(VK.muted) }
             ForEach(used, id: \.0.id) { provider, sum in
                 line(provider.name, sum.cost, "\(asked(sum.queries)) · entraron \(count(sum.input)), de caché \(count(sum.cached)), salieron \(count(sum.output)) tokens")
