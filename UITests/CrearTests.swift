@@ -63,9 +63,13 @@ final class CrearTests: CharlaReal {
         note("Voz en Configuración")
         back()
 
-        fromMenu("Imágenes")
+        // Imágenes no está en el menú: es un mosaico del inicio.
+        let tile = app.buttons["Imágenes"].firstMatch
+        reach(tile, "el mosaico de Imágenes", tap: false)
+        clear(tile)
         let ask = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Ej.: un faro'")).firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        press(tile, until: { ask.exists }, "el mosaico de Imágenes")
+        note("Imágenes")
         ask.tap()
         focus(ask).typeText("Un faro")
         reach(app.buttons["con-que-crear"], "con qué crear")
