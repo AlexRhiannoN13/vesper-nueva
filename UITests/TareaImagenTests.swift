@@ -20,8 +20,11 @@ final class TareaImagenTests: CharlaReal {
     private func flip(_ element: XCUIElement, _ what: String) {
         reach(element, what, tap: false)
         guard element.exists else { return }
-        if element.value as? String == "0" { element.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
-        sleep(1)
+        // Un toque mientras la lista todavía se desliza solo la frena.
+        for _ in 0..<4 where element.value as? String == "0" {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            sleep(2)
+        }
         XCTAssertEqual(element.value as? String, "1", "no se prendió: \(what)")
     }
 
