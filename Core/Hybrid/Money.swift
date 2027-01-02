@@ -120,7 +120,7 @@ struct Price: Codable, Equatable, Sendable {
     func cost(_ use: TokenUse) -> Money {
         let long = longFrom.map { use.totalInput >= $0 } ?? false
         let inputRate = long ? longInput ?? input : input
-        let writeRate = cacheWrite.map { long && input.nano > 0 ? Money(nano: max($0.nano, $0.nano / max(1, input.nano) * inputRate.nano, inputRate.nano)) : $0 } ?? inputRate
+        let writeRate = cacheWrite.map { long && input.nano > 0 ? Money(nano: max($0.nano, Int64((Double($0.nano) / Double(input.nano) * Double(inputRate.nano)).rounded(.up)), inputRate.nano)) : $0 } ?? inputRate
         return inputRate.times(tokens: use.input)
             + (long ? longCached ?? cached ?? inputRate : cached ?? inputRate).times(tokens: use.cached)
             + writeRate.times(tokens: use.cacheWrite)

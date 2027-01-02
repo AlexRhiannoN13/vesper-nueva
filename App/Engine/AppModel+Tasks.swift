@@ -30,6 +30,9 @@ extension AppModel {
         let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, tasksBlocked == nil else { return nil }
         guard !SecretGuard.isSecret(text) else { notice = "Ahí hay algo que parece una clave o una tarjeta. No lo mando."; return nil }
+        // Un nivel que ese modelo no acepta haría rebotar todo.
+        let known = taskProvider.map { info(model, of: $0) }, modern = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5", "claude-fable-5"].contains { model.hasPrefix($0) }
+        let level = known?.efforts == nil ? (modern ? effort : nil) : known?.closest(to: effort)
         var limits = AgentLimits()
         limits.total = limit
         limits.perCall = perCall
@@ -37,7 +40,7 @@ extension AppModel {
         limits.calls = max(16, minutes * 2)
         let first = text + (files.isEmpty ? "" : "\n\nArchivos adjuntos: " + files.map(\.name).joined(separator: ", ") + ".")
         var job = TaskJob(title: TaskJob.title(text), request: text, permits: permits,
-                          state: AgentState(agent: "director", model: model, effort: effort, system: "", messages: [["role": "user", "content": .string(first)]], limits: limits))
+                          state: AgentState(agent: "director", model: model, effort: level, system: "", messages: [["role": "user", "content": .string(first)]], limits: limits))
         let folder = TaskStore.folder(job.id, in: root)
         do { for file in files { _ = try TaskStore.add(file.name, file.body, made: false, to: &job, in: folder) } } catch { notice = "No pude guardar los archivos de la tarea."; return nil }
         guard TaskStore.save(job, in: folder) else { notice = "No pude guardar la tarea."; return nil }
@@ -57,6 +60,7 @@ extension AppModel {
         Task {
             let end = await desk.run()
             desks[id] = nil
+            pausing.remove(id)
             taskLive[id] = nil
             show(end)
             refreshSpend()
@@ -65,7 +69,12 @@ extension AppModel {
         }
     }
 
-    func pauseTask(_ id: String) { desks[id]?.pause() }
+    /// Deja terminar la vuelta en curso, que ya está paga. Con `now`, la corta.
+    func pauseTask(_ id: String, now: Bool = false) {
+        guard let desk = desks[id] else { return }
+        pausing.insert(id)
+        desk.pause(now: now)
+    }
     func cancelTask(_ id: String) {
         if let desk = desks[id] { desk.cancel(); return }
         guard var job = tasks.first(where: { $0.id == id }) else { return }

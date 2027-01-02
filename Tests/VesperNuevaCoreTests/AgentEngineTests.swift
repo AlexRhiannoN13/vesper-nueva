@@ -81,6 +81,31 @@ final class AgentEngineTests: XCTestCase {
         XCTAssertEqual(settings.budget.perRequest, .usd(0.03), "el tope general no se toca")
     }
 
+    func testABusyProviderIsRetriedWithoutCostAndThenReported() async throws {
+        var one = engine(Log())
+        one.rests = [0.05, 0.05]
+        let end = await one.run(state("caido"))
+        XCTAssertEqual(end.status, .failed)
+        XCTAssertEqual(end.steps.filter { $0.title.contains("reintento") }.count, 2)
+        XCTAssertEqual(end.spent, .zero)
+        XCTAssertEqual(end.calls, 1, "los reintentos no gastan vueltas")
+        XCTAssertEqual(book.recent(limit: 10).count, 3)
+    }
+
+    /// Con otra lista de herramientas Anthropic rechaza una conversación ya empezada: al retomar van las mismas, aunque una ya no esté.
+    func testTheToolsOfferedNeverChange() async throws {
+        let log = Log(), paused = await engine(log, stopAfter: .paused).run(state("agente"))
+        XCTAssertEqual(paused.status, .paused)
+        XCTAssertEqual(paused.offered?.map(\.name), ["mirar", "anotar", "mandar"])
+        log.halt = nil
+        var later = engine(log)
+        later.tools.removeAll { $0.spec.name == "anotar" }
+        let end = await later.run(paused)
+        XCTAssertEqual(end.offered, paused.offered)
+        XCTAssertEqual(end.status, .done, end.outcome ?? "")
+        XCTAssertTrue(end.messages.contains { $0.text.contains("no existe o no está permitida") }, "la que falta contesta con un error")
+    }
+
     func testReadsTogetherThenWritesThenAnswers() async throws {
         let log = Log(), end = await engine(log).run(state("agente"))
         XCTAssertEqual(end.status, .done, end.outcome ?? "")
