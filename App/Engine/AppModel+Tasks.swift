@@ -38,7 +38,9 @@ extension AppModel {
         guard let p = hybrid.provider(peer.ref.provider) else { return "Ese proveedor ya no está." }
         if p.needsKey, !ProviderKeys.has(p) { return "Falta la clave de \(p.name)." }
         if p.billing == .prepaid, !p.unfunded, fundsLeft(p.id) == nil { return "Falta anotar el saldo de \(p.name)." }
-        if case .refuse = ThinkingRule.choose(info(peer.ref.model, of: p), wanted: .low, loose: false) { return "Ese modelo no deja ponerle techo a lo que piensa, así que no se puede asegurar el límite." }
+        let model = info(peer.ref.model, of: p)
+        if p.billing.chargesMoney, (p.prices[model.id] ?? model.price) == nil { return "Falta el precio de \(model.name). Se anota en la ficha de \(p.name), en Proveedores." }
+        if case .refuse = ThinkingRule.choose(model, wanted: .low, loose: false) { return "Ese modelo no deja ponerle techo a lo que piensa, así que no se puede asegurar el límite." }
         return TaskPeer.blocked(p, permits: permits, pastTalk: tasksRecallChats)
     }
 

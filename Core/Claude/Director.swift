@@ -179,7 +179,7 @@ enum Director {
         - Hay un límite de gasto para toda la tarea. No repitas consultas ni pidas lo mismo dos veces.
         """
         if hasLocal { out += "\n- «resumir_en_el_iphone» no cuesta nada: usala para textos largos que solo haya que resumir." }
-        if let peer = permits.peer { out += "\n- «consultar_otro_modelo» usa a \(peer.title), más barato que vos. Pasale lo sencillo sobre textos largos: resumir, traducir, extraer datos, clasificar. Si el texto es un archivo, dale el nombre y no lo copies. No ve esta conversación, y lo que contesta lo revisás vos." }
+        if let peer = permits.peer { out += "\n- «consultar_otro_modelo» usa a \(peer.title), que eligió la persona para gastar menos. Pasale lo sencillo sobre textos largos: resumir, traducir, extraer datos, clasificar. Si el texto es un archivo, dale el nombre y no lo copies. No ve esta conversación, y lo que contesta lo revisás vos." }
         return out + "\n\n" + today
     }
 
