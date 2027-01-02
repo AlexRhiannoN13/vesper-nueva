@@ -1,4 +1,14 @@
-# Continuidad de VESPER Nueva 0.18.0
+# Continuidad de VESPER Nueva 0.19.0
+
+Rama `vesper-0.19.0`, salida de `vesper-0.18.0`. Suma Studio y el atajo para conectar la PC.
+
+- `Core/Projects.swift`: el proyecto, su carpeta (`Studio/<id>/`) y qué parte lee un modelo para cada pregunta. Los pedazos de archivos se eligen por palabras, en el iPhone y sin costo.
+- `App/Engine/AppModel+Studio.swift`: une el proyecto con las charlas y las tareas. Lo que hace una tarea vuelve al proyecto con otro nombre si ya había uno igual.
+- Dos permisos: el del proyecto («Puede salir del iPhone») y el de archivos de cada proveedor. Hacen falta los dos para que viaje un pedazo de archivo.
+- `Core/Hybrid/PCServer.swift`: arma la dirección de Ollama, llama.cpp o LM Studio. Queda como un proveedor más.
+- La app se prueba con `[solo simulador/studio]`.
+
+# 0.18.0
 
 Rama `vesper-0.18.0`, salida de `vesper-0.17.0`. Suma voces de afuera, imágenes y videos.
 
